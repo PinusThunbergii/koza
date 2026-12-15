@@ -1,0 +1,126 @@
+# Koza — roadmap
+
+[About](README.md) · Plan as of December 16, 2026
+
+**Koza 0.1** — the KZ T1 works as a USB headset on its own firmware from RAM without the BES SDK. The first profile uses PCM 48 kHz, 16-bit, stereo playback and mono recording. The stock flash stays unchanged.
+
+**Koza 1.0** — the headset starts on its own after it is plugged in and supports audio processing, configuration through an app, updates and recovery.
+
+## Order of work
+
+Stage numbers group tasks. Once the base platform runs, USB and the codec can be developed in parallel. For DSP, the protocol and the app, it is enough to agree on interfaces and prepare test data on the host.
+
+```mermaid
+flowchart TD
+    A["0. Project foundation"] --> B["1. BES3005 bring-up"]
+    A --> D["4. Audio processing on the host"]
+    A --> E["5. Protocol and CLI"]
+    B --> C["2. USB"]
+    B --> F["3. Codec and DMA"]
+    C --> G["Koza 0.1 — headset in RAM"]
+    F --> G
+    G --> H["Feature integration"]
+    D --> H
+    E --> H
+    H --> I["6. Installation and updates"]
+    H --> J["7. App and release preparation"]
+    I --> K["Koza 1.0"]
+    J --> K
+```
+
+**The critical path** goes through bring-up of the USB PHY and the analog part of the codec. Already in stage 0, collect public information on these blocks, list the gaps in the specifications and plan independent experiments. USB needs a synthetic stream, the codec a local stream through DMA. This way each block can be tested before they are connected.
+
+## Stage 0. Project foundation
+
+- [ ] Separate the BES3005 SoC code, the KZ T1 board code and the application logic. Describe the working rules in AGENTS.md, the architecture and the ADR process.
+- [ ] Set up C17, minimal ASM, ARM GCC, CMake and Ninja. Start with static memory allocation and an event loop without an RTOS.
+- [ ] Automate formatting, static analysis, native tests with sanitizers and memory bounds checks.
+- [ ] Prepare CI/CD that builds and keeps the ELF, the memory map and the test reports.
+- [ ] Install Renode, describe the Cortex-M4 and memory, run the first C program up to a checkable checkpoint.
+
+**Done when** a single command in a clean working directory builds the project, runs the native tests and checks that the ARM ELF starts in Renode. The build does not need the private research tree.
+
+## Stage 1. BES3005 bring-up
+
+- [ ] Record the chip specification version, the origin of the hardware facts and the open questions.
+- [ ] Prepare the startup code, the linker script and the vector table.
+- [ ] Check the available RAM, system clocks, timers and interrupts.
+- [ ] Implement GPIO, key input and RGB control.
+- [ ] Add basic diagnostics and event tracing.
+- [ ] Run our own program from RAM on the device.
+
+**Done when** the same test image reaches the checkpoint in the simulation and on the KZ T1. Differences in initial state and model limits are recorded.
+
+## Stage 2. USB
+
+- [ ] Determine the DWC2 configuration, the number and directions of endpoints, the FIFO size and DMA capabilities.
+- [ ] Implement USB PHY initialization and a TinyUSB port for the BES3005.
+- [ ] Check device detection by the host and reconnection.
+- [ ] Add HID for the media key and a service configuration channel.
+- [ ] Implement USB Audio Class 2.0 and test synthetic streams in both directions.
+
+**Done when** the computer recognizes Koza as a USB headset, receives a test signal and sends audio data without the physical codec involved.
+
+## Stage 3. Audio path
+
+- [ ] Check the power-up sequence of the PMU, analog supply, codec and calibration.
+- [ ] Set up DMA, ADC and DAC. First check silence, offset and transients on a dummy load.
+- [ ] Check local playback and recording, hardware volume and mute.
+- [ ] Connect the codec to USB, align the clocks and track buffer fill.
+
+**Koza 0.1 acceptance.** On Linux and a Pixel 7a, run 30 minutes each of simultaneous playback and recording in the first profile. Check that there are no dropouts and no steady drift in buffer fill. Save the build ID, the conditions and the measurement results.
+
+## Stage 4. Audio processing
+
+- [ ] Build a float32 path and a bench for processing WAV files on Linux.
+- [ ] Implement parametric EQ, preamp, gain control, a limiter and a host-independent output limit.
+- [ ] Start with five EQ bands. Evaluate ten bands and separate per-channel tuning against the measured load.
+- [ ] Add local transparency and measure the end-to-end latency. The target is up to 5 ms.
+- [ ] Implement noise suppression in the speech recording branch.
+- [ ] Separately study ANC for the listener. Measure the lead time and the correlation between the mic signal and the noise at each ear. Decide on feasibility based on the results.
+
+**Done when** the effects are verified on reference signals and on the device, preset switching fits within the block processing deadline, and the output limit holds when streams are mixed. The ANC decision is documented.
+
+## Stage 5. Control
+
+- [ ] Describe a versioned protocol, device capabilities and test messages.
+- [ ] Implement a Linux CLI, parameter reading, temporary application and reverting of presets.
+- [ ] Set up key actions, media commands and RGB indication. Evaluate lighting integration with the OS.
+- [ ] Add telemetry, a Flight Recorder ring event log and replay of failures on the host.
+
+**Done when** the user changes settings during playback without recompiling the firmware. Persistent storage comes in stage 6.
+
+## Stage 6. Permanent installation
+
+- [ ] Before writing to flash, demonstrate recovery when the app hangs before USB comes up. Keep the stock download loader, backup firmware B and the calibration.
+- [ ] Check the layout and implement settings storage with recovery of the last intact copy.
+- [ ] Define the package format, compatibility and integrity checks, update and rollback.
+- [ ] Simulate power losses and hangs, then repeat the tests on a spare unit.
+- [ ] Check standalone start from flash after a full power-off.
+
+**Done when** the headset starts on its own, settings persist, and a failed update allows recovery without the damaged app.
+
+## Stage 7. App and release
+
+- [ ] Implement an Android companion with a graphic EQ, preset import and export, diagnostics and local configuration without an account.
+- [ ] Hook up updates from a local package after stage 6 acceptance.
+- [ ] Compare power consumption at idle, during playback, recording, transparency and USB suspend. Check resume.
+- [ ] Publish a compatibility matrix for OSes and supported formats. Check capabilities up to the stock 384 kHz, and state the DSP bypass conditions separately.
+- [ ] Choose an open license, check file origins and dependency terms. Prepare sources, packages, installation and recovery instructions.
+
+**Koza 1.0 acceptance.** On the supported platforms, the full path from installation and configuration to update and rollback is verified. Device limits and test results are recorded.
+
+## Preliminary risk assessment
+
+| Stage | Complexity | Uncertainty |
+|---|---|---|
+| 0. Project foundation | Low | Low |
+| 1. BES3005 bring-up | Medium | Medium |
+| 2. USB | High | High |
+| 3. Audio path | Very high | Very high |
+| 4. Audio processing | Medium | Medium |
+| 5. Control | Low | Low |
+| 6. Permanent installation | High | High |
+| 7. App and release | Medium | Low |
+
+We revise the estimates after the first independent tests of the USB PHY and the codec, then after recovery is verified. No dates are set yet.
