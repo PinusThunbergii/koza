@@ -42,11 +42,13 @@ flowchart TD
 
 ## Stage 1. BES3005 bring-up
 
-- [ ] Record the chip specification version, the origin of the hardware facts and the open questions.
-- [ ] Prepare the startup code, the linker script and the vector table.
+[Bench, results and test limits](docs/bring-up.md). Interrupts, the key and RGB are so far tested only in Renode.
+
+- [x] Record the chip specification version, the origin of the hardware facts and the open questions.
+- [x] Prepare the startup code, the linker script and the vector table.
 - [ ] Check the available RAM, system clocks, timers and interrupts.
 - [ ] Implement GPIO, key input and RGB control.
-- [ ] Add basic diagnostics and event tracing.
+- [x] Add basic diagnostics and event tracing.
 - [ ] Run our own program from RAM on the device.
 
 **Done when** the same test image reaches the checkpoint in the simulation and on the KZ T1. Differences in initial state and model limits are recorded.
