@@ -8,3 +8,12 @@ nvic: IRQControllers.NVIC @ sysbus 0xE000E000
 cpu: CPU.CortexM @ sysbus
     cpuType: "cortex-m4"
     nvic: nvic
+
+gpio: GPIOPort.DesignWare_APB_GPIO @ sysbus 0x40001000
+
+button: Miscellaneous.Button @ gpio 4
+    -> gpio@4
+
+red: Miscellaneous.LED @ gpio 3
+green: Miscellaneous.LED @ gpio 2
+blue: Miscellaneous.LED @ gpio 1

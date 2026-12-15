@@ -10,6 +10,8 @@ SECTIONS {
     .vectors : { KEEP(*(.vectors)) } > CODE
     .text : { *(.text*) *(.rodata*) } > CODE
     .ARM.exidx : { *(.ARM.exidx*) } > CODE
+    .probe 0x20006000 : { KEEP(*(.probe)) } > CODE
+    ASSERT(SIZEOF(.probe) > 0 && SIZEOF(.probe) <= 256, "Unexpected probe size")
     .mailbox (NOLOAD) : { KEEP(*(.mailbox)) } > DATA
     .data : { *(.data*) } > DATA
     .bss (NOLOAD) : {

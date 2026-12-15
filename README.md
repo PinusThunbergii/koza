@@ -12,4 +12,4 @@ See the [project roadmap (in Russian)](ROADMAP.md) for milestones, dependencies 
 
 Run `./tools/check.sh` to build and test the native code and Cortex-M4 simulator image. See [setup](CONTRIBUTING.md) and [architecture](ARCHITECTURE.md).
 
-The current ELF is a simulation target. No installable headset image is available yet. The open-source license is pending selection.
+The [bring-up report](docs/bring-up.md) covers the simulated SysTick, GPIO and RAM probe. The current ELF is a simulation target. No installable headset image is available yet. The open-source license is pending selection.

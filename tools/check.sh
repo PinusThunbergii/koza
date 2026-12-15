@@ -7,7 +7,7 @@ if [[ ! -x "$renode" ]]; then
     bash tools/install-renode.sh
 fi
 mkdir -p build/reports
-files=(core/*.[ch] tests/*.c app/*.c)
+files=(core/*.[ch] tests/*.c app/*.c boards/kz-t1/*.[ch] platform/cortex-m4/*.[ch])
 clang-format --dry-run --Werror "${files[@]}"
 for target in host arm; do
     opts=(-DCMAKE_C_COMPILER=clang)
@@ -20,7 +20,10 @@ for target in host arm; do
     if [[ $target == host ]]; then
         clang-tidy -p "$dir" core/*.c tests/*.c
     else
-        clang-tidy app/*.c -- -std=c17 -ffreestanding -Icore --target=arm-none-eabi -mcpu=cortex-m4
+        clang-tidy app/*.c boards/kz-t1/*.c platform/cortex-m4/*.c -- -std=c17 -ffreestanding -Icore -Iplatform/cortex-m4 -Iboards/kz-t1 --target=arm-none-eabi -mcpu=cortex-m4
+        arm-none-eabi-objcopy -O binary -j .probe "$dir/koza.elf" "$dir/embedded.bin"
+        cmp "$dir/probe.bin" "$dir/embedded.bin"
+        sha256sum "$dir/probe.bin" > build/reports/probe.sha256
         arm-none-eabi-size -A "$dir/koza.elf" | tee build/reports/sections.txt
     fi
     ctest --test-dir "$dir" --output-on-failure --no-tests=error \
