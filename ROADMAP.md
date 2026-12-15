@@ -32,11 +32,11 @@ flowchart TD
 
 ## Stage 0. Project foundation
 
-- [ ] Separate the BES3005 SoC code, the KZ T1 board code and the application logic. Describe the working rules in AGENTS.md, the architecture and the ADR process.
-- [ ] Set up C17, minimal ASM, ARM GCC, CMake and Ninja. Start with static memory allocation and an event loop without an RTOS.
-- [ ] Automate formatting, static analysis, native tests with sanitizers and memory bounds checks.
-- [ ] Prepare CI/CD that builds and keeps the ELF, the memory map and the test reports.
-- [ ] Install Renode, describe the Cortex-M4 and memory, run the first C program up to a checkable checkpoint.
+- [x] Separate the BES3005 SoC code, the KZ T1 board code and the application logic. Describe the working rules in AGENTS.md, the architecture and the ADR process.
+- [x] Set up C17, minimal ASM, ARM GCC, CMake and Ninja. Start with static memory allocation and an event loop without an RTOS.
+- [x] Automate formatting, static analysis, native tests with sanitizers and memory bounds checks.
+- [x] Prepare CI/CD that builds and keeps the ELF, the memory map and the test reports.
+- [x] Install Renode, describe the Cortex-M4 and memory, run the first C program up to a checkable checkpoint.
 
 **Done when** a single command in a clean working directory builds the project, runs the native tests and checks that the ARM ELF starts in Renode. The build does not need the private research tree.
 
