@@ -1,0 +1,10 @@
+ram: Memory.MappedMemory @ sysbus 0x20004000
+    size: 0x8000
+
+nvic: IRQControllers.NVIC @ sysbus 0xE000E000
+    systickFrequency: 24000000
+    IRQ -> cpu@0
+
+cpu: CPU.CortexM @ sysbus
+    cpuType: "cortex-m4"
+    nvic: nvic
