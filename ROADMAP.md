@@ -88,7 +88,8 @@ flowchart TD
 - [x] Detect missed completions when polling of a finite DMA chain is delayed.
 - [x] Send silence from two alternating PCM16 buffers and handle a missing synthetic packet.
 - [ ] Set the clock source, check RX, channel order and PCM significant bits on distinguishable data.
-- [ ] Connect real USB OUT packets to the queue and check long-term rate matching with the analog output off.
+- [x] Pass [3000 real USB OUT packets](docs/usb.md#usb-out-to-digital-tx) through PCM and DMA into the digital FIFO with the analog channels off. Three runs of three seconds each, all 374 corrections in each.
+- [ ] Check long-term rate matching, stream stop and restart with the analog output off.
 
 - [ ] Check the power-up sequence of the PMU, analog supply, codec and calibration.
 - [ ] Set up DMA, ADC and DAC. First check silence, offset and transients on a dummy load.

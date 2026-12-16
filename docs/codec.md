@@ -208,9 +208,10 @@ and exact limits of this result.
 
 ## Next measurements
 
-1. Feed the queue from actual USB OUT packets while keeping the analog
-   paths off. Record fill, rate corrections, deadline misses and dropouts
-   across longer windows. Establish RX independently.
+1. Extend the [three-second USB OUT test](usb.md#usb-out-to-digital-tx)
+   to longer windows and repeated stream starts. Keep analog paths off.
+   Track fill, rate corrections, deadline misses and dropouts. Establish
+   RX independently.
 2. Verify channel order and bit alignment with distinguishable data and
    a suitable digital observation point. Identify the sample clock source.
 3. Establish calibration ownership, hardware mute and PMU sequencing.

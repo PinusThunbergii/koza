@@ -116,3 +116,20 @@ timeout 10 "$out/duplex_test"
 clang-format --dry-run --Werror tools/duplex_check.c
 clang -std=c17 -Wall -Wextra -Werror tools/duplex_check.c -lasound -o "$out/duplex_check"
 "$out/duplex_check" --self-test
+
+# One-shot USB to digital TX, with counters on the existing capture endpoint.
+clang-format --dry-run --Werror "$board/bridge.c"
+arm-none-eabi-gcc -Os -flto -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -ffreestanding -Werror \
+    "${duplex_flags[@]}" -DKOZA_USB_BRIDGE -nostdlib -Wl,--gc-sections -T"$board/enum.ld" \
+    "$board"/{enum,duplex,bridge}.c core/pcm.c "$work/duplex_dcd.c" "$dwc/dwc2_common.c" "${audio_sources[@]}" \
+    -lc -lgcc -o "$out/bridge.elf"
+arm-none-eabi-size "$out/bridge.elf"
+arm-none-eabi-objcopy -O binary "$out/bridge.elf" "$out/bridge.bin"
+sha256sum "$out/bridge.bin"
+clang -std=c17 -Wall -Wextra -Werror -DKOZA_USB_BRIDGE -I"$board" tools/duplex_check.c -lasound -o "$out/bridge_check"
+"$out/bridge_check" --self-test
+clang -std=c17 -Wall -Wextra -Werror -Icore -I"$board" -DKOZA_USB_HOST_TEST -fsanitize=address,undefined \
+    -fno-sanitize-recover=all tests/usb/bridge_test.c "$board/bridge.c" core/pcm.c -o "$out/bridge_test"
+for reason in nonzero short cancellation; do
+    "$out/bridge_test" "$reason"
+done

@@ -5,6 +5,9 @@
 #include "pads.h"
 #include "enum_eq.h"
 #include "io.h"
+#ifdef KOZA_USB_BRIDGE
+#include "bridge.h"
+#endif
 
 static uint32_t start_ticks;
 static bool polling;
@@ -78,7 +81,13 @@ __attribute__((section(".entry"))) void koza_usb_main(void) {
             dcd_int_handler(0);
         }
         tud_task_ext(0, false);
+#ifdef KOZA_USB_BRIDGE
+        bridge_poll();
+#endif
     }
+#ifdef KOZA_USB_BRIDGE
+    bridge_cancel();
+#endif
     dcd_disconnect(0);
 #ifndef KOZA_USB_TONE
     (void)t1_restore(ports);
