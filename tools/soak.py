@@ -2,19 +2,15 @@
 import argparse
 from pathlib import Path
 import random
-import re
-import subprocess
 import tempfile
 import time
 
-ROOT = Path(__file__).resolve().parents[1]
+from renode_case import ROOT, run_case
 
 
-def workload(seed, elf):
+def workload(seed):
     rng = random.Random(seed)
-    commands = ["mach create", "logLevel 3", f"machine LoadPlatformDescription @{ROOT}/sim/core.repl",
-                f"sysbus LoadELF @{elf}",
-                "sysbus.cpu VectorTableOffset 0x20004000"]
+    commands = []
     elapsed = 0
     accepted = []
     expected = []
@@ -55,24 +51,20 @@ def workload(seed, elf):
             for slot, stamp in enumerate(accepted[-8:]):
                 check(0x20008010 + 8 * slot, stamp, 2)
                 check(0x20008014 + 8 * slot, 1 << ((i - 7 + slot) % 3))
-    return "\n".join(commands + ["quit", ""]), expected
+    return "\n".join(commands), expected
 
 
 def exercise(seed, renode, elf):
-    script, expected = workload(seed, elf)
+    commands, expected = workload(seed)
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "case.resc"
-        path.write_text(script)
-        run = subprocess.run([renode, "--disable-gui", "--console", "--plain", str(path)],
-                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                             stdin=subprocess.DEVNULL, text=True, timeout=90, check=True)
-    words = re.findall(r"(?im)^[ \t]*0x([\da-f]{8})", run.stdout)
-    if len(words) != len(expected):
-        raise RuntimeError(f"seed={seed} words={len(words)} {run.stdout[:800]}")
-    for word, (ms, address, target, tolerance) in zip(words, expected):
-        if abs(int(word, 16) - target) > tolerance:
-            raise RuntimeError(f"{seed=} {ms=} {address=:#x} expected={target:#x} got={word}")
-    print(f"PASS seed={seed} ms={expected[-1][0]} checks={len(words)}", flush=True)
+        values = run_case(renode, elf, commands, script=path, timeout=90, verbose=False)
+    if len(values) != len(expected):
+        raise RuntimeError(f"seed={seed} words={len(values)} expected={len(expected)}")
+    for word, (ms, address, target, tolerance) in zip(values, expected):
+        if abs(word - target) > tolerance:
+            raise RuntimeError(f"{seed=} {ms=} {address=:#x} expected={target:#x} got={word:#x}")
+    print(f"PASS seed={seed} ms={expected[-1][0]} checks={len(values)}", flush=True)
 
 
 if __name__ == "__main__":
