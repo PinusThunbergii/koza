@@ -6,26 +6,30 @@ renode=${RENODE:-"$root/build/tools/renode/renode"}
 if [[ ! -x "$renode" ]]; then
     bash tools/install-renode.sh
 fi
-mkdir -p build/reports
-files=(core/*.[ch] tests/*.c app/*.c boards/kz-t1/*.[ch] platform/cortex-m4/*.[ch])
+out=${KOZA_BUILD_DIR:-build}
+out=$(realpath -m "$out")
+mkdir -p "$out/reports"
+files=(core/*.[ch] tests/*.c app/*.c boards/kz-t1/*.[ch] platform/cortex-m4/*.[ch] platform/bes3005/*.[ch])
 clang-format --dry-run --Werror "${files[@]}"
 for target in host arm; do
     opts=(-DCMAKE_C_COMPILER=clang)
     if [[ $target == arm ]]; then
         opts=(-DCMAKE_TOOLCHAIN_FILE="$root/cmake/arm.cmake" -DRENODE:FILEPATH="$renode")
     fi
-    dir="build/$target"
+    dir="$out/$target"
     cmake -G Ninja -S . -B "$dir" -DCMAKE_BUILD_TYPE=Debug "${opts[@]}"
     cmake --build "$dir"
     if [[ $target == host ]]; then
         clang-tidy -p "$dir" core/*.c tests/*.c
     else
-        clang-tidy app/*.c boards/kz-t1/*.c platform/cortex-m4/*.c -- -std=c17 -ffreestanding -Icore -Iplatform/cortex-m4 -Iboards/kz-t1 --target=arm-none-eabi -mcpu=cortex-m4
+        clang-tidy app/*.c boards/kz-t1/*.c platform/cortex-m4/*.c platform/bes3005/*.c -- -std=c17 -ffreestanding -Icore -Iplatform/bes3005 -Iplatform/cortex-m4 -Iboards/kz-t1 --target=arm-none-eabi -mcpu=cortex-m4
         arm-none-eabi-objcopy -O binary -j .probe "$dir/koza.elf" "$dir/embedded.bin"
+        arm-none-eabi-objcopy -O binary -j .call "$dir/irq_sim.elf" "$dir/irq_embedded.bin"
+        cmp "$dir/irq.bin" "$dir/irq_embedded.bin"
         cmp "$dir/probe.bin" "$dir/embedded.bin"
-        sha256sum "$dir/probe.bin" > build/reports/probe.sha256
-        arm-none-eabi-size -A "$dir/koza.elf" | tee build/reports/sections.txt
+        sha256sum "$dir/probe.bin" > "$out"/reports/probe.sha256
+        arm-none-eabi-size -A "$dir/koza.elf" | tee "$out"/reports/sections.txt
     fi
     ctest --test-dir "$dir" --output-on-failure --no-tests=error \
-        --output-junit "$root/build/reports/$target.xml"
+        --output-junit "$out/reports/$target.xml"
 done
