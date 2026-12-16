@@ -8,7 +8,7 @@ The check builds the device core, FIFO, Audio, HID and Synopsys DWC2 drivers for
 
 ## Evidence and assumptions
 
-The USB-02 and USB-03 observations in bes3005-spec v0.12.0 identify a DWC2 controller at 0x40180000. The loader uses DMA and full speed on the FS PHY. The factory headset returns at high speed. The audio build targets high speed. The RAM experiment uses full speed. A full-speed-only connection would require a different packet plan. The loader snapshot supplies no validated cold-start procedure.
+The USB-02 and USB-03 observations in bes3005-spec v0.12.0 identify a DWC2 controller at 0x40180000. The loader uses DMA and full speed on the FS PHY. The factory headset returns at high speed. The relocatable audio build targets high speed. The RAM experiment uses full speed. A full-speed-only connection would require a different packet plan. The loader snapshot supplies no validated cold-start procedure.
 
 The live GDFIFOCFG encodes 1,024 words and an endpoint information boundary at 968. GHWCFG3 reports 968 words. The experiment conservatively budgets 968. With seven endpoint numbers including EP0, the pinned [DCD allocator](https://github.com/hathach/tinyusb/blob/0.21.0/src/portable/synopsys/dwc2/dcd_dwc2.c) reserves another 14 words for buffer DMA, giving a top of 954. Its computed GDFIFOCFG differs from the loader value. Verify the writable fields, endpoint metadata and minimum TX depths before changing the FIFO layout. Small allocations below are driver outputs only.
 
@@ -22,11 +22,12 @@ The live GDFIFOCFG encodes 1,024 words and an endpoint information boundary at 9
 
 The 28 and 14 byte limits allow seven frames in a 125 µs slot for the [PCM model](pcm.md). The proposed layout uses four of the five IN slots including EP0. The remaining free interval in the allocator is 869 words. This calculation does not validate physical endpoint pairing, throughput, DMA alignment or feedback behavior.
 
-## Three host tests
+## Four host tests
 
 1. `tests/usb/dwc2_test.c` runs the pinned driver's allocation and speed decoding against an in-memory register block. It checks measured capabilities, the loader's FS status, synthetic HS status, placement, a fifth IN slot, rejection of a sixth, an invalid endpoint number and an RX collision. It does not simulate reset completion, write-one-to-clear bits or data movement.
-2. `tests/usb/control_test.c` drives the TinyUSB device stack with a mock controller. It performs two HS bus resets, short and full device descriptor reads, address assignment, configuration and HID report descriptor reads, then Play/Pause and release. The fixture has only a HID interface and zero placeholder VID/PID. No media events reach the OS. Audio is compiled but streaming and UAC2 control requests are untested.
+2. `tests/usb/control_test.c` drives the TinyUSB device stack with a mock controller. It performs two HS bus resets, short and full device descriptor reads, address assignment, configuration and HID report descriptor reads, then Play/Pause and release. The fixture has only a HID interface and zero placeholder VID/PID. No media events reach the OS. Audio is compiled but inactive in this HID test.
 3. The same mock controller runs two FS cycles with the actual RAM descriptors and the vendor class. It checks the device and configuration bytes, string callback, configuration selection and absence of data endpoints.
+4. `tests/usb/tone_test.c` checks the fixed EP1 allocation, UAC2 clock requests, alternate setting and 1,000 synthetic PCM packets. It simulates completions without hardware DMA.
 
 ## Warm RAM experiment
 
@@ -59,8 +60,8 @@ The bench image was 8,688 bytes with SHA-256
 A separate timer-only control recovered after 8.524 seconds.
 
 Next verify a second physical bus reset in one session.
-Cold PHY startup, VBUS changes, IRQ routing, high speed, non-control DMA
-and audio streaming remain open.
+Cold PHY startup, VBUS changes, IRQ routing, high speed, OUT streaming
+and physical codec integration remain open.
 
 ## EQ diagnostics over EP0
 
@@ -195,3 +196,48 @@ debouncer instead of sampling the physical key. It uses real USB and GPIO
 on T1. With the same self-test binary, map 0x421 returned levels 1/2/4
 and map 0x014 returned 4/1/0. Both runs counted four presses and three
 gestures. Both images require the same external reset fixture.
+
+## Koza Tone
+
+The separate [tone image](../platform/bes3005/usb/tone.c) inherits the loader
+PHY and uses the same bounded RAM fixture as the EP0 experiments. It has
+a dedicated lab identity `cafe:4b5b`, product Koza Tone. The USB Audio 2.0
+capture interface has idle alternate 0 and active alternate 1. The source
+is a 1 kHz triangle, mono S16_LE at 48 kHz. It has no physical microphone,
+playback, EQ, RGB or vendor interface. Never flash `build/usb/tone.bin`.
+
+For this target the build renames TinyUSB's ISO allocator in a temporary
+copy. The replacement accepts only EP1 IN with 96 bytes and the measured
+32-word TX FIFO at word 94. No FIFO resizing is needed. The callback
+queues 48 samples per full-speed frame. The mock observes two initial
+empty transfers before the first complete period.
+
+### Linux check
+
+After the fixture starts Koza Tone, locate its card number in /proc/asound/cards.
+Run `build/usb/tone_check N` with that number during the RAM window.
+The client checks the USB ID and product before opening the hardware PCM
+and again before capture. It requests one channel without resampling,
+explicitly starts ALSA and checks 48,000 frames against the expected
+triangle in memory. It requires a duration between 0.95 and 1.15 seconds.
+No recording is saved. The normal build and CI never open a sound card.
+
+### Physical T1 results on 2026-12-16
+
+The final 10,436-byte binary had SHA-256
+`2ff6a9bd0ec59bbf43334fa974d15078925c2838fda68a2878bf3f98cf9b78e5`.
+Linux reported synchronous endpoint 0x81 at 12 Mbit/s. Initially the first
+read returned EIO in PREPARED. An experimental change to DWC2 packet
+counts did not resolve it. Explicit snd_pcm_start reached RUNNING with
+both variants. We kept the original packet handling. The cause of the
+implicit start failure remains unresolved.
+
+| RAM launch | ALSA open | Frames | Mismatches | Seconds |
+|---|---|---|---|---|
+| A | First | 48000 | 0 | 1.0024 |
+| B | First | 48000 | 0 | 1.0028 |
+| B | Reopen | 48000 | 0 | 1.0032 |
+
+Factory playback and capture nodes returned at 480 Mbit/s after both
+launches. Identical periods cannot distinguish a missing or duplicate
+whole packet. Use a sequence-bearing pattern for long continuity checks.

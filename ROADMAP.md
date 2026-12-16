@@ -71,7 +71,8 @@ flowchart TD
 - [x] Check [exchange over EP0](docs/usb.md) on the T1. The host sets a marker and reads the EQ state and the press counter.
 - [ ] Add HID for the media key and a service configuration channel.
 - [x] Test the [PCM16 buffers](docs/pcm.md) on the host, including variable packet length, overflow, underrun and rate mismatch.
-- [ ] Implement USB Audio Class 2.0 and test synthetic streams in both directions.
+- [x] Check [UAC2 from Koza to the host](docs/usb.md#koza-tone) on the T1. Synthetic mono signal at 48 kHz, PCM16 and reopening in ALSA.
+- [ ] Check a PCM16 stereo stream from the host to Koza and both directions working at once.
 
 **Done when** the computer recognizes Koza as a USB headset, receives a test signal and sends audio data without the physical codec involved.
 
