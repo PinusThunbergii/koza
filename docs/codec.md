@@ -16,7 +16,7 @@ through a Terminus hub on 2026-12-16.
 |---|---|
 | CMU offset 0xa4 read 0x202 across three loader entries | No verified PLL frequency, divider, lock indication or sample clock |
 | Three candidate request selector words decode to 0 through 15 in five-bit groups | Codec request sources and direction remain unverified |
-| Digital offsets 0x00, 0x14 and 0x18 read 0, 0 and 0x10 | No FIFO data was read. The meaning of the last value remains open |
+| Digital offsets 0x00, 0x14 and 0x18 read 0, 0 and 0x10 | No FIFO data was read. Later TX tests established 0x10 as the empty reading |
 | Channel controller enabled mask 0xc0, all eight configuration words zero | Leave channels 6 and 7 untouched. Only channel 0 has been exercised |
 
 A returning observer took 256 snapshots about 1 ms apart. None of the 12
@@ -89,10 +89,36 @@ requires the measured initial state to be restored. No DAC or analog
 power controls are enabled. Three queued words do not establish the FIFO
 capacity, PCM format or consumption rate.
 
+## TX request thresholds
+
+On one T1, bes3005-spec v0.16.0 AUDIO-04 reports the following split
+of eight zero words across two fills separated by a FIFO flush.
+
+| Offset 0x08 | Before flush | After restart |
+|---|---:|---:|
+| 0x44 | 4 | 4 |
+| 0x24 | 6 | 2 |
+| 0x14 | 7 | 1 |
+| 0x42 | 4 | 4 |
+
+The level stayed unchanged between observations with interface 0x21
+over 32 TIMER0 ticks and 0x29 over 160 ticks. Seven queued words give
+a lower bound on capacity. The sample clock remains unverified.
+
+[The pressure test](../platform/bes3005/dma_pressure.c) uses the same RAM
+fixture and interface 0x21. CI builds and hashes dma_pressure.bin (848
+bytes). On 2026-12-16 two physical calls each returned 0x4b505258 after
+2204 TIMER0 ticks. One DMA operation supplied 256 fixed zero words across
+63 fills. The first three held 4, 6 and 7 words, followed by 59 fills of
+four and a final three. Only the last fill signalled completion. Each
+flush discards the words, so elapsed time measures the test loop.
+Both calls restored the loader baseline and stock USB audio returned.
+
 ## Next measurements
 
-1. Check FIFO request threshold and backpressure with bounded zero data.
-   Establish RX independently. Keep analog outputs disabled.
+1. Verify autonomous TX consumption without flushing. Measure intervals
+   for multiple word counts. Establish RX independently. Keep analog
+   outputs disabled.
 2. Verify packing, sample clock and active-buffer ownership. Use sequence
    numbers and delayed service tests to detect missed deadlines before
    joining a live DMA ring to USB.

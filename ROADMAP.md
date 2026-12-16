@@ -82,7 +82,9 @@ flowchart TD
 - [x] Check a hardware copy of 192 bytes between SRAM buffers on DMA channel 0 with bounds checking.
 - [x] Check [a two-buffer DMA ring in SRAM](docs/codec.md#linked-dma-and-digital-fifo), stopping at B and data integrity.
 - [x] Check TX request 1 and a finite transfer of three zero words from two DMA blocks into the digital FIFO.
-- [ ] Measure the threshold and pausing of TX requests, determine RX and PCM packing. Check for dropouts when processing is delayed.
+- [x] Measure [TX thresholds and DMA resumption](docs/codec.md#tx-request-thresholds) after a FIFO reset on 256 zero words.
+- [ ] Measure FIFO drain without resets and the clock rate on digital silence.
+- [ ] Determine RX and PCM packing. Check for dropouts when processing is delayed.
 
 - [ ] Check the power-up sequence of the PMU, analog supply, codec and calibration.
 - [ ] Set up DMA, ADC and DAC. First check silence, offset and transients on a dummy load.
