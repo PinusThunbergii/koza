@@ -1,35 +1,6 @@
 // DMA-02. Fixed T1 loader experiment only. No peripheral requests or audio output.
-#include <stdint.h>
-
-enum {
-    TC_CLEAR = 2,
-    ERROR_CLEAR = 4,
-    RAW_TC = 5,
-    RAW_ERROR = 6,
-    ENABLED = 7,
-    GLOBAL_CONFIG = 12,
-    SOURCE = 64,
-    DESTINATION,
-    LINK,
-    CONTROL,
-    CHANNEL_CONFIG,
-    WORDS = 48,
-    SOURCE_BASE = 0x20006400,
-    DEST_BASE = 0x20006600,
-};
-static volatile uint32_t *const dma = (volatile uint32_t *)0x40130000u;
-static const uint32_t copy_mode = 0x8c480000u;
-static const uint32_t guard = 0x13579bdfu;
-
-static void barrier(void) {
-    __asm volatile("dsb" ::: "memory");
-}
-
-static int idle(void) {
-    return dma[GLOBAL_CONFIG] == 0xff1u && dma[ENABLED] == 0xc0u && !dma[RAW_TC] &&
-           !dma[RAW_ERROR] && !dma[SOURCE] && !dma[DESTINATION] && !dma[LINK] && !dma[CONTROL] &&
-           !dma[CHANNEL_CONFIG] && !dma[0x210 / 4];
-}
+#include "dma_lab.h"
+enum { SOURCE_BASE = 0x20006400, DEST_BASE = 0x20006600 };
 
 static uint32_t frame(uint32_t n) {
     return (n << 16) | (0xffffu - n);

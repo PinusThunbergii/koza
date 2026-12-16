@@ -80,7 +80,9 @@ flowchart TD
 
 - [x] Capture [the initial state of the CMU, DMA and digital codec](docs/codec.md) in the T1 download loader.
 - [x] Check a hardware copy of 192 bytes between SRAM buffers on DMA channel 0 with bounds checking.
-- [ ] Check alternation of two blocks, DMA completion and stop, then determine the requests and the FIFO data packing.
+- [x] Check [a two-buffer DMA ring in SRAM](docs/codec.md#linked-dma-and-digital-fifo), stopping at B and data integrity.
+- [x] Check TX request 1 and a finite transfer of three zero words from two DMA blocks into the digital FIFO.
+- [ ] Measure the threshold and pausing of TX requests, determine RX and PCM packing. Check for dropouts when processing is delayed.
 
 - [ ] Check the power-up sequence of the PMU, analog supply, codec and calibration.
 - [ ] Set up DMA, ADC and DAC. First check silence, offset and transients on a dummy load.
