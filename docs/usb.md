@@ -58,6 +58,67 @@ The bench image was 8,688 bytes with SHA-256
 `3ad5c8a13e190e5f05e947c53677c06caf8f288dac9221c8486b96daa6e925b9`.
 A separate timer-only control recovered after 8.524 seconds.
 
-Next verify a second reset in one session and a read-only control request.
+Next verify a second physical bus reset in one session.
 Cold PHY startup, VBUS changes, IRQ routing, high speed, non-control DMA
 and audio streaming remain open.
+
+## EQ diagnostics over EP0
+
+The diagnostic build uses the same warm entry and lab identity. It polls the
+active-low EQ input in the foreground after USB initialization. Only the EQ
+mux and pull-up are selected. On normal exit the board restores both fields.
+The existing 20 ms debounce filter runs independently of host polling.
+A key held when sampling starts counts once after the debounce interval.
+
+These device-recipient vendor requests require configuration 1 and index zero.
+All multi-byte fields use little-endian order. Unknown commands, wrong direction,
+invalid lengths and nonzero reserved fields stall EP0.
+
+| Request | Type | Code | Value | Length |
+|---|---|---|---|---|
+| Set volatile tag | 0x40 | 0x51 | any 16-bit tag | 0 |
+| Read EQ | 0xc0 | 0x52 | 0 | 10 |
+
+| Byte offset | Meaning |
+|---|---|
+| 0 | Protocol version 1 |
+| 1 | Bit 0 raw pressed, bit 1 debounced pressed, remaining bits zero |
+| 2–3 | Last tag |
+| 4–5 | Count of debounced presses |
+| 6–9 | Approximate milliseconds from entry at the latest sample |
+
+The tag and counter start at zero per RAM launch and survive a USB bus reset
+within that launch. A tag identifies a round trip. It provides no authentication.
+There are no persistent settings or firmware update commands.
+
+On Linux, `./tools/check-usb.sh` builds `build/usb/eq_watch`. Pass the current
+Koza RAM usbfs node as its sole argument. The client checks descriptors, sends
+a new tag every 50 reads and requests snapshots about every 20 ms. It prints
+changes and periodic samples. A host can miss brief edges between polls.
+Use the count to detect accepted presses during those gaps. The client stops
+at 200 reads or 4,750 device milliseconds to leave time before detachment.
+
+The optional [udev rule](../tools/70-koza-ram.rules) grants access to the
+active local seat on systems with uaccess. Install it in /etc/udev/rules.d/
+and reload rules before the next RAM launch. This rule only matches the
+temporary Koza identity. The build never installs system files.
+
+### Physical EQ check on 2026-12-16
+
+The 9,160-byte RAM build on the same T1 had SHA-256
+`05c976eff26140b83ff723c4cc15e6753b66c5331d047d53dfc131de5a81b7c0`.
+Opening usbfs immediately at configuration could fail with EACCES even after
+rule installation. The fixture waited up to 1.2 seconds for read/write access.
+The two successful sessions each returned 200 valid snapshots with four
+successive tags (0x4b00 through 0x4b03). The idle control recorded zero presses.
+The manual run showed the following first observations in device milliseconds.
+
+| Count | Raw down | Filtered down | Raw up | Filtered up |
+|---|---|---|---|---|
+| 1 | 1026 | 1047 | 1271 | 1292 |
+| 2 | 2453 | 2474 | 2617 | 2638 |
+| 3 | 3983 | 4004 | 4126 | 4146 |
+
+The operator did not independently count presses. These sampled intervals
+cannot establish end-to-end latency or exclude missed presses. Factory audio
+and both ALSA nodes returned after 6.071 and 6.062 seconds respectively.
