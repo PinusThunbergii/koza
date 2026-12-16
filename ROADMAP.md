@@ -63,16 +63,16 @@ flowchart TD
 
 ## Stage 2. USB
 
-- [x] Determine from registers the DWC2 configuration, the number and directions of endpoints, the FIFO size and DMA capabilities. Data transfer beyond EP0 is not yet tested.
+- [x] Determine from registers the DWC2 configuration, the number and directions of endpoints, the FIFO size and DMA capabilities.
 - [x] Build [TinyUSB for Cortex-M4](docs/usb.md) without the SDK, check the FIFO allocation and two EP0 cycles with HID on the host.
 - [ ] Implement USB PHY initialization and a TinyUSB port for the BES3005.
 - [x] Check [Koza RAM detection and reconnection](docs/usb.md) on Linux. Two starts from the download loader, Full Speed, EP0 only.
-- [ ] Check a repeated USB reset without restarting Koza and data exchange beyond EP0.
+- [ ] Check a repeated USB reset without restarting Koza.
 - [x] Check [exchange over EP0](docs/usb.md) on the T1. The host sets a marker and reads the EQ state and the press counter.
 - [ ] Add HID for the media key and a service configuration channel.
 - [x] Test the [PCM16 buffers](docs/pcm.md) on the host, including variable packet length, overflow, underrun and rate mismatch.
 - [x] Check [UAC2 from Koza to the host](docs/usb.md#koza-tone) on the T1. Synthetic mono signal at 48 kHz, PCM16 and reopening in ALSA.
-- [ ] Check a PCM16 stereo stream from the host to Koza and both directions working at once.
+- [x] Check [a PCM16 stereo stream from the host with simultaneous mono return](docs/usb.md#koza-duplex). On the T1, three checks of 48,000 frames each passed, including reopening both streams.
 
 **Done when** the computer recognizes Koza as a USB headset, receives a test signal and sends audio data without the physical codec involved.
 

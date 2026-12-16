@@ -22,12 +22,14 @@ The live GDFIFOCFG encodes 1,024 words and an endpoint information boundary at 9
 
 The 28 and 14 byte limits allow seven frames in a 125 µs slot for the [PCM model](pcm.md). The proposed layout uses four of the five IN slots including EP0. The remaining free interval in the allocator is 869 words. This calculation does not validate physical endpoint pairing, throughput, DMA alignment or feedback behavior.
 
-## Four host tests
+## Six host checks
 
 1. `tests/usb/dwc2_test.c` runs the pinned driver's allocation and speed decoding against an in-memory register block. It checks measured capabilities, the loader's FS status, synthetic HS status, placement, a fifth IN slot, rejection of a sixth, an invalid endpoint number and an RX collision. It does not simulate reset completion, write-one-to-clear bits or data movement.
 2. `tests/usb/control_test.c` drives the TinyUSB device stack with a mock controller. It performs two HS bus resets, short and full device descriptor reads, address assignment, configuration and HID report descriptor reads, then Play/Pause and release. The fixture has only a HID interface and zero placeholder VID/PID. No media events reach the OS. Audio is compiled but inactive in this HID test.
 3. The same mock controller runs two FS cycles with the actual RAM descriptors and the vendor class. It checks the device and configuration bytes, string callback, configuration selection and absence of data endpoints.
 4. `tests/usb/tone_test.c` checks the fixed EP1 allocation, UAC2 clock requests, alternate setting and 1,000 synthetic PCM packets. It simulates completions without hardware DMA.
+5. The duplex version of this test runs 1,000 stereo OUT and mono IN packet pairs and rejects the old 61-word RX layout.
+6. `duplex_check --self-test` exercises the Linux comparison logic in memory and rejects a duplicated packet and reversed channels.
 
 ## Warm RAM experiment
 
@@ -60,7 +62,7 @@ The bench image was 8,688 bytes with SHA-256
 A separate timer-only control recovered after 8.524 seconds.
 
 Next verify a second physical bus reset in one session.
-Cold PHY startup, VBUS changes, IRQ routing, high speed, OUT streaming
+Cold PHY startup, VBUS changes, IRQ routing, high speed
 and physical codec integration remain open.
 
 ## EQ diagnostics over EP0
@@ -224,7 +226,7 @@ No recording is saved. The normal build and CI never open a sound card.
 
 ### Physical T1 results on 2026-12-16
 
-The final 10,436-byte binary had SHA-256
+The original 10,436-byte binary had SHA-256
 `2ff6a9bd0ec59bbf43334fa974d15078925c2838fda68a2878bf3f98cf9b78e5`.
 Linux reported synchronous endpoint 0x81 at 12 Mbit/s. Initially the first
 read returned EIO in PREPARED. An experimental change to DWC2 packet
@@ -241,3 +243,58 @@ implicit start failure remains unresolved.
 Factory playback and capture nodes returned at 480 Mbit/s after both
 launches. Identical periods cannot distinguish a missing or duplicate
 whole packet. Use a sequence-bearing pattern for long continuity checks.
+
+After extracting the shared clock callback, the Tone binary hash changed to
+`8a8cf95d187b796eba232e730765e30c9bc942106b07cc3a07571ce91086249f`.
+A new physical capture matched all 48,000 frames in 1.0028 seconds.
+
+## Koza Duplex
+
+The [full-duplex RAM experiment](../platform/bes3005/usb/duplex.c) exposes
+one UAC2 function with a fixed clock at 48 kHz. It requires the same warm
+loader handoff and timed return fixture as Tone. The dedicated lab ID is
+`cafe:4b5c`. Never flash `build/usb/duplex.bin`. There is no analog path.
+
+| Host stream | Interface | Endpoint | S16_LE per 1 ms frame |
+|---|---|---|---|
+| Playback | 2 | 0x02 OUT | 48 stereo frames, 192 bytes |
+| Capture | 1 | 0x81 IN | 48 mono frames, 96 bytes |
+
+Alternate 0 is idle. Alternate 1 uses synchronous isochronous transfers.
+The device returns (left − right) / 2, rounding toward zero after a
+32-bit subtraction. Three 48-frame blocks absorb differences in callback
+order. Empty reads produce silence. Short packets and writes to a full
+queue are discarded. Interface changes clear queued blocks.
+
+### FIFO layout
+
+Only the duplex target replaces the pinned DCD FIFO setup after the flush
+on reset and configuration close. The driver's RX formula gives
+14 + 2 × (192 / 4 + 1) + 2 × 7 = 126 words. The layout reserves 128.
+TX0, TX1 and the unused TX2 occupy words 128–160, 161–192 and 193–224.
+The endpoint information boundary remains at 968. The ISO allocation
+callback checks the layout and endpoint sizes before accepting either stream.
+
+### Physical T1 check on 2026-12-16
+
+The 11,668-byte binary had SHA-256
+`e3a513eddf45c643df14be30e671e172aaa155628a5d470b90b53bfaaa15108f`.
+During the fixture window run `build/usb/duplex_check N` with the Koza
+Duplex ALSA card number. The client verifies identity and uses hardware
+PCM without resampling. It primes playback, starts capture and playback,
+then transfers 480-frame blocks over a 57,600-frame capture window.
+Two distinct deterministic sample sequences follow 2,400 silent frames.
+The checker locates the first 32 expected return values and compares
+all 48,000 consecutive mono samples in memory.
+
+| Launch | Open | Window in seconds | First matching frame | Mismatches |
+|---|---|---|---|---|
+| A | First | 1.2018 | 2544 | 0 |
+| B | First | 1.2028 | 2496 | 0 |
+| B | Reopen | 1.2024 | 2496 | 0 |
+
+Both streams reached RUNNING on every open. The offsets include the
+silent lead and asynchronous host start times. They cannot establish
+codec latency. The factory T1 returned at 480 Mbit/s with both PCM nodes
+after 6.069 and 6.146 seconds. Reopening ALSA did not exercise a USB bus
+reset. Long-run stability, cold boot and the physical codec remain untested.

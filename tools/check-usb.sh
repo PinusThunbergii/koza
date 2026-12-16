@@ -81,15 +81,38 @@ clang-format --dry-run --Werror "$board/tone.c"
 sed 's/^bool dcd_edpt_iso_alloc(/bool unused_iso_alloc(/' "$work/warm.c" > "$work/tone_dcd.c"
 arm-none-eabi-gcc -Os -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -ffreestanding -Werror \
     "${flags[@]}" -DKOZA_USB_ENUM -DKOZA_USB_TONE -nostdlib -Wl,--gc-sections -T"$board/enum.ld" \
-    "$board"/{enum,tone}.c "$work/tone_dcd.c" "$dwc/dwc2_common.c" \
+    "$board"/{enum,tone,audio_clock}.c "$work/tone_dcd.c" "$dwc/dwc2_common.c" \
     "$src"/{tusb,device/usbd,common/tusb_fifo,class/audio/audio_device}.c \
     -lc -lgcc -o "$out/tone.elf"
 arm-none-eabi-size "$out/tone.elf"
 arm-none-eabi-objcopy -O binary "$out/tone.elf" "$out/tone.bin"
 sha256sum "$out/tone.bin"
 clang "${flags[@]}" -DKOZA_USB_HOST_TEST -DKOZA_USB_ENUM -DKOZA_USB_TONE -fsanitize=address,undefined \
-    -fno-sanitize-recover=all -Wl,--gc-sections tests/usb/tone_test.c \
+    -fno-sanitize-recover=all -Wl,--gc-sections tests/usb/tone_test.c "$board/audio_clock.c" \
     "$src"/{tusb,device/usbd,common/tusb_fifo,class/audio/audio_device}.c -o "$out/tone_test"
 timeout 10 "$out/tone_test"
 clang-format --dry-run --Werror tools/tone_check.c
 clang -std=c17 -Wall -Wextra -Werror tools/tone_check.c -lasound -o "$out/tone_check"
+
+# Full duplex uses a different RX depth and fixed non-overlapping TX regions.
+clang-format --dry-run --Werror "$board"/{duplex,audio_clock}.c
+sed -e 's/^bool dcd_init(/bool unused_cold_init(/' \
+    -e 's/^bool dcd_edpt_iso_alloc(/bool unused_iso_alloc(/' \
+    -e 's/^  dfifo_device_init(rhport);.*/  koza_duplex_fifo_init();/' \
+    "$dwc/dcd_dwc2.c" > "$work/duplex_dcd.c"
+test "$(grep -c '^  koza_duplex_fifo_init();' "$work/duplex_dcd.c")" = 2
+duplex_flags=("${flags[@]}" -DKOZA_USB_ENUM -DKOZA_USB_TONE -DKOZA_USB_DUPLEX)
+audio_sources=("$board/audio_clock.c" "$src"/{tusb,device/usbd,common/tusb_fifo,class/audio/audio_device}.c)
+arm-none-eabi-gcc -Os -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -ffreestanding -Werror \
+    "${duplex_flags[@]}" -nostdlib -Wl,--gc-sections -T"$board/enum.ld" \
+    "$board"/{enum,duplex}.c "$work/duplex_dcd.c" "$dwc/dwc2_common.c" "${audio_sources[@]}" \
+    -lc -lgcc -o "$out/duplex.elf"
+arm-none-eabi-size "$out/duplex.elf"
+arm-none-eabi-objcopy -O binary "$out/duplex.elf" "$out/duplex.bin"
+sha256sum "$out/duplex.bin"
+clang "${duplex_flags[@]}" -DKOZA_USB_HOST_TEST -fsanitize=address,undefined -fno-sanitize-recover=all \
+    -Wl,--gc-sections tests/usb/tone_test.c "${audio_sources[@]}" -o "$out/duplex_test"
+timeout 10 "$out/duplex_test"
+clang-format --dry-run --Werror tools/duplex_check.c
+clang -std=c17 -Wall -Wextra -Werror tools/duplex_check.c -lasound -o "$out/duplex_check"
+"$out/duplex_check" --self-test
