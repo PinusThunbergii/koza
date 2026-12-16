@@ -49,7 +49,7 @@ flowchart TD
 - [ ] Check the available RAM, system clocks, timers and interrupts.
 - [ ] Implement GPIO, key input and RGB control.
 - [x] Add basic diagnostics and event tracing.
-- [ ] Run our own program from RAM on the device.
+- [x] Run our own program from RAM on the device. On Dec 16, 2026, the same 80-byte function returned `0x597B0C39` in Renode and on the KZ T1.
 
 **Done when** the same test image reaches the checkpoint in the simulation and on the KZ T1. Differences in initial state and model limits are recorded.
 
