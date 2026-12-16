@@ -48,4 +48,4 @@ fault:
     str r1, [r0]
     b .
 .section .call,"a",%progbits
-.incbin "irq.bin"
+.incbin CALL_IMAGE
