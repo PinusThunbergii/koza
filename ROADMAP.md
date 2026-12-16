@@ -99,7 +99,8 @@ flowchart TD
 
 - [ ] Describe a versioned protocol, device capabilities and test messages.
 - [ ] Implement a Linux CLI, parameter reading, temporary application and reverting of presets.
-- [ ] Set up key actions, media commands and RGB indication. Evaluate lighting integration with the OS.
+- [x] Set up [RGB and EQ gestures](docs/usb.md#rgb-control-and-eq-mapping) from Linux over USB in RAM. Single press, double press and hold were checked on the T1.
+- [ ] Add media commands and actions for audio profiles. Evaluate lighting integration with the OS.
 - [ ] Add telemetry, a Flight Recorder ring event log and replay of failures on the host.
 
 **Done when** the user changes settings during playback without recompiling the firmware. Persistent storage comes in stage 6.

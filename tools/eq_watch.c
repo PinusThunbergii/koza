@@ -30,9 +30,48 @@ static int control(int fd, uint8_t type, uint8_t cmd, uint16_t value, uint8_t *d
     return result == n;
 }
 
+static const char *const actions[] = {"off", "blue", "green", NULL, "red", "next", "ignore"};
+static int action(const char *name, unsigned limit) {
+    for (unsigned i = 0; i <= limit; ++i)
+        if (actions[i] && !strcmp(name, actions[i]))
+            return (int)i;
+    return -1;
+}
+static int rgb_status(int fd, unsigned map, int expected, unsigned *events) {
+    uint8_t s[8];
+    if (!control(fd, 0xc0, 0x55, 0, s, sizeof s))
+        return 0;
+    unsigned count = le16(s + 6);
+    if (s[0] != 1 || s[1] > 4 || s[1] == 3 || s[2] != s[1] || s[3] > 3 || le16(s + 4) != map ||
+        (expected >= 0 && s[1] != expected)) {
+        fprintf(stderr, "Invalid RGB state color=%u gpio=%u map=%03x event=%u\n", s[1], s[2],
+                le16(s + 4), s[3]);
+        return 0;
+    }
+    if (expected >= 0 || *events != count) {
+        printf("OBS color=%s gpio=%u map=%03x gesture=%u events=%u\n", actions[s[1]], s[2], map,
+               s[3], count);
+        fflush(stdout);
+    }
+    *events = count;
+    return 1;
+}
+
 int main(int argc, char **argv) {
-    if (argc != 2) {
-        fprintf(stderr, "Usage: eq_watch /dev/bus/usb/BBB/DDD\n");
+    int demo = argc == 3 && !strcmp(argv[2], "demo");
+    int color = argc == 6 ? action(argv[2], 4) : 0;
+    unsigned map = 0x666;
+    if (argc == 6) {
+        map = 0;
+        for (unsigned i = 0; i < 3; ++i) {
+            int code = action(argv[3 + i], 6);
+            if (code < 0)
+                return 2;
+            map |= (unsigned)code << (4 * i);
+        }
+    }
+    if ((argc != 2 && !demo && argc != 6) || color < 0) {
+        fprintf(stderr, "Usage: eq_watch /dev/bus/usb/BBB/DDD [demo | COLOR TAP DOUBLE HOLD]\n");
         return 2;
     }
     int fd = open(argv[1], O_RDWR | O_NOFOLLOW | O_CLOEXEC);
@@ -50,6 +89,26 @@ int main(int argc, char **argv) {
         memcmp(descriptors, expected, sizeof descriptors)) {
         fprintf(stderr, "Unexpected USB device\n");
         return 1;
+    }
+    unsigned events = 0;
+    if (argc != 2) {
+        if (!control(fd, 0x40, 0x54, (uint16_t)map, NULL, 0))
+            return 1;
+        const int colors[] = {1, 2, 4, 0};
+        for (unsigned i = 0; i < (demo ? 4u : 1u); ++i) {
+            int target = demo ? colors[i] : color;
+            if (!control(fd, 0x40, 0x53, (uint16_t)target, NULL, 0))
+                return 1;
+            nanosleep(&(struct timespec){.tv_nsec = 10000000}, NULL);
+            if (!rgb_status(fd, map, target, &events))
+                return 1;
+            if (demo && target)
+                nanosleep(&(struct timespec){.tv_nsec = 700000000}, NULL);
+        }
+        if (demo) {
+            puts("PASS RGB output and GPIO levels");
+            return 0;
+        }
     }
     unsigned last_ms = 0, last_flags = 4, presses = 0, total = 0;
     for (unsigned i = 0; i < 200; ++i) {
@@ -71,6 +130,8 @@ int main(int argc, char **argv) {
                    flags >> 1, count);
             fflush(stdout);
         }
+        if (argc == 6 && !rgb_status(fd, map, -1, &events))
+            return 1;
         last_ms = ms;
         last_flags = flags;
         presses = count;

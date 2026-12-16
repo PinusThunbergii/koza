@@ -17,3 +17,7 @@ void board_init(void) {
 bool board_pressed(void) {
     return (gpio[0x50 / 4] & KEY_MASK) == 0u;
 }
+
+uint8_t board_rgb_level(void) {
+    return (uint8_t)((gpio[0x50 / 4] & LED_MASK) >> 1);
+}
