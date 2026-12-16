@@ -217,3 +217,5 @@ and exact limits of this result.
 3. Establish calibration ownership, hardware mute and PMU sequencing.
    Measure idle DC and startup and shutdown transients on a dummy load
    before listening.
+
+See [analog output preparation](output.md) for the calibration check, bench prerequisites and waveform analysis.

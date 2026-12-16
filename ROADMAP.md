@@ -91,6 +91,8 @@ flowchart TD
 - [x] Pass [3000 real USB OUT packets](docs/usb.md#usb-out-to-digital-tx) through PCM and DMA into the digital FIFO with the analog channels off. Three runs of three seconds each, all 374 corrections in each.
 - [ ] Check long-term rate matching, stream stop and restart with the analog output off.
 
+- [x] Check [the T1 calibration format and CRC](docs/output.md) against the archive and two reads. Prepare the oscilloscope trace analysis.
+- [ ] On a dummy load, measure the normal output, offset, mute and transients at start and stop.
 - [ ] Check the power-up sequence of the PMU, analog supply, codec and calibration.
 - [ ] Set up DMA, ADC and DAC. First check silence, offset and transients on a dummy load.
 - [ ] Check local playback and recording, hardware volume and mute.
