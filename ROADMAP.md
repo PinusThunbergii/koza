@@ -83,8 +83,12 @@ flowchart TD
 - [x] Check [a two-buffer DMA ring in SRAM](docs/codec.md#linked-dma-and-digital-fifo), stopping at B and data integrity.
 - [x] Check TX request 1 and a finite transfer of three zero words from two DMA blocks into the digital FIFO.
 - [x] Measure [TX thresholds and DMA resumption](docs/codec.md#tx-request-thresholds) after a FIFO reset on 256 zero words.
-- [ ] Measure FIFO drain without resets and the clock rate on digital silence.
-- [ ] Determine RX and PCM packing. Check for dropouts when processing is delayed.
+- [x] Measure [continuous FIFO drain without resets](docs/codec.md#continuous-digital-tx) on digital silence relative to TIMER0 and USB.
+- [x] Check drain rate adjustment from USB over a one-second window with feedback every 50 ms.
+- [x] Detect missed completions when polling of a finite DMA chain is delayed.
+- [x] Send silence from two alternating PCM16 buffers and handle a missing synthetic packet.
+- [ ] Set the clock source, check RX, channel order and PCM significant bits on distinguishable data.
+- [ ] Connect real USB OUT packets to the queue and check long-term rate matching with the analog output off.
 
 - [ ] Check the power-up sequence of the PMU, analog supply, codec and calibration.
 - [ ] Set up DMA, ADC and DAC. First check silence, offset and transients on a dummy load.

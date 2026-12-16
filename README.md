@@ -22,4 +22,4 @@ The [EQ diagnostics](docs/usb.md#eq-diagnostics-over-ep0) support live USB polli
 
 The [RGB and gesture controls](docs/usb.md#rgb-control-and-eq-mapping) let the Linux client assign LED actions to single taps, double taps and holds without recompiling. The assignments last for one RAM launch.
 
-[Codec bring-up](docs/codec.md) records the loader clock observations and cyclic DMA in RAM and a separate finite DMA transfer into the digital TX FIFO. Codec streaming and analog output remain open.
+[Codec bring-up](docs/codec.md#continuous-digital-tx) now covers autonomous TX drain, USB-referenced rate tracking and two alternating PCM16 buffers on one T1. The RAM probes send zeros with the analog output channels disabled. Live USB payload delivery to the codec and physical audio remain open.
