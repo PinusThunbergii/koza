@@ -1,0 +1,141 @@
+// Host-only TinyUSB exercise. No assigned VID/PID, no physical controller.
+#include <assert.h>
+#include <stdio.h>
+#include "tusb.h"
+#include "device/dcd.h"
+
+static const tusb_desc_device_t device = {.bLength = sizeof(tusb_desc_device_t),
+                                          .bDescriptorType = TUSB_DESC_DEVICE,
+                                          .bcdUSB = 0x0200,
+                                          .bMaxPacketSize0 = 64,
+                                          .bNumConfigurations = 1};
+static const uint8_t report[] = {TUD_HID_REPORT_DESC_CONSUMER()};
+static const uint8_t config[] = {
+    TUD_CONFIG_DESCRIPTOR(1, 1, 0, TUD_CONFIG_DESC_LEN + TUD_HID_DESC_LEN, 0, 100),
+    TUD_HID_DESCRIPTOR(0, 0, HID_ITF_PROTOCOL_NONE, sizeof(report), 0x83, 8, 4)};
+
+const uint8_t *tud_descriptor_device_cb(void) {
+    return (const uint8_t *)&device;
+}
+const uint8_t *tud_descriptor_configuration_cb(uint8_t index) {
+    return index ? NULL : config;
+}
+const uint16_t *tud_descriptor_string_cb(uint8_t index, uint16_t lang) {
+    return NULL;
+}
+const uint8_t *tud_hid_descriptor_report_cb(uint8_t instance) {
+    assert(instance == 0);
+    return report;
+}
+uint16_t tud_hid_get_report_cb(uint8_t i, uint8_t id, hid_report_type_t t, uint8_t *buf,
+                               uint16_t n) {
+    return 0;
+}
+void tud_hid_set_report_cb(uint8_t i, uint8_t id, hid_report_type_t t, const uint8_t *buf,
+                           uint16_t n) {
+    assert(false);
+}
+
+static struct {
+    bool pending;
+    uint8_t endpoint;
+    uint16_t size;
+    uint8_t data[64];
+} transfer;
+static unsigned opened, stalls;
+static uint8_t address;
+
+uint32_t tusb_time_millis_api(void) {
+    return 0;
+}
+bool dcd_init(uint8_t port, const tusb_rhport_init_t *init) {
+    return port == 0 && init->role == TUSB_ROLE_DEVICE;
+}
+void dcd_int_enable(uint8_t port) {
+    assert(port == 0);
+}
+void dcd_int_disable(uint8_t port) {
+    assert(port == 0);
+}
+void dcd_sof_enable(uint8_t port, bool enable) {
+    assert(!enable);
+}
+void dcd_edpt_close_all(uint8_t port) {
+    assert(port == 0);
+}
+void dcd_edpt_stall(uint8_t port, uint8_t ep) {
+    assert((ep & 0x7f) == 0);
+    ++stalls;
+}
+void dcd_edpt_clear_stall(uint8_t port, uint8_t ep) {
+    assert(false);
+}
+bool dcd_edpt_open(uint8_t port, const tusb_desc_endpoint_t *ep) {
+    assert(ep->bEndpointAddress == 0x83 && ep->wMaxPacketSize == 8);
+    ++opened;
+    return true;
+}
+bool dcd_edpt_iso_alloc(uint8_t port, uint8_t ep, uint16_t bytes) {
+    assert(false);
+}
+bool dcd_edpt_iso_activate(uint8_t port, const tusb_desc_endpoint_t *ep) {
+    assert(false);
+}
+bool dcd_edpt_xfer(uint8_t port, uint8_t ep, uint8_t *data, uint16_t n, bool is_isr) {
+    assert(port == 0 && !transfer.pending && n <= sizeof transfer.data);
+    transfer.pending = true;
+    transfer.endpoint = ep;
+    transfer.size = n;
+    if (n)
+        memcpy(transfer.data, data, n);
+    return true;
+}
+void dcd_set_address(uint8_t port, uint8_t addr) {
+    address = addr;
+    assert(dcd_edpt_xfer(port, 0x80, NULL, 0, false));
+}
+static void complete(uint8_t ep, const void *data, uint16_t n) {
+    assert(transfer.pending && transfer.endpoint == ep && transfer.size == n);
+    if (n)
+        assert(memcmp(transfer.data, data, n) == 0);
+    transfer.pending = false;
+    dcd_event_xfer_complete(0, ep, n, XFER_RESULT_SUCCESS, true);
+    tud_task_ext(0, false);
+}
+static void request(uint8_t type, uint8_t code, uint16_t value, uint8_t length) {
+    uint8_t setup[] = {type, code, (uint8_t)value, (uint8_t)(value >> 8), 0, 0, length, 0};
+    dcd_event_setup_received(0, setup, true);
+    tud_task_ext(0, false);
+}
+static void descriptor(uint8_t type, uint8_t id, const void *data, uint8_t size) {
+    request(type, TUSB_REQ_GET_DESCRIPTOR, (uint16_t)(id << 8), size);
+    complete(0x80, data, size);
+    complete(0, NULL, 0);
+}
+int main(void) {
+    const tusb_rhport_init_t init = {.role = TUSB_ROLE_DEVICE, .speed = TUSB_SPEED_HIGH};
+    assert(tud_rhport_init(0, &init));
+    for (unsigned cycle = 1; cycle <= 2; cycle++) {
+        dcd_event_bus_reset(0, TUSB_SPEED_HIGH, true);
+        tud_task_ext(0, false);
+        assert(!tud_mounted());
+        descriptor(0x80, TUSB_DESC_DEVICE, &device, 8);
+        request(0, TUSB_REQ_SET_ADDRESS, cycle, 0);
+        complete(0x80, NULL, 0);
+        assert(address == cycle);
+        descriptor(0x80, TUSB_DESC_DEVICE, &device, sizeof device);
+        descriptor(0x80, TUSB_DESC_CONFIGURATION, config, sizeof config);
+        request(0, TUSB_REQ_SET_CONFIGURATION, 1, 0);
+        complete(0x80, NULL, 0);
+        assert(tud_mounted() && opened == cycle);
+        descriptor(0x81, HID_DESC_TYPE_REPORT, report, sizeof report);
+        const uint8_t play_pause[] = {0xcd, 0};
+        assert(tud_hid_report(0, play_pause, sizeof play_pause));
+        complete(0x83, play_pause, sizeof play_pause);
+        const uint8_t release[] = {0, 0};
+        assert(tud_hid_report(0, release, sizeof release));
+        complete(0x83, release, sizeof release);
+        assert(!transfer.pending && !stalls);
+    }
+    puts("PASS two synthetic EP0 configuration cycles and HID press/release");
+}

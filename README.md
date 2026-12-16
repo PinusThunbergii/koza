@@ -15,3 +15,5 @@ Run `./tools/check.sh` to build and test the native code and Cortex-M4 simulator
 The [bring-up report](docs/bring-up.md) covers the simulated SysTick, GPIO and RAM probe. The simulator ELF files are distinct from the returning RAM calls tested on a headset. The SysTick experiment includes a temporary vector table and a separate stack. No installable headset image is available yet. The open-source license is pending selection.
 
 See the [2026-12-16 validation report](docs/2026-12-16-validation.md) for the physical interrupt tests, long simulator runs, clock limitations and synthetic PCM results.
+
+The [USB port experiment](docs/usb.md) builds TinyUSB separately with `./tools/check-usb.sh` and runs two host tests without hardware.

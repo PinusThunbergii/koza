@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Isolated compatibility check. No USB access and no executable ARM image.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+version=0.21.0
+archive=build/tinyusb-$version.tar.gz
+digest=b7cdf35c5ccefb0f61640aff94a732ab4ebcb21498201e4a161545891b23ba01
+out=build/usb
+mkdir -p "$out"
+clang-format --dry-run --Werror platform/bes3005/usb/*.h tests/usb/*.c
+if [[ ! -f "$archive" ]]; then
+    part=$(mktemp "$out/archive.XXXXXXXX")
+    trap 'rm -f -- "$part"' EXIT
+    curl --fail --location --retry 2 "https://codeload.github.com/hathach/tinyusb/tar.gz/refs/tags/$version" -o "$part"
+    echo "$digest  $part" | sha256sum -c -
+    mv "$part" "$archive"
+    trap - EXIT
+fi
+echo "$digest  $archive" | sha256sum -c -
+work=$(mktemp -d "$out/src.XXXXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+tar -xzf "$archive" -C "$work" --strip-components=1 "tinyusb-$version/src" "tinyusb-$version/LICENSE"
+src=$work/src
+dwc=$src/portable/synopsys/dwc2
+# Insert the board include only into this temporary copy of the pinned release.
+sed -i '/^#if defined(TUP_USBIP_DWC2_STM32)$/c\#if defined(KOZA_BES3005)\n  #include "dwc2_bes3005.h"\n#elif defined(TUP_USBIP_DWC2_STM32)' "$dwc/dwc2_common.h"
+flags=(-std=gnu17 -ffunction-sections -fdata-sections -DKOZA_BES3005 -Iplatform/bes3005/usb -I"$src" -I"$dwc")
+objects=()
+for file in "$src"/{tusb,device/usbd,common/tusb_fifo,class/hid/hid_device,class/audio/audio_device}.c "$dwc"/{dcd_dwc2,dwc2_common}.c; do
+    obj=$work/$(basename "$file" .c).o
+    arm-none-eabi-gcc -Os -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -ffreestanding -Werror "${flags[@]}" -c "$file" -o "$obj"
+    objects+=("$obj")
+done
+arm-none-eabi-ld -r "${objects[@]}" -o "$out/tinyusb.o"
+arm-none-eabi-nm -u "$out/tinyusb.o" > "$out/unresolved.txt"
+arm-none-eabi-nm --defined-only "$out/tinyusb.o" > "$out/defined.txt"
+for symbol in tud_rhport_init dcd_init dcd_int_handler dcd_edpt_iso_alloc audiod_open hidd_open; do
+    grep -Eq " T $symbol$" "$out/defined.txt" || { echo "Missing $symbol" >&2; exit 1; }
+done
+arm-none-eabi-size "$out/tinyusb.o" | tee "$out/size.txt"
+cp "$work/LICENSE" "$out/TinyUSB-LICENSE"
+clang "${flags[@]}" -DKOZA_USB_HOST_TEST -fsanitize=address,undefined -fno-sanitize-recover=all \
+    -Wl,--gc-sections tests/usb/dwc2_test.c -o "$out/dwc2_test"
+timeout 10 "$out/dwc2_test"
+clang "${flags[@]}" -DKOZA_USB_HOST_TEST -fsanitize=address,undefined -fno-sanitize-recover=all \
+    -Wl,--gc-sections tests/usb/control_test.c "$src"/{tusb,device/usbd,common/tusb_fifo,class/hid/hid_device,class/audio/audio_device}.c \
+    -o "$out/control_test"
+timeout 10 "$out/control_test"
