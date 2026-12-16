@@ -1,6 +1,6 @@
 # Stage 1 · Cortex-M4 bring-up
 
-Interface baseline: bes3005-spec v0.8.0. The build has no dependency on the specification checkout. The model implements SIM-01 and SIM-02. CPU-01 is a family reference only.
+Interface baseline: bes3005-spec v0.9.0. The build has no dependency on the specification checkout. The model implements SIM-01 and SIM-02. CPU-01 is a family reference only.
 
 ## Reproduction
 
@@ -66,3 +66,13 @@ Build with `./tools/check.sh`. The separate `build/arm/interactive.bin` is a ret
 The board starts blue. Each accepted press advances to green, red, then blue again. The call polls every 16 TIMER0 ticks, filters for 20 sample intervals and checks the previous LED mask on every sample. A key already held at entry can count as a press. After 15,000 samples the call restores the loader profile. A skipped sample, mismatched input or exhausted loop budget also triggers cleanup. A stalled CPU still requires external recovery.
 
 The 484-byte image returned 0xA0000054 after 15.015 s. Bits 27–4 count five presses, matching the operator count. Bits 3–0 report red (4). All scheduled LED readbacks passed. The operator did not separately verify a sustained hold. A host regression checks three seconds of continuous assertion and a new press after release. The fixture verified GPIO, pad and interrupt state before reboot. Both ALSA endpoints returned at USB high speed. No audio stream or physical GPIO interrupt was tested.
+
+## Returning SysTick test · 2026-12-16
+
+The `irq_window` test runs an 80 MHz Renode model. The simulated caller embeds the 2,560 bytes of `irq.bin` verbatim. The build checks byte equality. The test verifies temporary VTOR at 310 ms, a completed 320-tick call at 330 ms, restoration of MSP, VTOR and SysTick, and refusal when PRIMASK is set. The simulated TIMER0 address is a passive memory cell. Only the hardware provides a timing reference for this experiment.
+
+The fixture supplies a valid saved vector table in R0, sized for the reported NVIC. The call requires privileged thread mode using MSP, no interrupt masks, no enabled external interrupts and an idle SysTick. It reserves a separate stack and copies the supplied vectors to 0x20006400, replacing only SysTick. The handler increments a counter. Foreground code samples TIMER0, stops SysTick and restores the entry context before returning. The call returns 0x4B5A0140 on success. Codes 1–6 indicate an incompatible caller, busy peripherals or invalid table, failed VTOR switch, incomplete sample window, failed restoration or guard damage respectively. A pointer alignment check cannot prove the caller supplied readable memory.
+
+On one KZ T1 the 320-interrupt image returned 0x4B5A0140 three times. Its SHA256 was `520841f9ee79273da90582df09d27b347a23de40ce79973d1a4ecad1693de754`. Each call restored VTOR to zero. The external fixture then restored the USB loader context (CALL-03) and verified audio enumeration after reboot.
+
+Two earlier 64-interrupt calls exceeded the timing tolerance. IRQ-01 records all five measurements. With a fixed reload of 79,999, the last 256 periods spanned 4,138, 4,111 and 4,092 TIMER0 ticks across the three longer calls. Treat the startup clock as approximate. These tests establish exception delivery. They do not validate external GPIO interrupts, unattended recovery, a sleep state or an audio clock.

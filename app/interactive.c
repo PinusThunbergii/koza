@@ -1,4 +1,5 @@
 #include "button.h"
+#include "timer0.h"
 #include "io.h"
 #include "pads.h"
 
@@ -8,15 +9,14 @@ uint32_t interactive(void);
 __attribute__((section(".text.startup"))) uint32_t interactive(void) {
     const struct t1_ports ports = {(volatile uint32_t *)0x40001000u,
                                    (volatile uint32_t *)0x4000d000u};
-    const volatile uint32_t *counter = (const volatile uint32_t *)0x40004004u;
     if (!t1_begin(ports))
         return 0xe0000001u;
     uint32_t color = 1, presses = 0, ms = 0, result = 0xe0000002u;
     board_rgb(color);
-    const uint32_t start = *counter;
+    const uint32_t start = timer0_sample();
     struct button key = {0};
     for (uint32_t budget = 180000000u; budget > 0; --budget) {
-        const uint32_t now = (start - *counter) / 16u;
+        const uint32_t now = (start - timer0_sample()) / 16u;
         if (now == ms)
             continue;
         if (now != ms + 1u) {

@@ -21,5 +21,7 @@ jobs:
             build/arm/*.elf
             build/arm/*.map
             build/arm/probe.bin
+            build/arm/interactive.bin
+            build/arm/irq.bin
             build/reports/
             build/*/Testing/Temporary/LastTest.log
