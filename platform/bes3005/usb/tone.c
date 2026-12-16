@@ -3,7 +3,7 @@
 #include "device/dcd.h"
 #include "dwc2_common.h"
 
-enum { CLOCK_ID = 4, IN_EP = 0x81, PACKET = 96, RATE = 48000 };
+enum { CLOCK_ID = 4, IN_EP = 0x81, PACKET = 96 };
 static const tusb_desc_device_t device = {
     .bLength = sizeof(tusb_desc_device_t),
     .bDescriptorType = TUSB_DESC_DEVICE,
@@ -61,19 +61,6 @@ const uint16_t *tud_descriptor_string_cb(uint8_t index, uint16_t lang) {
 bool dcd_edpt_iso_alloc(uint8_t port, uint8_t ep, uint16_t size) {
     // USB-03. Keep the inherited 32-word FIFO at word 94 intact.
     return !port && ep == IN_EP && size == PACKET && DWC2_REG(0)->dieptxf[0] == 0x0020005eu;
-}
-
-bool tud_audio_get_req_entity_cb(uint8_t port, const tusb_control_request_t *r) {
-    static uint32_t rate = RATE;
-    static uint8_t range[] = {1, 0, U32_TO_U8S_LE(RATE), U32_TO_U8S_LE(RATE), 0, 0, 0, 0};
-    if (port || r->bmRequestType != 0xa1 || r->wIndex != (CLOCK_ID << 8) || r->wValue != 0x100 ||
-        !r->wLength)
-        return false;
-    if (r->bRequest == 1)
-        return tud_control_xfer(port, r, &rate, sizeof rate);
-    if (r->bRequest == 2)
-        return tud_control_xfer(port, r, range, sizeof range);
-    return false;
 }
 
 // Exactly one period of a 1 kHz triangle per full-speed frame.
