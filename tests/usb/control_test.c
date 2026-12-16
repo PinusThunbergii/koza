@@ -5,6 +5,8 @@
 #include "device/dcd.h"
 
 #ifdef KOZA_USB_ENUM
+#include "enum_eq.h"
+#include "eq_input.h"
 static const uint8_t device[] = {18,   1,    0,    2, 0, 0, 0, 64, 0xfe,
                                  0xca, 0x5a, 0x4b, 0, 1, 0, 1, 0,  1};
 static const uint8_t config[] = {9, 2, 18, 0, 1, 1, 0, 128, 50, 9, 4, 0, 0, 0, 255, 0, 0, 0};
@@ -108,16 +110,62 @@ static void complete(uint8_t ep, const void *data, uint16_t n) {
     dcd_event_xfer_complete(0, ep, n, XFER_RESULT_SUCCESS, true);
     tud_task_ext(0, false);
 }
-static void request(uint8_t type, uint8_t code, uint16_t value, uint8_t length) {
-    uint8_t setup[] = {type, code, (uint8_t)value, (uint8_t)(value >> 8), 0, 0, length, 0};
+static void indexed_request(uint8_t type, uint8_t code, uint16_t value, uint8_t index,
+                            uint8_t length) {
+    uint8_t setup[] = {type, code, (uint8_t)value, (uint8_t)(value >> 8), index, 0, length, 0};
     dcd_event_setup_received(0, setup, true);
     tud_task_ext(0, false);
+}
+static void request(uint8_t type, uint8_t code, uint16_t value, uint8_t length) {
+    indexed_request(type, code, value, 0, length);
 }
 static void descriptor(uint8_t type, uint8_t id, const void *data, uint8_t size) {
     request(type, TUSB_REQ_GET_DESCRIPTOR, (uint16_t)(id << 8), size);
     complete(0x80, data, size);
     complete(0, NULL, 0);
 }
+#ifdef KOZA_USB_ENUM
+static void snapshot(unsigned flags, unsigned count, unsigned ms) {
+    const uint8_t data[] = {1, flags, 0x34, 0x12, count, 0, ms, ms >> 8, 0, 0};
+    request(0xc0, 0x52, 0, sizeof data);
+    complete(0x80, data, sizeof data);
+    complete(0, NULL, 0);
+}
+static void test_eq(unsigned cycle) {
+    uint32_t gpio[2] = {0, 1}, pads[12] = {[1] = 0xffffff, [11] = 0xc0};
+    struct t1_ports ports = {gpio, pads};
+    assert(!t1_eq_begin(ports) && pads[1] == 0xffffff && pads[11] == 0xc0);
+    gpio[1] = 0;
+    assert(t1_eq_begin(ports) && pads[1] == 0xf0ffff && pads[11] == 0xd0 && !gpio[1]);
+    t1_eq_end(ports);
+    assert(pads[1] == 0xffffff && pads[11] == 0xc0);
+    if (cycle == 2)
+        snapshot(0, 1, 512 + 221);
+    request(0x40, 0x51, 0x1234, 0);
+    complete(0x80, NULL, 0);
+    request(0x40, 0x51, 0xffff, 1);
+    request(0xc0, 0x52, 1, 10);
+    request(0xc0, 0x52, 0, 11);
+    request(0x40, 0x52, 0, 10);
+    request(0xc0, 0x53, 0, 10);
+    indexed_request(0x40, 0x51, 0xffff, 1, 0);
+    indexed_request(0xc0, 0x52, 0, 1, 10);
+    assert(stalls == 14 && !transfer.pending);
+    stalls = 0;
+    unsigned t = cycle * 512;
+    eq_sample(true, t);
+    eq_sample(true, t + 19);
+    snapshot(1, cycle - 1, t + 19);
+    eq_sample(true, t + 20);
+    snapshot(3, cycle, t + 20);
+    eq_sample(true, t + 200);
+    snapshot(3, cycle, t + 200);
+    eq_sample(false, t + 201);
+    snapshot(2, cycle, t + 201);
+    eq_sample(false, t + 221);
+    snapshot(0, cycle, t + 221);
+}
+#endif
 int main(void) {
     const tusb_rhport_init_t init = {
         .role = TUSB_ROLE_DEVICE, .speed = TUD_OPT_HIGH_SPEED ? TUSB_SPEED_HIGH : TUSB_SPEED_FULL};
@@ -126,6 +174,12 @@ int main(void) {
         dcd_event_bus_reset(0, init.speed, true);
         tud_task_ext(0, false);
         assert(!tud_mounted());
+#ifdef KOZA_USB_ENUM
+        request(0x40, 0x51, 0xffff, 0);
+        request(0xc0, 0x52, 0, 10);
+        assert(stalls == 4 && !transfer.pending);
+        stalls = 0;
+#endif
         descriptor(0x80, TUSB_DESC_DEVICE, &device, 8);
         request(0, TUSB_REQ_SET_ADDRESS, cycle, 0);
         complete(0x80, NULL, 0);
@@ -136,6 +190,7 @@ int main(void) {
         complete(0x80, NULL, 0);
 #ifdef KOZA_USB_ENUM
         assert(tud_mounted() && !opened);
+        test_eq(cycle);
         const uint16_t product[] = {0x0312, 'K', 'o', 'z', 'a', ' ', 'R', 'A', 'M'};
         assert(!memcmp(tud_descriptor_string_cb(1, 0x409), product, sizeof product));
         assert(!tud_descriptor_string_cb(2, 0x409));
@@ -152,5 +207,5 @@ int main(void) {
         assert(!transfer.pending && !stalls);
     }
     puts(TUD_OPT_HIGH_SPEED ? "PASS HS EP0 and HID press/release"
-                            : "PASS FS EP0 and RAM descriptors");
+                            : "PASS FS EP0, descriptors, EQ sampling, tag, stalls and recovery");
 }

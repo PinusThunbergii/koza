@@ -1,0 +1,2 @@
+# Local bench device only. Match the product as well as the temporary IDs.
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="cafe", ATTR{idProduct}=="4b5a", ATTR{product}=="Koza RAM", TAG+="uaccess"

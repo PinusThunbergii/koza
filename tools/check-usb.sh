@@ -49,20 +49,23 @@ timeout 10 "$out/control_test"
 
 # Separate FS image. Use warm init and preserve USB-03 FIFO boundaries on reset.
 board=platform/bes3005/usb
-clang-format --dry-run --Werror "$board"/enum*.c
+flags+=(-Icore -Iboards/kz-t1)
+clang-format --dry-run --Werror "$board"/enum*.c "$board"/enum*.h
 sed -e 's/^bool dcd_init(/bool unused_cold_init(/' \
     -e 's/^  dfifo_device_init(rhport);$/  (void)rhport;/' "$dwc/dcd_dwc2.c" > "$work/warm.c"
 grep -q '^bool unused_cold_init(' "$work/warm.c"
 grep -q '^  dfifo_device_init(rhport);$' "$dwc/dcd_dwc2.c"
 arm-none-eabi-gcc -Os -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -ffreestanding -Werror \
     "${flags[@]}" -DKOZA_USB_ENUM -nostdlib -Wl,--gc-sections -T"$board/enum.ld" \
-    "$board"/enum{,_descriptors}.c "$work/warm.c" "$dwc/dwc2_common.c" \
+    "$board"/enum{,_descriptors,_eq}.c core/button.c boards/kz-t1/{eq_input,io}.c "$work/warm.c" "$dwc/dwc2_common.c" \
     "$src"/{tusb,device/usbd,common/tusb_fifo,class/vendor/vendor_device}.c \
     -lc -lgcc -o "$out/enum.elf"
 arm-none-eabi-size "$out/enum.elf"
 arm-none-eabi-objcopy -O binary "$out/enum.elf" "$out/enum.bin"
 sha256sum "$out/enum.bin"
 clang "${flags[@]}" -DKOZA_USB_HOST_TEST -DKOZA_USB_ENUM -fsanitize=address,undefined \
-    -fno-sanitize-recover=all -Wl,--gc-sections tests/usb/control_test.c "$board/enum_descriptors.c" \
+    -fno-sanitize-recover=all -Wl,--gc-sections tests/usb/control_test.c "$board"/enum{_descriptors,_eq}.c core/button.c boards/kz-t1/eq_input.c \
     "$src"/{tusb,device/usbd,common/tusb_fifo,class/vendor/vendor_device}.c -o "$out/enum_test"
 timeout 10 "$out/enum_test"
+clang-format --dry-run --Werror tools/eq_watch.c
+clang -std=c17 -Wall -Wextra -Werror tools/eq_watch.c -o "$out/eq_watch"

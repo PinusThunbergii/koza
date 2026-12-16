@@ -68,6 +68,7 @@ flowchart TD
 - [ ] Implement USB PHY initialization and a TinyUSB port for the BES3005.
 - [x] Check [Koza RAM detection and reconnection](docs/usb.md) on Linux. Two starts from the download loader, Full Speed, EP0 only.
 - [ ] Check a repeated USB reset without restarting Koza and data exchange beyond EP0.
+- [x] Check [exchange over EP0](docs/usb.md) on the T1. The host sets a marker and reads the EQ state and the press counter.
 - [ ] Add HID for the media key and a service configuration channel.
 - [x] Test the [PCM16 buffers](docs/pcm.md) on the host, including variable packet length, overflow, underrun and rate mismatch.
 - [ ] Implement USB Audio Class 2.0 and test synthetic streams in both directions.
