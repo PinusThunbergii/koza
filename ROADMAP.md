@@ -62,6 +62,7 @@ flowchart TD
 - [ ] Implement USB PHY initialization and a TinyUSB port for the BES3005.
 - [ ] Check device detection by the host and reconnection.
 - [ ] Add HID for the media key and a service configuration channel.
+- [x] Test the [PCM16 buffers](docs/pcm.md) on the host, including variable packet length, overflow, underrun and rate mismatch.
 - [ ] Implement USB Audio Class 2.0 and test synthetic streams in both directions.
 
 **Done when** the computer recognizes Koza as a USB headset, receives a test signal and sends audio data without the physical codec involved.
