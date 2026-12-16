@@ -76,3 +76,7 @@ The fixture supplies a valid saved vector table in R0, sized for the reported NV
 On one KZ T1 the 320-interrupt image returned 0x4B5A0140 three times. Its SHA256 was `520841f9ee79273da90582df09d27b347a23de40ce79973d1a4ecad1693de754`. Each call restored VTOR to zero. The external fixture then restored the USB loader context (CALL-03) and verified audio enumeration after reboot.
 
 Two earlier 64-interrupt calls exceeded the timing tolerance. IRQ-01 records all five measurements. With a fixed reload of 79,999, the last 256 periods spanned 4,138, 4,111 and 4,092 TIMER0 ticks across the three longer calls. Treat the startup clock as approximate. These tests establish exception delivery. They do not validate external GPIO interrupts, unattended recovery, a sleep state or an audio clock.
+
+## Idle race in the simulator
+
+The foreground can read an unchanged counter, take a SysTick exception and then execute WFI after the exception has returned. The old loop lost that wake-up and waited for the following tick. The `wait_race` regression forces this interleaving. It observed ticks 1, 2, 3 before correction. The new foreground wait masks exception entry briefly, checks time again and executes WFI only while the sample is current. It then enables interrupts. This function requires an unmasked foreground caller. The test observes 1, 1, 2 in Renode. Physical sleep and wake sources remain untested.
