@@ -42,7 +42,7 @@ flowchart TD
 
 ## Stage 1. BES3005 bring-up
 
-[Bench, results and test limits](docs/bring-up.md). Interrupts, the key and RGB are so far tested only in Renode.
+[Bench, results and test limits](docs/bring-up.md). On the board, TIMER0 was measured in download loader mode. Koza interrupt handlers, the key and RGB are so far tested only in Renode.
 
 - [x] Record the chip specification version, the origin of the hardware facts and the open questions.
 - [x] Prepare the startup code, the linker script and the vector table.
@@ -55,7 +55,7 @@ flowchart TD
 
 ## Stage 2. USB
 
-- [ ] Determine the DWC2 configuration, the number and directions of endpoints, the FIFO size and DMA capabilities.
+- [x] Determine from registers the DWC2 configuration, the number and directions of endpoints, the FIFO size and DMA capabilities. Data transfer testing is still ahead.
 - [ ] Implement USB PHY initialization and a TinyUSB port for the BES3005.
 - [ ] Check device detection by the host and reconnection.
 - [ ] Add HID for the media key and a service configuration channel.
