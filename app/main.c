@@ -32,7 +32,7 @@ int main(void) {
     for (;;) {
         uint32_t now = timer_ms();
         if (now == last) {
-            __asm volatile("wfi");
+            timer_wait(last);
             continue;
         }
         report.missed += now - last - 1u;

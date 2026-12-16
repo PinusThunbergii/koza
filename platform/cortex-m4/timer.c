@@ -23,3 +23,13 @@ void systick_handler(void) {
 uint32_t timer_ms(void) {
     return elapsed_ms;
 }
+
+void timer_wait(uint32_t last) {
+    // A tick can arrive after the application checked time. Recheck while
+    // exception entry is masked so a pending interrupt can wake WFI.
+    __asm volatile("cpsid i" ::: "memory");
+    if (elapsed_ms == last) {
+        __asm volatile("dsb\n wfi" ::: "memory");
+    }
+    __asm volatile("cpsie i\n isb" ::: "memory");
+}

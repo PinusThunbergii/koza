@@ -9,7 +9,7 @@ fi
 out=${KOZA_BUILD_DIR:-build}
 out=$(realpath -m "$out")
 mkdir -p "$out/reports"
-files=(core/*.[ch] tests/*.c app/*.c boards/kz-t1/*.[ch] platform/cortex-m4/*.[ch] platform/bes3005/*.[ch])
+files=(core/*.[ch] tests/*.c sim/*.c app/*.c boards/kz-t1/*.[ch] platform/cortex-m4/*.[ch] platform/bes3005/*.[ch])
 clang-format --dry-run --Werror "${files[@]}"
 for target in host arm; do
     opts=(-DCMAKE_C_COMPILER=clang)
@@ -22,7 +22,7 @@ for target in host arm; do
     if [[ $target == host ]]; then
         clang-tidy -p "$dir" core/*.c tests/*.c
     else
-        clang-tidy app/*.c boards/kz-t1/*.c platform/cortex-m4/*.c platform/bes3005/*.c -- -std=c17 -ffreestanding -Icore -Iplatform/bes3005 -Iplatform/cortex-m4 -Iboards/kz-t1 --target=arm-none-eabi -mcpu=cortex-m4
+        clang-tidy sim/*.c app/*.c boards/kz-t1/*.c platform/cortex-m4/*.c platform/bes3005/*.c -- -std=c17 -ffreestanding -Icore -Iplatform/bes3005 -Iplatform/cortex-m4 -Iboards/kz-t1 --target=arm-none-eabi -mcpu=cortex-m4
         arm-none-eabi-objcopy -O binary -j .probe "$dir/koza.elf" "$dir/embedded.bin"
         arm-none-eabi-objcopy -O binary -j .call "$dir/irq_sim.elf" "$dir/irq_embedded.bin"
         cmp "$dir/irq.bin" "$dir/irq_embedded.bin"

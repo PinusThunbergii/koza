@@ -10,10 +10,10 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def workload(seed):
+def workload(seed, elf):
     rng = random.Random(seed)
     commands = ["mach create", "logLevel 3", f"machine LoadPlatformDescription @{ROOT}/sim/core.repl",
-                f"sysbus LoadELF @{ROOT}/build/arm/koza.elf",
+                f"sysbus LoadELF @{elf}",
                 "sysbus.cpu VectorTableOffset 0x20004000"]
     elapsed = 0
     accepted = []
@@ -58,8 +58,8 @@ def workload(seed):
     return "\n".join(commands + ["quit", ""]), expected
 
 
-def exercise(seed, renode):
-    script, expected = workload(seed)
+def exercise(seed, renode, elf):
+    script, expected = workload(seed, elf)
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "case.resc"
         path.write_text(script)
@@ -79,12 +79,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--seconds", type=int, default=0, help="Start new cases within this budget")
+    parser.add_argument("--elf", type=Path, default=ROOT / "build/arm/koza.elf")
     parser.add_argument("--renode", default=str(ROOT / "build/tools/renode/renode"))
     args = parser.parse_args()
     deadline = time.monotonic() + args.seconds
     seed = args.seed
     while True:
-        exercise(seed, args.renode)
+        exercise(seed, args.renode, args.elf.resolve())
         seed += 1
         if time.monotonic() >= deadline:
             break
