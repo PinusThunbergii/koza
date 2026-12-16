@@ -1,6 +1,6 @@
 # Stage 1 · Cortex-M4 bring-up
 
-Interface baseline: bes3005-spec v0.1.0, commit `f2dd3e011ad963de0ad4c90bb4992d9e90fc1979`. The build has no dependency on the specification checkout. The model implements SIM-01 and SIM-02. CPU-01 is a family reference only.
+Interface baseline: bes3005-spec v0.2.0. The build has no dependency on the specification checkout. The model implements SIM-01 and SIM-02. CPU-01 is a family reference only.
 
 ## Reproduction
 
@@ -34,3 +34,11 @@ The separate `probe.bin` contains a single Thumb C function, embedded byte-for-b
 | After return | The loader acknowledged the result and remained enumerated as be57:0101 CDC at 12 Mbit/s. Returning to audio mode requires a power cycle |
 
 The test issued no flash commands. It validates this stack-local exercise on one unit. Available stack headroom and alignment were not measured independently. The full koza.elf still assumes virtual reset, simulated clocks and virtual pads. Keep it off physical devices. Real SRAM extent, clocks, interrupt ownership and electrical pin configuration remain open.
+
+### Loader measurements · 2026-12-16
+
+See bes3005-spec v0.2.0, CPU-02, TIMER-01, GPIO-01 and USB-02. The resident loader used a downcounter at approximately 15,985 Hz over 6.086 seconds. This is TIMER0, not the core clock. The DWT probe returned zero and gave no reliable CPU frequency. The virtual 24 MHz setting remains synthetic.
+
+The current vector base was 0x20000000. IRQ 4, 7 and 13 were enabled in the NVIC. No vector was replaced and no physical interrupt handling by Koza was tested. The GPIO input stayed at 0x1C0 for 120 samples, so the button mapping remains unverified.
+
+The DWC2 hardware fields indicate internal DMA, 968 FIFO words and six endpoint numbers beyond EP0. Budget four additional IN endpoints per the TinyUSB 0.21.0 field interpretation. Confirm enumeration and traffic separately.
