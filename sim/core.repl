@@ -12,6 +12,7 @@ cpu: CPU.CortexM @ sysbus
 gpio: GPIOPort.DesignWare_APB_GPIO @ sysbus 0x40001000
 
 button: Miscellaneous.Button @ gpio 4
+    invert: true
     -> gpio@4
 
 red: Miscellaneous.LED @ gpio 3

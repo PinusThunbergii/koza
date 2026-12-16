@@ -15,5 +15,5 @@ void board_init(void) {
 }
 
 bool board_pressed(void) {
-    return (gpio[0x50 / 4] & KEY_MASK) != 0u;
+    return (gpio[0x50 / 4] & KEY_MASK) == 0u;
 }
