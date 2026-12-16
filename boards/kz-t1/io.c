@@ -1,6 +1,6 @@
 #include "io.h"
 
-// Renode DesignWare fixture only. No pad or power configuration on real hardware.
+// Shared GPIO registers. Physical pad selection belongs to the loader test.
 enum { LED_MASK = 0x0Eu, KEY_MASK = 0x10u };
 static volatile uint32_t *const gpio = (volatile uint32_t *)0x40001000u;
 

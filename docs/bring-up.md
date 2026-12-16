@@ -1,6 +1,6 @@
 # Stage 1 · Cortex-M4 bring-up
 
-Interface baseline: bes3005-spec v0.7.1. The build has no dependency on the specification checkout. The model implements SIM-01 and SIM-02. CPU-01 is a family reference only.
+Interface baseline: bes3005-spec v0.8.0. The build has no dependency on the specification checkout. The model implements SIM-01 and SIM-02. CPU-01 is a family reference only.
 
 ## Reproduction
 
@@ -57,4 +57,12 @@ On 2026-12-16, the same pull-up configuration gave 250/250 low samples with EQ h
 
 ## GPIO output test on KZ T1 · 2026-12-16
 
-A separate RAM test drove GPIO1, GPIO2 and GPIO3 high individually in two rounds on one headset. All six masked input samples matched the selected output (bes3005-spec GPIO-04). The host verified restored register state and USB Audio enumeration with playback and capture registered. This checks the loader environment only. On a repeat run the observer saw blue, green and red in order, matching the Renode model (GPIO-05). The physical Koza GPIO driver remains open.
+A separate RAM test drove GPIO1, GPIO2 and GPIO3 high individually in two rounds on one headset. All six masked input samples matched the selected output (bes3005-spec GPIO-04). The host verified restored register state and USB Audio enumeration with playback and capture registered. This checks the loader environment only. On a repeat run the observer saw blue, green and red in order, matching the Renode model (GPIO-05). The combined hardware test below uses these assignments.
+
+## Interactive RAM call on one T1 · 2026-12-16
+
+Build with `./tools/check.sh`. The separate `build/arm/interactive.bin` is a returning Thumb function at 0x20006000 for an external lab fixture. It requires a caller-provided stack, exclusive GPIO access, the GPIO-06 loader profile, a running TIMER0 and caller-managed interrupt context. The 1 KiB link limit is a build budget. It does not establish available RAM. CI builds the image and tests pad transitions on host arrays. Renode exercises the shared GPIO operations and button filter in the simulator application. Neither CI target connects to a headset.
+
+The board starts blue. Each accepted press advances to green, red, then blue again. The call polls every 16 TIMER0 ticks, filters for 20 sample intervals and checks the previous LED mask on every sample. A key already held at entry can count as a press. After 15,000 samples the call restores the loader profile. A skipped sample, mismatched input or exhausted loop budget also triggers cleanup. A stalled CPU still requires external recovery.
+
+The 484-byte image returned 0xA0000054 after 15.015 s. Bits 27–4 count five presses, matching the operator count. Bits 3–0 report red (4). All scheduled LED readbacks passed. The operator did not separately verify a sustained hold. A host regression checks three seconds of continuous assertion and a new press after release. The fixture verified GPIO, pad and interrupt state before reboot. Both ALSA endpoints returned at USB high speed. No audio stream or physical GPIO interrupt was tested.
