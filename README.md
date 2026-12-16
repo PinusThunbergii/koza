@@ -16,4 +16,4 @@ The [bring-up report](docs/bring-up.md) covers the simulated SysTick, GPIO and R
 
 See the [2026-12-16 validation report](docs/2026-12-16-validation.md) for the physical interrupt tests, long simulator runs, clock limitations and synthetic PCM results.
 
-The [USB port experiment](docs/usb.md) builds TinyUSB separately with `./tools/check-usb.sh` and runs two host tests without hardware.
+The [USB port experiment](docs/usb.md) builds TinyUSB separately with `./tools/check-usb.sh` and runs three host tests without hardware. Linux configured the full-speed Koza RAM device twice on one T1 using the loader’s active PHY. USB audio remains untested on Koza.
