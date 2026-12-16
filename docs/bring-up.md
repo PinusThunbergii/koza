@@ -89,3 +89,7 @@ The separate EQ targets use the returning SysTick fixture and temporary IRQ9 vec
 - `eq_self.bin` temporarily changes the input mux and pull-up without driving the pin. The simulator models pad registers as storage and receives button events independently. The hardware exercised actual pad transitions. Three physical runs each returned 0xA0003003, indicating three IRQs and three accepted events. The low sample counts varied from 486 to 506. Only this diagnostic also samples the input unconditionally.
 
 Both run from the 2,560-byte call area. The build checks each embedded image against its binary. The linker reserves a fixed report at 0x200063F0. ARM GCC 16.2.0 emitted 968 bytes of self-test code before workspace and alignment, leaving little space for compiler variation. The self-test uses link-time optimization. The hardware results cover the tested images only. The fixture verified restoration and USB Audio registration after every run.
+
+### Manual EQ repeat · 2026-12-16 10:06
+
+The operator confirmed completing the requested sequence of two short presses and one hold. In 11.938 seconds the physical T1 returned 0xA0004003, four IRQ9 events and three accepted presses. This matches the requested count. Aggregate counters cannot establish the cause of the extra edge or the precise hold duration. Register checks passed and both ALSA endpoints returned at 480 Mbit/s. Sleep wake-up remains untested.
