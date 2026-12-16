@@ -42,12 +42,13 @@ flowchart TD
 
 ## Stage 1. BES3005 bring-up
 
-[Bench, results and test limits](docs/bring-up.md). In the download loader, TIMER0 (about 15,985 Hz) and the core clock (about 80 MHz) were measured. The clock in audio mode is still unknown. Koza interrupt handlers, the key and RGB are so far tested only in Renode.
+[Bench, results and test limits](docs/bring-up.md). In the download loader, TIMER0 (about 15,985 Hz) and the core clock (about 80 MHz) were measured. The clock in audio mode is still unknown. On the KZ T1, the EQ key on GPIO4 is confirmed active low. Koza interrupt handlers and RGB are so far tested only in Renode.
 
 - [x] Record the chip specification version, the origin of the hardware facts and the open questions.
 - [x] Prepare the startup code, the linker script and the vector table.
 - [ ] Check the available RAM, system clocks, timers and interrupts.
-- [ ] Implement GPIO, key input and RGB control.
+- [x] Check the EQ key line and polarity on the board and match it with Renode.
+- [ ] Implement a hardware GPIO driver in Koza and check RGB control on the board.
 - [x] Add basic diagnostics and event tracing.
 - [x] Run our own program from RAM on the device. On Dec 16, 2026, the same 80-byte function returned `0x597B0C39` in Renode and on the KZ T1.
 

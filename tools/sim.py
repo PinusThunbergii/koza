@@ -17,6 +17,7 @@ emulation RunFor "0.01"
 sysbus.gpio.button Release
 emulation RunFor "0.03"
 sysbus ReadDoubleWord 0x40001004
+sysbus ReadDoubleWord 0x40001050
 sysbus ReadDoubleWord 0x20008008
 sysbus.gpio.button Press
 emulation RunFor "0.04"
@@ -47,12 +48,12 @@ result = subprocess.run(
 print(result.stdout)
 words = re.findall(r"(?im)^\s*0x([\da-f]+)\s*$", result.stdout)
 values = [int(word, 16) for word in words]
-if result.returncode or len(values) != 11:
+if result.returncode or len(values) != 12:
     sys.exit("Missing Renode observations")
-direction, bounce, *rest = values
+direction, released, bounce, *rest = values
 ports = rest[:3]
 marker, ticks, count, missed, first, color = rest[3:]
-if direction != 0x0E or any((port & 0x10) == 0 for port in ports):
+if direction != 0x0E or not (released & 0x10) or any(port & 0x10 for port in ports):
     sys.exit(f"Unexpected GPIO direction or key level: {values}")
 blue, green, red = (port & 0x0E for port in ports)
 if (bounce, blue, green, red, marker, count, missed, color) != (0, 2, 4, 8, 0x4B4F5A41, 3, 0, 1):
