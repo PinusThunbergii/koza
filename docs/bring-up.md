@@ -1,6 +1,6 @@
 # Stage 1 · Cortex-M4 bring-up
 
-Interface baseline: bes3005-spec v0.7.0. The build has no dependency on the specification checkout. The model implements SIM-01 and SIM-02. CPU-01 is a family reference only.
+Interface baseline: bes3005-spec v0.7.1. The build has no dependency on the specification checkout. The model implements SIM-01 and SIM-02. CPU-01 is a family reference only.
 
 ## Reproduction
 
@@ -12,7 +12,7 @@ Run `./tools/check.sh` and inspect `build/arm/Testing/Temporary/LastTest.log`. T
 | Data | 14 KiB at 0x20008000. The mailbox comes first, followed by static data |
 | Stack | 2 KiB ending at 0x2000C000. The link check reserves space but cannot measure runtime high-water marks |
 | Timer | SysTick reload 23999 at an assumed 24 MHz, one interrupt per millisecond |
-| GPIO | Renode DesignWare fixture at 0x40001000. Active-low EQ input on line 4 (GPIO-03). RGB outputs on 3/2/1 are provisional |
+| GPIO | Renode DesignWare fixture at 0x40001000. Active-low EQ input on line 4 (GPIO-03). Active-high RGB outputs on 3/2/1 (GPIO-05) |
 
 The first four mailbox words hold the KOZA marker, elapsed milliseconds, accepted presses and missed sample periods. The next eight pairs hold timestamp and RGB code. Read only the last eight valid pairs by press index modulo eight while paused. The foreground owns the trace. This is a minimal event history, not a crash recorder.
 
@@ -57,4 +57,4 @@ On 2026-12-16, the same pull-up configuration gave 250/250 low samples with EQ h
 
 ## GPIO output test on KZ T1 · 2026-12-16
 
-A separate RAM test drove GPIO1, GPIO2 and GPIO3 high individually in two rounds on one headset. All six masked input samples matched the selected output (bes3005-spec GPIO-04). The host verified restored register state and USB Audio enumeration with playback and capture registered. This checks the loader environment only. The Koza GPIO driver for physical hardware and optical confirmation of the color order remain open.
+A separate RAM test drove GPIO1, GPIO2 and GPIO3 high individually in two rounds on one headset. All six masked input samples matched the selected output (bes3005-spec GPIO-04). The host verified restored register state and USB Audio enumeration with playback and capture registered. This checks the loader environment only. On a repeat run the observer saw blue, green and red in order, matching the Renode model (GPIO-05). The physical Koza GPIO driver remains open.
