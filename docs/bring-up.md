@@ -1,6 +1,6 @@
 # Stage 1 · Cortex-M4 bring-up
 
-Interface baseline: bes3005-spec v0.3.0. The build has no dependency on the specification checkout. The model implements SIM-01 and SIM-02. CPU-01 is a family reference only.
+Interface baseline: bes3005-spec v0.4.0. The build has no dependency on the specification checkout. The model implements SIM-01 and SIM-02. CPU-01 is a family reference only.
 
 ## Reproduction
 
@@ -37,8 +37,12 @@ The test issued no flash commands. It validates this stack-local exercise on one
 
 ### Loader measurements · 2026-12-16
 
-See bes3005-spec v0.3.0, CPU-02, TIMER-01, GPIO-01 and USB-02. The resident loader used a downcounter at approximately 15,985 Hz over 6.086 seconds. This is TIMER0, not the core clock. The DWT probe returned zero and gave no reliable CPU frequency. A subsequent RAM test (CPU-03) measured 5,124,675 processor-clock SysTick cycles over 1,024 TIMER0 ticks. Calibrating TIMER0 at 15,985.11 Hz gives approximately **80 MHz in the resident loader**. This test did not enable a SysTick interrupt. The virtual 24 MHz setting remains synthetic until the clock configuration for the standalone application is known.
+See bes3005-spec v0.4.0, CPU-02, TIMER-01, GPIO-01 and USB-02. The resident loader used a downcounter at approximately 15,985 Hz over 6.086 seconds. This is TIMER0, not the core clock. The DWT probe returned zero and gave no reliable CPU frequency. A subsequent RAM test (CPU-03) measured 5,124,675 processor-clock SysTick cycles over 1,024 TIMER0 ticks. Calibrating TIMER0 at 15,985.11 Hz gives approximately **80 MHz in the resident loader**. This test did not enable a SysTick interrupt. The virtual 24 MHz setting remains synthetic until the clock configuration for the standalone application is known.
 
 The current vector base was 0x20000000. IRQ 4, 7 and 13 were enabled in the NVIC. No vector was replaced and no physical interrupt handling by Koza was tested. The GPIO input stayed at 0x1C0 in two sessions of 120 samples each, so the button mapping remains unverified.
 
 The DWC2 hardware fields indicate internal DMA, 968 FIFO words and six endpoint numbers beyond EP0. Budget four additional IN endpoints per the TinyUSB 0.21.0 field interpretation. Confirm enumeration and traffic separately.
+
+### Automatic return to audio · 2026-12-16
+
+**PASS, three consecutive cycles** on one headset via the external USB hub (bes3005-spec v0.4.0, CALL-02). A separate lab fixture ran the same 80-byte probe, restored the loader interrupt context, received 0x597B0C39 and requested a normal loader reboot. Each cycle returned to be57:0238 at 480 Mbit/s with playback and capture registered in ALSA. No cable, port power, or flash changes were required. The experiment verifies enumeration only. It does not demonstrate recovery after a hang, and the simulator ELF remains unsuitable for hardware.
