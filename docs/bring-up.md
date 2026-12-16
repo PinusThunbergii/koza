@@ -22,4 +22,15 @@ The test injects a 10 ms pulse followed by three 40 ms presses with 30 ms releas
 
 The separate `probe.bin` contains a single Thumb C function, embedded byte-for-byte into the simulator image. It checks eight local words and returns the seed XOR 0x4B4F5A41. A seed of 0x12345678 must return 0x597B0C39 before the application can proceed. The local GCC 16.2 build produced 80 bytes with 40 bytes of static stack use. Recheck size, disassembly and stack usage for each compiler. The probe exercises only its own stack, never the full SRAM.
 
-**No KZ T1 hardware run yet.** The complete koza.elf assumes a virtual reset, simulated clock and virtual pads. Do not send it to the device. Before a separate returning probe test, establish the caller's reserved RAM, stack alignment and available space. Record the hash of the tested probe, return value and post-return USB state. Confirm actual timebase, interrupt ownership, RAM limits, pin polarity and electrical configuration separately. Keep physical pad writes disabled until verified. A passing probe alone does not close stage 1.
+### Physical KZ T1 result · 2026-12-16
+
+**PASS for the returning function** from commit `6a1963a`. The 80 transmitted code bytes matched both the standalone binary and the section extracted from the Renode ELF. SHA-256 was `1f24effe29f21600efc2f02c29d847cfc2cb9682410006ce4a9959bce0b6525d`.
+
+| Observation | Result |
+|---|---|
+| Before test | KZ Acoustics T1, USB be57:0238, high speed, playback and capture closed |
+| Execution | The resident loader called the function in RAM at 0x20006000 with its own stack. The same function runs under the virtual reset harness in Renode |
+| Checkpoint | Input 0x12345678 returned 0x597B0C39 in both environments. The recorded transfer CRC and response checksum verified independently |
+| After return | The loader acknowledged the result and remained enumerated as be57:0101 CDC at 12 Mbit/s. Returning to audio mode requires a power cycle |
+
+The test issued no flash commands. It validates this stack-local exercise on one unit. Available stack headroom and alignment were not measured independently. The full koza.elf still assumes virtual reset, simulated clocks and virtual pads. Keep it off physical devices. Real SRAM extent, clocks, interrupt ownership and electrical pin configuration remain open.
