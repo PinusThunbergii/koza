@@ -26,5 +26,7 @@ jobs:
             build/arm/irq.bin
             build/arm/eq.bin
             build/arm/eq_self.bin
+            build/arm/wake.bin
+            build/arm/wake_self.bin
             build/reports/
             build/*/Testing/Temporary/LastTest.log

@@ -24,13 +24,13 @@ for target in host arm; do
     else
         clang-tidy sim/*.c app/*.c boards/kz-t1/*.c platform/cortex-m4/*.c platform/bes3005/*.c -- -std=c17 -ffreestanding -Icore -Iplatform/bes3005 -Iplatform/cortex-m4 -Iboards/kz-t1 --target=arm-none-eabi -mcpu=cortex-m4
         arm-none-eabi-objcopy -O binary -j .probe "$dir/koza.elf" "$dir/embedded.bin"
-        for call in irq eq eq_self; do
+        for call in irq eq eq_self wake wake_self; do
             arm-none-eabi-objcopy -O binary -j .call "$dir/${call}_sim.elf" "$dir/${call}_embedded.bin"
             cmp "$dir/$call.bin" "$dir/${call}_embedded.bin"
         done
         cmp "$dir/probe.bin" "$dir/embedded.bin"
         sha256sum "$dir/probe.bin" > "$out"/reports/probe.sha256
-        (cd "$dir" && sha256sum probe.bin interactive.bin irq.bin eq.bin eq_self.bin) > "$out/reports/images.sha256"
+        (cd "$dir" && sha256sum probe.bin interactive.bin irq.bin eq.bin eq_self.bin wake.bin wake_self.bin) > "$out/reports/images.sha256"
         arm-none-eabi-size -A "$dir/koza.elf" | tee "$out"/reports/sections.txt
     fi
     ctest --test-dir "$dir" --output-on-failure --no-tests=error \
