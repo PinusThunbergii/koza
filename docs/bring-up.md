@@ -1,6 +1,6 @@
 # Stage 1 · Cortex-M4 bring-up
 
-Interface baseline: bes3005-spec v0.2.0. The build has no dependency on the specification checkout. The model implements SIM-01 and SIM-02. CPU-01 is a family reference only.
+Interface baseline: bes3005-spec v0.3.0. The build has no dependency on the specification checkout. The model implements SIM-01 and SIM-02. CPU-01 is a family reference only.
 
 ## Reproduction
 
@@ -33,12 +33,12 @@ The separate `probe.bin` contains a single Thumb C function, embedded byte-for-b
 | Checkpoint | Input 0x12345678 returned 0x597B0C39 in both environments. The recorded transfer CRC and response checksum verified independently |
 | After return | The loader acknowledged the result and remained enumerated as be57:0101 CDC at 12 Mbit/s. Returning to audio mode requires a power cycle |
 
-The test issued no flash commands. It validates this stack-local exercise on one unit. Available stack headroom and alignment were not measured independently. The full koza.elf still assumes virtual reset, simulated clocks and virtual pads. Keep it off physical devices. Real SRAM extent, clocks, interrupt ownership and electrical pin configuration remain open.
+The test issued no flash commands. It validates this stack-local exercise on one unit. Available stack headroom and alignment were not measured independently. The full koza.elf still assumes virtual reset, simulated clocks and virtual pads. Keep it off physical devices. Real SRAM extent, audio-mode clocks, interrupt ownership and electrical pin configuration remain open.
 
 ### Loader measurements · 2026-12-16
 
-See bes3005-spec v0.2.0, CPU-02, TIMER-01, GPIO-01 and USB-02. The resident loader used a downcounter at approximately 15,985 Hz over 6.086 seconds. This is TIMER0, not the core clock. The DWT probe returned zero and gave no reliable CPU frequency. The virtual 24 MHz setting remains synthetic.
+See bes3005-spec v0.3.0, CPU-02, TIMER-01, GPIO-01 and USB-02. The resident loader used a downcounter at approximately 15,985 Hz over 6.086 seconds. This is TIMER0, not the core clock. The DWT probe returned zero and gave no reliable CPU frequency. A subsequent RAM test (CPU-03) measured 5,124,675 processor-clock SysTick cycles over 1,024 TIMER0 ticks. Calibrating TIMER0 at 15,985.11 Hz gives approximately **80 MHz in the resident loader**. This test did not enable a SysTick interrupt. The virtual 24 MHz setting remains synthetic until the clock configuration for the standalone application is known.
 
-The current vector base was 0x20000000. IRQ 4, 7 and 13 were enabled in the NVIC. No vector was replaced and no physical interrupt handling by Koza was tested. The GPIO input stayed at 0x1C0 for 120 samples, so the button mapping remains unverified.
+The current vector base was 0x20000000. IRQ 4, 7 and 13 were enabled in the NVIC. No vector was replaced and no physical interrupt handling by Koza was tested. The GPIO input stayed at 0x1C0 in two sessions of 120 samples each, so the button mapping remains unverified.
 
 The DWC2 hardware fields indicate internal DMA, 968 FIFO words and six endpoint numbers beyond EP0. Budget four additional IN endpoints per the TinyUSB 0.21.0 field interpretation. Confirm enumeration and traffic separately.
