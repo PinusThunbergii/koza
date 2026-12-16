@@ -1,6 +1,6 @@
 # Stage 1 · Cortex-M4 bring-up
 
-Interface baseline: bes3005-spec v0.11.0. The build has no dependency on the specification checkout. The model implements SIM-01 and SIM-02. CPU-01 is a family reference only.
+Interface baseline: bes3005-spec v0.11.1. The build has no dependency on the specification checkout. The model implements SIM-01 and SIM-02. CPU-01 is a family reference only.
 
 ## Reproduction
 
@@ -98,7 +98,11 @@ The operator confirmed completing the requested sequence of two short presses an
 
 Two additional returning calls use a nominal 100 ms SysTick period. Both reject deep sleep and sleep on exception return. A valid early wake requires a newly pending IRQ9 across WFI, no pending SysTick, a downcounter decrease of more than 80,000 cycles and an increase in the acknowledged event count. The test masks exception entry during the snapshots and immediately restores it. The first qualifying edge ends the test. This diagnostic does not debounce presses.
 
-- `wake.bin` returns 0xB0000001 for a qualifying edge or 0xB0000000 after 120 timer ticks. Both hardware windows reached the timer deadline. A physical button press in the second window remains unconfirmed.
+- `wake.bin` returns 0xB0000001 for a qualifying edge or 0xB0000000 after 120 timer ticks. The first two hardware windows reached the timer deadline. A physical button press in the second window remains unconfirmed.
 - `wake_self.bin` releases the pull-up and restores the original GPIO4 mux after two timer ticks. On the T1, all three attempts returned early with one IRQ9 before the next tick (bes3005-spec IRQ-03). At nominal 80 MHz the three measured waits were 54.5, 53.6 and 47.9 ms. These include the time for the input to change. No current or wake latency measurement was made.
 
-The report words at 0x200063F0 are the pre/post SysTick values, nominal elapsed timer milliseconds in whole periods and IRQ9 count. Renode supplies the edge independently at 250 ms because its mux storage has no electrical behavior. The timeout case supplies no edge. The periodic timer provides a return path only while its clock runs. A separate manual test and an independent recovery mechanism are still needed before testing deeper sleep.
+The report words at 0x200063F0 are the pre/post SysTick values, nominal elapsed timer milliseconds in whole periods and IRQ9 count. Renode supplies the edge independently at 250 ms because its mux storage has no electrical behavior. The timeout case supplies no edge. The periodic timer provides a return path only while its clock runs. An independent recovery mechanism is still needed before testing deeper sleep.
+
+### Manual EQ wake · 2026-12-16 10:27
+
+With the operator pressing EQ, wake.bin returned 0xB0000001 and one IRQ9 after three full timer periods (IRQ-04). The last WFI interval spanned 3,322,505 cycles, ending before the next SysTick. Register checks passed and USB Audio returned at 480 Mbit/s with playback and capture registered. Power consumption and wake latency remain unmeasured.
