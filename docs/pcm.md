@@ -26,3 +26,20 @@ A separate negative control starts both queues at 24 frames and changes the host
 Any proposed rate feedback or adaptive scheduling should be compared with this control under the same offsets and retain a bounded fill level without loss. Testing the physical USB host and codec clocks remains necessary.
 
 2026-12-16 local run with Clang ASan and UBSan passed 86,400 simulated seconds, 4,147,200,000 frames in each direction. Wall time was 236.639 seconds. ARM GCC reported 342 bytes of object code at -Os. The largest compiler-reported function stack frame was 24 bytes. The caller separately owns both queues and all input/output buffers.
+
+## Following a synthetic sample clock
+
+The second experiment drives the codec clock at a fixed offset from 8,000 service slots per second. A simulated sample counter reports the number of frames in the last 128 slots (16 ms). The host model spreads that count over the next 128 slots, accumulating the integer division remainder. Both directions follow this same schedule. The accumulator starts at six frames per slot. Counts outside 766–770 are rejected without changing the estimate. The experiment assumes consecutive windows with precise sampling and starts the 32-bit frame counter close to wrap.
+
+The initial playback queue holds 16 frames and the capture queue 72 frames. Every 257th callback is deferred by one slot and delivered in order before the next one. The codec consumes and produces 48 frames at a time. This differs from the fixed 24-frame initial margin of the first experiment. The following comparison holds all inputs except the rate adjustment constant.
+
+Run `build/host/cadence_test 86400` after `./tools/check.sh`. Each offset gets its own simulated day. The local Clang ASan/UBSan run on 2026-12-16 took 705.85 seconds for four days. All adjusted cases passed without dropped or silent frames. The fixed schedule used six frames per slot.
+
+| Codec offset | Fixed schedule first failed slot | Adjusted playback fill | Adjusted capture fill |
+|---|---:|---:|---:|
+| +100 ppm | 20,046 | 9–69 | 19–79 |
+| −100 ppm | 40,005 | 10–70 | 18–78 |
+| +1000 ppm | 3,005 | 8–69 | 19–80 |
+| −1000 ppm | 4,005 | 10–70 | 18–78 |
+
+This test checks queue levels with zero-valued samples. The separate PCM test checks sample identity. Adapting real hardware requires a trustworthy frame count with sub-block precision, measurement timing, missed-window recovery and a transport that can follow the requested rate. The model assumes the simulated host follows exactly. It does not implement a USB feedback endpoint or establish host compatibility.
