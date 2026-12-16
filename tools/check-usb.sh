@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Isolated compatibility check. No USB access and no executable ARM image.
+# Offline compatibility checks and RAM build. No USB access.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 version=0.21.0
@@ -46,3 +46,23 @@ clang "${flags[@]}" -DKOZA_USB_HOST_TEST -fsanitize=address,undefined -fno-sanit
     -Wl,--gc-sections tests/usb/control_test.c "$src"/{tusb,device/usbd,common/tusb_fifo,class/hid/hid_device,class/audio/audio_device}.c \
     -o "$out/control_test"
 timeout 10 "$out/control_test"
+
+# Separate FS image. Use warm init and preserve USB-03 FIFO boundaries on reset.
+board=platform/bes3005/usb
+clang-format --dry-run --Werror "$board"/enum*.c
+sed -e 's/^bool dcd_init(/bool unused_cold_init(/' \
+    -e 's/^  dfifo_device_init(rhport);$/  (void)rhport;/' "$dwc/dcd_dwc2.c" > "$work/warm.c"
+grep -q '^bool unused_cold_init(' "$work/warm.c"
+grep -q '^  dfifo_device_init(rhport);$' "$dwc/dcd_dwc2.c"
+arm-none-eabi-gcc -Os -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -ffreestanding -Werror \
+    "${flags[@]}" -DKOZA_USB_ENUM -nostdlib -Wl,--gc-sections -T"$board/enum.ld" \
+    "$board"/enum{,_descriptors}.c "$work/warm.c" "$dwc/dwc2_common.c" \
+    "$src"/{tusb,device/usbd,common/tusb_fifo,class/vendor/vendor_device}.c \
+    -lc -lgcc -o "$out/enum.elf"
+arm-none-eabi-size "$out/enum.elf"
+arm-none-eabi-objcopy -O binary "$out/enum.elf" "$out/enum.bin"
+sha256sum "$out/enum.bin"
+clang "${flags[@]}" -DKOZA_USB_HOST_TEST -DKOZA_USB_ENUM -fsanitize=address,undefined \
+    -fno-sanitize-recover=all -Wl,--gc-sections tests/usb/control_test.c "$board/enum_descriptors.c" \
+    "$src"/{tusb,device/usbd,common/tusb_fifo,class/vendor/vendor_device}.c -o "$out/enum_test"
+timeout 10 "$out/enum_test"

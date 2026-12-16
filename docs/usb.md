@@ -8,9 +8,9 @@ The check builds the device core, FIFO, Audio, HID and Synopsys DWC2 drivers for
 
 ## Evidence and assumptions
 
-The USB-02 and USB-03 observations in bes3005-spec v0.12.0 identify a DWC2 controller at 0x40180000. The loader uses DMA and full speed on the FS PHY. The factory headset returns at high speed. The port experiment targets high speed. A full-speed-only connection would require a different packet plan. The loader snapshot supplies no validated cold-start procedure.
+The USB-02 and USB-03 observations in bes3005-spec v0.12.0 identify a DWC2 controller at 0x40180000. The loader uses DMA and full speed on the FS PHY. The factory headset returns at high speed. The audio build targets high speed. The RAM experiment uses full speed. A full-speed-only connection would require a different packet plan. The loader snapshot supplies no validated cold-start procedure.
 
-The live GDFIFOCFG encodes 1,024 words and an endpoint information boundary at 968. GHWCFG3 reports 968 words. The experiment conservatively budgets 968. With seven endpoint numbers including EP0, the pinned [DCD allocator](https://github.com/hathach/tinyusb/blob/0.21.0/src/portable/synopsys/dwc2/dcd_dwc2.c) reserves another 14 words for buffer DMA, giving a top of 954. Its computed GDFIFOCFG differs from the loader value. Verify the writable fields, endpoint metadata and minimum TX depths before enabling the controller. Small allocations below are driver outputs only.
+The live GDFIFOCFG encodes 1,024 words and an endpoint information boundary at 968. GHWCFG3 reports 968 words. The experiment conservatively budgets 968. With seven endpoint numbers including EP0, the pinned [DCD allocator](https://github.com/hathach/tinyusb/blob/0.21.0/src/portable/synopsys/dwc2/dcd_dwc2.c) reserves another 14 words for buffer DMA, giving a top of 954. Its computed GDFIFOCFG differs from the loader value. Verify the writable fields, endpoint metadata and minimum TX depths before changing the FIFO layout. Small allocations below are driver outputs only.
 
 | Model allocation | Packet bytes | Start word | Words |
 |---|---:|---:|---:|
@@ -22,11 +22,42 @@ The live GDFIFOCFG encodes 1,024 words and an endpoint information boundary at 9
 
 The 28 and 14 byte limits allow seven frames in a 125 µs slot for the [PCM model](pcm.md). The proposed layout uses four of the five IN slots including EP0. The remaining free interval in the allocator is 869 words. This calculation does not validate physical endpoint pairing, throughput, DMA alignment or feedback behavior.
 
-## Two independent tests
+## Three host tests
 
 1. `tests/usb/dwc2_test.c` runs the pinned driver's allocation and speed decoding against an in-memory register block. It checks measured capabilities, the loader's FS status, synthetic HS status, placement, a fifth IN slot, rejection of a sixth, an invalid endpoint number and an RX collision. It does not simulate reset completion, write-one-to-clear bits or data movement.
 2. `tests/usb/control_test.c` drives the TinyUSB device stack with a mock controller. It performs two HS bus resets, short and full device descriptor reads, address assignment, configuration and HID report descriptor reads, then Play/Pause and release. The fixture has only a HID interface and zero placeholder VID/PID. No media events reach the OS. Audio is compiled but streaming and UAC2 control requests are untested.
+3. The same mock controller runs two FS cycles with the actual RAM descriptors and the vendor class. It checks the device and configuration bytes, string callback, configuration selection and absence of data endpoints.
 
-## Before hardware enumeration
+## Warm RAM experiment
 
-Measure the USB interrupt route, clocks, VBUS behavior, PHY setup, reset and shutdown. Implement the seven missing platform hooks with bounded recovery. The upstream core and FIFO reset paths contain polling loops that can block if clocks stop. Establish a recovery path independent of the USB session before testing those paths. Supply device descriptors, callbacks, timekeeping and runtime support. Check RAM and DMA buffer placement, then validate EP0 on the bus before adding isochronous traffic. The compile-only profile uses an invalid IRQ sentinel until the route is known.
+The same script links a separate `build/usb/enum.elf` and emits `enum.bin`.
+The lab-only identifiers `cafe:4b5a` must be replaced before distribution.
+The linker places the entry at 0x20006400 and includes zeroed state in the image.
+The caller supplies an aligned stack above 0x20009800, masks external interrupts,
+keeps SysTick available and guarantees reset on return, fault or timeout.
+This binary requires that fixture. Never flash it or run it by itself.
+
+[Warm init](../platform/bes3005/usb/enum.c) checks the live USB-03 profile,
+disables global USB interrupt delivery and detaches for 4,000 TIMER0 ticks.
+The FS build renames the cold initialization function in a temporary DCD copy
+and skips FIFO allocation on bus reset. The standard DCD flushes FIFOs and
+sets up EP0 DMA. The foreground loop polls masked status and services TinyUSB
+for about 5.5 seconds including detach. No data endpoint may be opened with
+this allocator bypass. The upstream flush loops and TIMER0 waits can stall.
+An independent SysTick deadline limits the experiment while the CPU clock and
+exceptions remain available.
+
+### Physical T1 result on 2026-12-16
+
+In bes3005-spec v0.13.0 USB-04, Linux selected configuration 1 twice in
+separate loader sessions through the same hub. It read the expected 36 bytes
+of device and configuration descriptors, product Koza RAM and speed 12 Mbit/s.
+The first observations came at 533 and 540 ms. The factory device returned
+at 480 Mbit/s with both ALSA nodes after 6.056 and 6.160 seconds.
+The bench image was 8,688 bytes with SHA-256
+`3ad5c8a13e190e5f05e947c53677c06caf8f288dac9221c8486b96daa6e925b9`.
+A separate timer-only control recovered after 8.524 seconds.
+
+Next verify a second reset in one session and a read-only control request.
+Cold PHY startup, VBUS changes, IRQ routing, high speed, non-control DMA
+and audio streaming remain open.

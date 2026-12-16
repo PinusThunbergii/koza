@@ -1,9 +1,14 @@
-// Host-only TinyUSB exercise. No assigned VID/PID, no physical controller.
+// Host-only TinyUSB exercise. No physical controller.
 #include <assert.h>
 #include <stdio.h>
 #include "tusb.h"
 #include "device/dcd.h"
 
+#ifdef KOZA_USB_ENUM
+static const uint8_t device[] = {18,   1,    0,    2, 0, 0, 0, 64, 0xfe,
+                                 0xca, 0x5a, 0x4b, 0, 1, 0, 1, 0,  1};
+static const uint8_t config[] = {9, 2, 18, 0, 1, 1, 0, 128, 50, 9, 4, 0, 0, 0, 255, 0, 0, 0};
+#else
 static const tusb_desc_device_t device = {.bLength = sizeof(tusb_desc_device_t),
                                           .bDescriptorType = TUSB_DESC_DEVICE,
                                           .bcdUSB = 0x0200,
@@ -36,6 +41,7 @@ void tud_hid_set_report_cb(uint8_t i, uint8_t id, hid_report_type_t t, const uin
     assert(false);
 }
 
+#endif
 static struct {
     bool pending;
     uint8_t endpoint;
@@ -113,10 +119,11 @@ static void descriptor(uint8_t type, uint8_t id, const void *data, uint8_t size)
     complete(0, NULL, 0);
 }
 int main(void) {
-    const tusb_rhport_init_t init = {.role = TUSB_ROLE_DEVICE, .speed = TUSB_SPEED_HIGH};
+    const tusb_rhport_init_t init = {
+        .role = TUSB_ROLE_DEVICE, .speed = TUD_OPT_HIGH_SPEED ? TUSB_SPEED_HIGH : TUSB_SPEED_FULL};
     assert(tud_rhport_init(0, &init));
     for (unsigned cycle = 1; cycle <= 2; cycle++) {
-        dcd_event_bus_reset(0, TUSB_SPEED_HIGH, true);
+        dcd_event_bus_reset(0, init.speed, true);
         tud_task_ext(0, false);
         assert(!tud_mounted());
         descriptor(0x80, TUSB_DESC_DEVICE, &device, 8);
@@ -127,6 +134,12 @@ int main(void) {
         descriptor(0x80, TUSB_DESC_CONFIGURATION, config, sizeof config);
         request(0, TUSB_REQ_SET_CONFIGURATION, 1, 0);
         complete(0x80, NULL, 0);
+#ifdef KOZA_USB_ENUM
+        assert(tud_mounted() && !opened);
+        const uint16_t product[] = {0x0312, 'K', 'o', 'z', 'a', ' ', 'R', 'A', 'M'};
+        assert(!memcmp(tud_descriptor_string_cb(1, 0x409), product, sizeof product));
+        assert(!tud_descriptor_string_cb(2, 0x409));
+#else
         assert(tud_mounted() && opened == cycle);
         descriptor(0x81, HID_DESC_TYPE_REPORT, report, sizeof report);
         const uint8_t play_pause[] = {0xcd, 0};
@@ -135,7 +148,9 @@ int main(void) {
         const uint8_t release[] = {0, 0};
         assert(tud_hid_report(0, release, sizeof release));
         complete(0x83, release, sizeof release);
+#endif
         assert(!transfer.pending && !stalls);
     }
-    puts("PASS two synthetic EP0 configuration cycles and HID press/release");
+    puts(TUD_OPT_HIGH_SPEED ? "PASS HS EP0 and HID press/release"
+                            : "PASS FS EP0 and RAM descriptors");
 }

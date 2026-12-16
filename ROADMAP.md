@@ -63,10 +63,11 @@ flowchart TD
 
 ## Stage 2. USB
 
-- [x] Determine from registers the DWC2 configuration, the number and directions of endpoints, the FIFO size and DMA capabilities. Data transfer testing is still ahead.
+- [x] Determine from registers the DWC2 configuration, the number and directions of endpoints, the FIFO size and DMA capabilities. Data transfer beyond EP0 is not yet tested.
 - [x] Build [TinyUSB for Cortex-M4](docs/usb.md) without the SDK, check the FIFO allocation and two EP0 cycles with HID on the host.
 - [ ] Implement USB PHY initialization and a TinyUSB port for the BES3005.
-- [ ] Check device detection by the host and reconnection.
+- [x] Check [Koza RAM detection and reconnection](docs/usb.md) on Linux. Two starts from the download loader, Full Speed, EP0 only.
+- [ ] Check a repeated USB reset without restarting Koza and data exchange beyond EP0.
 - [ ] Add HID for the media key and a service configuration channel.
 - [x] Test the [PCM16 buffers](docs/pcm.md) on the host, including variable packet length, overflow, underrun and rate mismatch.
 - [ ] Implement USB Audio Class 2.0 and test synthetic streams in both directions.

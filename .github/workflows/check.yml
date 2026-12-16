@@ -11,7 +11,7 @@ jobs:
       - name: Install build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang libclang-rt-dev clang-format clang-tidy cmake ninja-build gcc-arm-none-eabi binutils-arm-none-eabi libnewlib-dev
+          sudo apt-get install -y --no-install-recommends clang libclang-rt-dev clang-format clang-tidy cmake ninja-build gcc-arm-none-eabi binutils-arm-none-eabi libnewlib-dev libnewlib-arm-none-eabi
       - run: ./tools/check.sh
       - run: ./tools/check-usb.sh
       - run: python3 tools/soak.py --seed 1
