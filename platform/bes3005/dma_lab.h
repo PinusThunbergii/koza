@@ -22,7 +22,11 @@ static const uint32_t copy_mode = 0x8c480000u;
 static const uint32_t guard = 0x13579bdfu;
 
 static inline void barrier(void) {
+#ifdef KOZA_USB_HOST_TEST
+    __asm volatile("" ::: "memory");
+#else
     __asm volatile("dsb" ::: "memory");
+#endif
 }
 
 static inline int idle(void) {

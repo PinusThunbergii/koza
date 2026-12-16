@@ -76,9 +76,13 @@ enum {
 _Static_assert(RX_WORDS >= 14 + 2 * (STEREO / 4 + 1) + 2 * 7 && 193 + 32 <= 968,
                "DWC2 FIFO layout");
 
+#ifdef KOZA_USB_BRIDGE
+#include "bridge.h"
+#else
 static int16_t queue[3][FRAMES];
 static unsigned head, count;
 static bool sending;
+#endif
 
 // Called after endpoint shutdown and FIFO flush on reset and configuration close.
 void koza_duplex_fifo_init(void) {
@@ -87,8 +91,12 @@ void koza_duplex_fifo_init(void) {
     regs->dieptxf[0] = TX1;
     regs->dieptxf0 = TX0;
     regs->grxfsiz = RX_WORDS;
+#ifdef KOZA_USB_BRIDGE
+    bridge_cancel();
+#else
     sending = false;
     head = count = 0;
+#endif
 }
 
 bool dcd_edpt_iso_alloc(uint8_t port, uint8_t ep, uint16_t size) {
@@ -101,9 +109,14 @@ bool dcd_edpt_iso_alloc(uint8_t port, uint8_t ep, uint16_t size) {
 bool tud_audio_set_itf_cb(uint8_t port, const tusb_control_request_t *r) {
     if (port)
         return false;
+#ifdef KOZA_USB_BRIDGE
+    if (r->wIndex == 2 && !r->wValue)
+        bridge_cancel();
+#else
     if (r->wIndex == 1)
         sending = r->wValue == 1;
     head = count = 0;
+#endif
     return true;
 }
 
@@ -112,22 +125,35 @@ bool tud_audio_rx_done_isr(uint8_t port, uint16_t bytes, uint8_t function, uint8
     int16_t stereo[FRAMES * 2];
     if (port || function || ep != OUT_EP || alt != 1)
         return false;
-    if (tud_audio_read(stereo, STEREO) != STEREO || bytes != STEREO)
+    if (tud_audio_read(stereo, STEREO) != STEREO || bytes != STEREO) {
+#ifdef KOZA_USB_BRIDGE
+        bridge_packet(NULL);
+#endif
         return true;
+    }
+#ifdef KOZA_USB_BRIDGE
+    bridge_packet(stereo);
+#else
     if (!sending || count == 3)
         return true;
     int16_t *mono = queue[(head + count) % 3];
     for (unsigned i = 0; i < FRAMES; ++i)
         mono[i] = (int16_t)(((int32_t)stereo[2 * i] - stereo[2 * i + 1]) / 2);
     ++count;
+#endif
     return true;
 }
 
 bool tud_audio_tx_done_isr(uint8_t port, uint16_t sent, uint8_t function, uint8_t ep, uint8_t alt) {
-    static const int16_t silence[FRAMES] = {0};
     (void)sent;
     if (port || function || ep != IN_EP || alt != 1)
         return false;
+#ifdef KOZA_USB_BRIDGE
+    uint16_t status[FRAMES] = {0};
+    bridge_report(status);
+    return tud_audio_write(status, MONO) == MONO;
+#else
+    static const int16_t silence[FRAMES] = {0};
     if (tud_audio_write(count ? queue[head] : silence, MONO) != MONO)
         return false;
     if (count) {
@@ -135,4 +161,5 @@ bool tud_audio_tx_done_isr(uint8_t port, uint16_t sent, uint8_t function, uint8_
         --count;
     }
     return true;
+#endif
 }

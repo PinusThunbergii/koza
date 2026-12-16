@@ -63,7 +63,7 @@ A separate timer-only control recovered after 8.524 seconds.
 
 Next verify a second physical bus reset in one session.
 Cold PHY startup, VBUS changes, IRQ routing, high speed
-and physical codec integration remain open.
+and analog playback remain open.
 
 ## EQ diagnostics over EP0
 
@@ -297,4 +297,68 @@ Both streams reached RUNNING on every open. The offsets include the
 silent lead and asynchronous host start times. They cannot establish
 codec latency. The factory T1 returned at 480 Mbit/s with both PCM nodes
 after 6.069 and 6.146 seconds. Reopening ALSA did not exercise a USB bus
-reset. Long-run stability, cold boot and the physical codec remain untested.
+reset. This loopback did not exercise the codec.
+
+## USB OUT to digital TX
+
+The [bridge](../platform/bes3005/usb/bridge.c) connects the full-speed
+Koza Duplex playback endpoint to the T1 digital FIFO. It accepts one
+three-second run of **silence only** per loader session. The individual
+output channels stay disabled. Capture returns diagnostic words. Keep
+this stream out of audio monitoring and speaker routing.
+
+Build with `./tools/check-usb.sh`. The separate LTO image
+`build/usb/bridge.bin` occupies 12476 of 13312 bytes, including alignment
+and initialized state. Its tested SHA-256 is
+`0f1b7a580325a7f94b123ddd34cd5dccb5fe14c469e35341288cddadf336e2a2`.
+Use only the external warm RAM fixture with its independent reset deadline.
+Never flash the image. During enumeration run `build/usb/bridge_check N`
+with the Koza Duplex ALSA card number. The checker sends interleaved
+PCM16 zeros and records mono telemetry over a 3.2-second window.
+The ordinary Duplex checker sends nonzero test data and is unsuitable here.
+
+### Data path and timing
+
+Each 192-byte OUT packet contains 48 stereo frames. Eight six-frame
+writes feed the existing PCM queue. Two packets prime alternating DMA
+buffers, then the third starts the digital engine with one packet queued.
+A four-descriptor ring transfers 96 halfwords per block. The foreground
+loop checks the hardware source and link before and after refilling the
+inactive slot. It cuts the final link after completion 2997, checks the
+last source address, waits for the FIFO to drain and restores the baseline.
+
+The initial Q2.30 factor is approximately 1.025. Every eight packets
+after priming, the firmware compares cumulative removal with 96 times
+the packet count since start. It corrects the factor relative to the
+initial value within the range in AUDIO-07. Peak error counts halfwords.
+It includes USB callback timing and sequential register reads.
+
+An early version skipped an update when DMA completion coincided with
+packet reception. One run completed all 3000 blocks but applied only
+284 adjustments. The final polling loop services completion first, retries
+an unstable count and fails if the next packet overtakes a pending update.
+
+### Verification on one T1
+
+On 2026-12-16 all three independent sessions returned 3000 accepted
+packets, 3000 rendered blocks, 3000 DMA completions and 374 verified
+updates. Final queue occupancy, inserted silence and dropped frames
+were zero. The stock device returned at 480 Mbit/s after each session.
+
+| Run | TIMER0 ticks | Peak error in halfwords | ALSA window in seconds |
+|---|---:|---:|---:|
+| 1 | 47960 | 30 | 3.2023 |
+| 2 | 47959 | 26 | 3.2027 |
+| 3 | 47962 | 22 | 3.2025 |
+
+The first eleven little-endian 16-bit capture words carry the signature
+0x4b5a, state, accepted packets, rendered blocks, completions, elapsed
+ticks, inserted frames, dropped frames, queued frames, peak error and
+updates. State 2 indicates completion. The host requires three consecutive
+successful reports. The host tests exercise invalid reports, nonzero input,
+short input and cancellation before DMA starts.
+
+The counters establish digital progress. Identical zero packets cannot
+reveal duplicated content, channel order or brief gaps between observations.
+These runs do not establish analog playback, microphone capture, sustained
+clock lock or behavior after reopening the stream.
