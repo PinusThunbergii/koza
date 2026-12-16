@@ -51,7 +51,8 @@ flowchart TD
 - [x] Check delivery of external IRQ9 from GPIO4 on the T1 when the input configuration changes.
 - [x] Check manual EQ presses via IRQ9. Four interrupts gave three accepted presses.
 - [x] Check exit from WFI on IRQ9 between SysTick ticks when the GPIO4 level changes on the T1.
-- [ ] Confirm exit from WFI on a manual EQ press. Measure power consumption separately.
+- [x] Confirm exit from WFI on a manual EQ press.
+- [ ] Measure power consumption in WFI mode.
 - [x] Check the EQ key line and polarity on the board and match it with Renode.
 - [x] Turn on GPIO1–3 one at a time from RAM and compare all six readings over two passes.
 - [x] Implement a hardware GPIO driver in Koza and check RGB control on the board. From RAM, 5 of 5 EQ presses were registered, polled via TIMER0.
