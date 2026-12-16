@@ -49,7 +49,7 @@ flowchart TD
 - [ ] Check the available RAM, system clocks, timers and interrupts.
 - [x] Check the EQ key line and polarity on the board and match it with Renode.
 - [x] Turn on GPIO1–3 one at a time from RAM and compare all six readings over two passes.
-- [ ] Implement a hardware GPIO driver in Koza and check RGB control on the board.
+- [x] Implement a hardware GPIO driver in Koza and check RGB control on the board. From RAM, 5 of 5 EQ presses were registered, polled via TIMER0.
 - [x] Add basic diagnostics and event tracing.
 - [x] Run our own program from RAM on the device. On Dec 16, 2026, the same 80-byte function returned `0x597B0C39` in Renode and on the KZ T1.
 
