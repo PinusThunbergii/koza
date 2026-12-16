@@ -42,7 +42,7 @@ flowchart TD
 
 ## Stage 1. BES3005 bring-up
 
-[Bench, results and test limits](docs/bring-up.md). On the board, TIMER0 was measured in download loader mode. Koza interrupt handlers, the key and RGB are so far tested only in Renode.
+[Bench, results and test limits](docs/bring-up.md). In the download loader, TIMER0 (about 15,985 Hz) and the core clock (about 80 MHz) were measured. The clock in audio mode is still unknown. Koza interrupt handlers, the key and RGB are so far tested only in Renode.
 
 - [x] Record the chip specification version, the origin of the hardware facts and the open questions.
 - [x] Prepare the startup code, the linker script and the vector table.
