@@ -65,8 +65,8 @@ and audio streaming remain open.
 ## EQ diagnostics over EP0
 
 The diagnostic build uses the same warm entry and lab identity. It polls the
-active-low EQ input in the foreground after USB initialization. Only the EQ
-mux and pull-up are selected. On normal exit the board restores both fields.
+active-low EQ input in the foreground after USB initialization. The RGB build uses the combined T1 pad profile for the EQ
+input and three LED outputs. Normal exit clears outputs and restores the pads.
 The existing 20 ms debounce filter runs independently of host polling.
 A key held when sampling starts counts once after the debounce interval.
 
@@ -91,7 +91,7 @@ The tag and counter start at zero per RAM launch and survive a USB bus reset
 within that launch. A tag identifies a round trip. It provides no authentication.
 There are no persistent settings or firmware update commands.
 
-On Linux, `./tools/check-usb.sh` builds `build/usb/eq_watch`. Pass the current
+On Linux, `./tools/check-usb.sh` builds `build/usb/eq_watch`. For passive monitoring, pass the current
 Koza RAM usbfs node as its sole argument. The client checks descriptors, sends
 a new tag every 50 reads and requests snapshots about every 20 ms. It prints
 changes and periodic samples. A host can miss brief edges between polls.
@@ -122,3 +122,76 @@ The manual run showed the following first observations in device milliseconds.
 The operator did not independently count presses. These sampled intervals
 cannot establish end-to-end latency or exclude missed presses. Factory audio
 and both ALSA nodes returned after 6.071 and 6.062 seconds respectively.
+
+## RGB control and EQ mapping
+
+The RGB build extends the same configured EP0 protocol. Index must be zero.
+It accepts only one active channel at a time on the measured T1.
+
+| Request | Type | Code | Value | Length |
+|---|---|---|---|---|
+| Set color | 0x40 | 0x53 | 0 off, 1 blue, 2 green, 4 red | 0 |
+| Replace map | 0x40 | 0x54 | packed actions | 0 |
+| Read state | 0xc0 | 0x55 | 0 | 8 |
+
+The low three nibbles of the map select tap, double tap and hold respectively.
+Bits 12–15 must be zero. Each nibble accepts a color, 5 for next (blue, green,
+red, blue) or 6 to leave the current output unchanged. A bad field rejects
+the entire command. The default is 0x666 with the LED off. Assignments take
+effect when a gesture is recognized, including gestures already in progress.
+A direct color change leaves the map intact. All state is volatile.
+
+| Read state offset | Meaning |
+|---|---|
+| 0 | Version 1 |
+| 1 | Commanded color |
+| 2 | Sampled GPIO1–3 levels shifted right by one bit |
+| 3 | Last gesture, 0 none, 1 tap, 2 double, 3 hold |
+| 4–5 | Packed map, little endian |
+| 6–7 | Recognized gesture count, little endian, including ignored gestures |
+
+The [gesture detector](../core/gesture.c) uses debounced transitions. A tap
+fires 300 ms after release unless the next press starts earlier. A double
+fires on the second short release. A hold fires once at 650 ms and consumes
+any pending tap. Releasing a hold never triggers another action. Polling
+returns the latest event and count. There is no event queue.
+
+### Linux client
+
+Use the current Koza RAM node for each session. For example, with the node
+path in `$node`, run one of these commands during a fresh launch.
+
+```bash
+build/usb/eq_watch "$node" demo
+build/usb/eq_watch "$node" off blue green red
+build/usb/eq_watch "$node" blue next off ignore
+```
+
+The demo disables gesture actions and checks blue, green, red and off against
+GPIO feedback. The other commands take initial color, tap, double and hold
+in that order, then monitor both EQ and RGB. The client checks levels after
+10 ms for direct commands. GPIO feedback alone cannot verify visible light.
+
+### T1 validation on 2026-12-16
+
+The 9,660-byte normal RAM image produced GPIO values 1, 2, 4 and 0 in
+the direct test. With map 0x421, the physical button produced these results
+across two sessions. Times are first observed debounced samples.
+
+| Input | Device milliseconds | Event | GPIO feedback |
+|---|---|---|---|
+| Hold | 1095–2992 | One hold, no repeat | 4 red |
+| Single | 1198–1343 | One tap | 1 blue |
+| Double | 2293–2396 and 2499–2602 | One double | 2 green |
+
+One attempted session had no device before launch. After reconnection a
+window recorded no presses. For repeatable timing use
+`build/usb/eq_watch "$node" red blue green red`. When red lights up,
+press and release once. After blue, double click promptly. In the successful
+run Linux received 200 snapshots and factory ALSA returned after 6.158 s.
+
+The separate 9,668-byte `enum_self.bin` feeds synthetic levels to the
+debouncer instead of sampling the physical key. It uses real USB and GPIO
+on T1. With the same self-test binary, map 0x421 returned levels 1/2/4
+and map 0x014 returned 4/1/0. Both runs counted four presses and three
+gestures. Both images require the same external reset fixture.

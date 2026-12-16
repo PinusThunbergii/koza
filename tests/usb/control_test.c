@@ -7,6 +7,16 @@
 #ifdef KOZA_USB_ENUM
 #include "enum_eq.h"
 #include "eq_input.h"
+#include "io.h"
+#include "gesture.h"
+static uint8_t level;
+void board_rgb(uint32_t color) {
+    assert(color == 0 || color == 1 || color == 2 || color == 4);
+    level = (uint8_t)color;
+}
+uint8_t board_rgb_level(void) {
+    return level;
+}
 static const uint8_t device[] = {18,   1,    0,    2, 0, 0, 0, 64, 0xfe,
                                  0xca, 0x5a, 0x4b, 0, 1, 0, 1, 0,  1};
 static const uint8_t config[] = {9, 2, 18, 0, 1, 1, 0, 128, 50, 9, 4, 0, 0, 0, 255, 0, 0, 0};
@@ -131,6 +141,67 @@ static void snapshot(unsigned flags, unsigned count, unsigned ms) {
     complete(0x80, data, sizeof data);
     complete(0, NULL, 0);
 }
+static void command(uint8_t code, uint16_t value) {
+    request(0x40, code, value, 0);
+    complete(0x80, NULL, 0);
+}
+static void status(uint8_t color, uint16_t map, uint8_t event, uint8_t count) {
+    const uint8_t data[] = {1, color, level, event, (uint8_t)map, (uint8_t)(map >> 8), count, 0};
+    request(0xc0, 0x55, 0, sizeof data);
+    complete(0x80, data, sizeof data);
+    complete(0, NULL, 0);
+}
+static void edge(bool down, unsigned t) {
+    eq_sample(down, t - 20);
+    eq_sample(down, t);
+}
+static void test_rgb(void) {
+    eq_sample(false, 1600);
+    status(0, 0x666, 1, 2);
+    command(0x53, 4);
+    command(0x54, 0x425);
+    request(0x40, 0x53, 3, 0);
+    request(0x40, 0x53, 0x101, 0);
+    request(0x40, 0x54, 0x1000, 0);
+    request(0x40, 0x54, 0x471, 0);
+    request(0xc0, 0x55, 0, 7);
+    assert(stalls == 10 && !transfer.pending);
+    stalls = 0;
+    assert(level == 4);
+    level = 0;
+    status(4, 0x425, 1, 2);
+    edge(true, 1700);
+    edge(false, 1800);
+    eq_sample(false, 2099);
+    status(4, 0x425, 1, 2);
+    eq_sample(false, 2100);
+    assert(level == 1);
+    status(1, 0x425, 1, 3);
+    edge(true, 2200);
+    edge(false, 2300);
+    edge(true, 2599);
+    edge(false, 2700);
+    assert(level == 2);
+    status(2, 0x425, 2, 4);
+    edge(true, 2800);
+    eq_sample(true, 3449);
+    status(2, 0x425, 2, 4);
+    eq_sample(true, 3450);
+    assert(level == 4);
+    eq_sample(true, 4200);
+    edge(false, 4300);
+    eq_sample(false, 4700);
+    status(4, 0x425, 3, 5);
+    command(0x53, 0);
+    assert(!level);
+    struct gesture_state g = {0};
+    assert(gesture_sample(&g, true, UINT32_MAX - 100) == GESTURE_NONE);
+    assert(gesture_sample(&g, false, UINT32_MAX - 50) == GESTURE_NONE);
+    assert(gesture_sample(&g, true, 249) == GESTURE_TAP);
+    assert(gesture_sample(&g, false, 350) == GESTURE_NONE);
+    assert(gesture_sample(&g, true, 450) == GESTURE_NONE);
+    assert(gesture_sample(&g, false, 1100) == GESTURE_HOLD);
+}
 static void test_eq(unsigned cycle) {
     uint32_t gpio[2] = {0, 1}, pads[12] = {[1] = 0xffffff, [11] = 0xc0};
     struct t1_ports ports = {gpio, pads};
@@ -191,6 +262,8 @@ int main(void) {
 #ifdef KOZA_USB_ENUM
         assert(tud_mounted() && !opened);
         test_eq(cycle);
+        if (cycle == 2)
+            test_rgb();
         const uint16_t product[] = {0x0312, 'K', 'o', 'z', 'a', ' ', 'R', 'A', 'M'};
         assert(!memcmp(tud_descriptor_string_cb(1, 0x409), product, sizeof product));
         assert(!tud_descriptor_string_cb(2, 0x409));
@@ -207,5 +280,5 @@ int main(void) {
         assert(!transfer.pending && !stalls);
     }
     puts(TUD_OPT_HIGH_SPEED ? "PASS HS EP0 and HID press/release"
-                            : "PASS FS EP0, descriptors, EQ sampling, tag, stalls and recovery");
+                            : "PASS FS EP0, descriptors, EQ, RGB, gestures, stalls and recovery");
 }

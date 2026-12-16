@@ -55,16 +55,22 @@ sed -e 's/^bool dcd_init(/bool unused_cold_init(/' \
     -e 's/^  dfifo_device_init(rhport);$/  (void)rhport;/' "$dwc/dcd_dwc2.c" > "$work/warm.c"
 grep -q '^bool unused_cold_init(' "$work/warm.c"
 grep -q '^  dfifo_device_init(rhport);$' "$dwc/dcd_dwc2.c"
-arm-none-eabi-gcc -Os -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -ffreestanding -Werror \
-    "${flags[@]}" -DKOZA_USB_ENUM -nostdlib -Wl,--gc-sections -T"$board/enum.ld" \
-    "$board"/enum{,_descriptors,_eq}.c core/button.c boards/kz-t1/{eq_input,io}.c "$work/warm.c" "$dwc/dwc2_common.c" \
-    "$src"/{tusb,device/usbd,common/tusb_fifo,class/vendor/vendor_device}.c \
-    -lc -lgcc -o "$out/enum.elf"
-arm-none-eabi-size "$out/enum.elf"
-arm-none-eabi-objcopy -O binary "$out/enum.elf" "$out/enum.bin"
-sha256sum "$out/enum.bin"
+build_enum() {
+    local name=$1
+    shift
+    arm-none-eabi-gcc "$@" -Os -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -ffreestanding -Werror \
+        "${flags[@]}" -DKOZA_USB_ENUM -nostdlib -Wl,--gc-sections -T"$board/enum.ld" \
+        "$board"/enum{,_descriptors,_eq}.c core/{button,gesture}.c boards/kz-t1/{pads,io}.c "$work/warm.c" "$dwc/dwc2_common.c" \
+        "$src"/{tusb,device/usbd,common/tusb_fifo,class/vendor/vendor_device}.c \
+        -lc -lgcc -o "$out/$name.elf"
+    arm-none-eabi-size "$out/$name.elf"
+    arm-none-eabi-objcopy -O binary "$out/$name.elf" "$out/$name.bin"
+    sha256sum "$out/$name.bin"
+}
+build_enum enum
+build_enum enum_self -DKOZA_USB_GESTURE_SELFTEST
 clang "${flags[@]}" -DKOZA_USB_HOST_TEST -DKOZA_USB_ENUM -fsanitize=address,undefined \
-    -fno-sanitize-recover=all -Wl,--gc-sections tests/usb/control_test.c "$board"/enum{_descriptors,_eq}.c core/button.c boards/kz-t1/eq_input.c \
+    -fno-sanitize-recover=all -Wl,--gc-sections tests/usb/control_test.c "$board"/enum{_descriptors,_eq}.c core/{button,gesture}.c boards/kz-t1/{eq_input,pads}.c \
     "$src"/{tusb,device/usbd,common/tusb_fifo,class/vendor/vendor_device}.c -o "$out/enum_test"
 timeout 10 "$out/enum_test"
 clang-format --dry-run --Werror tools/eq_watch.c
