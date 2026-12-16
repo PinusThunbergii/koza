@@ -66,6 +66,53 @@ enum { WINDOW_MS = 1000 };
 enum { WINDOW_MS = 12000 };
 #endif
 
+#ifdef KOZA_EQ_WAKE
+extern volatile uint32_t timestamps[4];
+#define CURRENT REG(0xe000e018u)
+#define ICSR REG(0xe000ed04u)
+
+// Capture pending sources before exception entry acknowledges them.
+// SysTick stays enabled as a periodic fallback. Never enter deep sleep.
+static uint32_t wake_window(void) {
+    if (REG(0xe000ed10u) & 6u)
+        return 10;
+    for (unsigned i = 0; i < 512; ++i) {
+#ifdef KOZA_WAKE_STIMULUS
+        // After two timer wakes, release the pull-up and return to the loader mux.
+        if (timer_ms() == 200u) {
+            PULL = 0xc0u;
+            MUX = 0xffffffu;
+        }
+#endif
+        __asm volatile("cpsid i" ::: "memory");
+        uint32_t previous = events;
+        uint32_t before = CURRENT;
+        uint32_t prior = PENDING & LINE;
+        __asm volatile("dsb\n wfi\n isb" ::: "memory");
+        uint32_t after = CURRENT;
+        uint32_t edge = PENDING & LINE;
+        uint32_t tick = ICSR & (1u << 26);
+        __asm volatile("cpsie i\n isb" ::: "memory");
+        if (events > MAX_EVENTS)
+            return 8;
+        if (edge && !prior && !tick && before > after && before - after > 80000u &&
+            events > previous) {
+            timestamps[0] = before;
+            timestamps[1] = after;
+            timestamps[2] = timer_ms();
+            timestamps[3] = events;
+            return 0xb0000001u;
+        }
+        if (timer_ms() >= 12000u) {
+            timestamps[2] = timer_ms();
+            timestamps[3] = events;
+            return 0xb0000000u;
+        }
+    }
+    return 8;
+}
+#endif
+
 uint32_t eq_window(void) {
     if (!idle())
         return 7;
@@ -76,6 +123,9 @@ uint32_t eq_window(void) {
     gpio[ACK] = KEY;
     gpio[SOURCE] = KEY;
     ENABLE = LINE;
+#ifdef KOZA_EQ_WAKE
+    uint32_t result = wake_window();
+#else
     uint32_t accepted = 0, seen = 0, last = timer_ms(), first = last, result = 8;
     struct button key = {0};
     // Poll the input only while qualifying a candidate press or release.
@@ -108,6 +158,7 @@ uint32_t eq_window(void) {
             break;
         }
     }
+#endif
     DISABLE = LINE;
     __asm volatile("dsb\n isb" ::: "memory");
     gpio[SOURCE] = 0;
