@@ -78,6 +78,10 @@ flowchart TD
 
 ## Stage 3. Audio path
 
+- [x] Capture [the initial state of the CMU, DMA and digital codec](docs/codec.md) in the T1 download loader.
+- [x] Check a hardware copy of 192 bytes between SRAM buffers on DMA channel 0 with bounds checking.
+- [ ] Check alternation of two blocks, DMA completion and stop, then determine the requests and the FIFO data packing.
+
 - [ ] Check the power-up sequence of the PMU, analog supply, codec and calibration.
 - [ ] Set up DMA, ADC and DAC. First check silence, offset and transients on a dummy load.
 - [ ] Check local playback and recording, hardware volume and mute.
