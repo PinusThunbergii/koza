@@ -75,3 +75,21 @@ clang "${flags[@]}" -DKOZA_USB_HOST_TEST -DKOZA_USB_ENUM -fsanitize=address,unde
 timeout 10 "$out/enum_test"
 clang-format --dry-run --Werror tools/eq_watch.c
 clang -std=c17 -Wall -Wextra -Werror tools/eq_watch.c -o "$out/eq_watch"
+
+# Capture only. Bind EP1 IN to the measured FIFO instead of reallocating it.
+clang-format --dry-run --Werror "$board/tone.c"
+sed 's/^bool dcd_edpt_iso_alloc(/bool unused_iso_alloc(/' "$work/warm.c" > "$work/tone_dcd.c"
+arm-none-eabi-gcc -Os -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -ffreestanding -Werror \
+    "${flags[@]}" -DKOZA_USB_ENUM -DKOZA_USB_TONE -nostdlib -Wl,--gc-sections -T"$board/enum.ld" \
+    "$board"/{enum,tone}.c "$work/tone_dcd.c" "$dwc/dwc2_common.c" \
+    "$src"/{tusb,device/usbd,common/tusb_fifo,class/audio/audio_device}.c \
+    -lc -lgcc -o "$out/tone.elf"
+arm-none-eabi-size "$out/tone.elf"
+arm-none-eabi-objcopy -O binary "$out/tone.elf" "$out/tone.bin"
+sha256sum "$out/tone.bin"
+clang "${flags[@]}" -DKOZA_USB_HOST_TEST -DKOZA_USB_ENUM -DKOZA_USB_TONE -fsanitize=address,undefined \
+    -fno-sanitize-recover=all -Wl,--gc-sections tests/usb/tone_test.c \
+    "$src"/{tusb,device/usbd,common/tusb_fifo,class/audio/audio_device}.c -o "$out/tone_test"
+timeout 10 "$out/tone_test"
+clang-format --dry-run --Werror tools/tone_check.c
+clang -std=c17 -Wall -Wextra -Werror tools/tone_check.c -lasound -o "$out/tone_check"
