@@ -12,6 +12,15 @@ set(common core/button.c)
 
 if(CMAKE_CROSSCOMPILING)
     enable_language(ASM)
+    set(dma_script ${CMAKE_CURRENT_SOURCE_DIR}/platform/bes3005/dma_probe.ld)
+    add_executable(dma_probe.elf platform/bes3005/dma_probe.c)
+    target_compile_options(dma_probe.elf PRIVATE -Os -ffreestanding -fno-stack-protector -fstack-usage)
+    target_link_options(dma_probe.elf PRIVATE -nostdlib -T${dma_script} -Wl,--fatal-warnings)
+    set_property(TARGET dma_probe.elf PROPERTY LINK_DEPENDS ${dma_script})
+    add_custom_command(OUTPUT dma_probe.bin
+        COMMAND ${CMAKE_OBJCOPY} -O binary -j .text $<TARGET_FILE:dma_probe.elf> dma_probe.bin
+        DEPENDS dma_probe.elf VERBATIM)
+    add_custom_target(dma_probe_bytes ALL DEPENDS dma_probe.bin)
     add_library(pcm_arm OBJECT core/pcm.c core/cadence.c)
     target_compile_options(pcm_arm PRIVATE -Os -ffreestanding -fstack-usage)
     set(linker ${CMAKE_CURRENT_SOURCE_DIR}/platform/bes3005/ram.ld)
