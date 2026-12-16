@@ -1,6 +1,6 @@
 # Stage 1 · Cortex-M4 bring-up
 
-Interface baseline: bes3005-spec v0.6.0. The build has no dependency on the specification checkout. The model implements SIM-01 and SIM-02. CPU-01 is a family reference only.
+Interface baseline: bes3005-spec v0.7.0. The build has no dependency on the specification checkout. The model implements SIM-01 and SIM-02. CPU-01 is a family reference only.
 
 ## Reproduction
 
@@ -54,3 +54,7 @@ The hardware fixture observed line 4 high with a pull-up enabled during both a s
 ### Held and released EQ key · GPIO-03
 
 On 2026-12-16, the same pull-up configuration gave 250/250 low samples with EQ held and 250/250 high samples after release on one T1. Both sessions restored the loader state and returned to audio. The Renode fixture now models active-low GPIO4 and the board layer converts the electrical level into a logical press. The regression test failed with the old polarity and passed after correction. These separate sampling windows do not measure bounce or physical GPIO interrupts.
+
+## GPIO output test on KZ T1 · 2026-12-16
+
+A separate RAM test drove GPIO1, GPIO2 and GPIO3 high individually in two rounds on one headset. All six masked input samples matched the selected output (bes3005-spec GPIO-04). The host verified restored register state and USB Audio enumeration with playback and capture registered. This checks the loader environment only. The Koza GPIO driver for physical hardware and optical confirmation of the color order remain open.
