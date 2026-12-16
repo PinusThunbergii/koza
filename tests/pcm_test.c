@@ -86,6 +86,35 @@ static void duplex(uint32_t blocks) {
 }
 
 // One extra or missing frame per 10,000 nominal frames. No feedback.
+// Mirror the T1 two-slot fixture with distinct nonzero samples on the host.
+static void refill(void) {
+    struct pcm stream = {0};
+    struct stereo slots[2][PCM_BLOCK] = {0};
+    for (unsigned block = 0; block < 16; block++) {
+        unsigned packets = block == 8 ? 7 : 8;
+        for (unsigned packet = 0; packet < packets; packet++) {
+            uint8_t wire[24];
+            for (unsigned frame = 0; frame < 6; frame++) {
+                uint16_t left = (uint16_t)(1 + block * 48 + packet * 6 + frame);
+                uint16_t right = (uint16_t)(0u - left);
+                wire[4 * frame] = (uint8_t)left;
+                wire[4 * frame + 1] = (uint8_t)(left >> 8);
+                wire[4 * frame + 2] = (uint8_t)right;
+                wire[4 * frame + 3] = (uint8_t)(right >> 8);
+            }
+            assert(pcm_receive(&stream, wire, sizeof wire));
+        }
+        struct stereo *out = slots[block & 1u];
+        assert(pcm_render(&stream, out) == packets * 6);
+        for (unsigned frame = 0; frame < PCM_BLOCK; frame++) {
+            int expected = frame < packets * 6 ? (int)(1 + block * 48 + frame) : 0;
+            assert(out[frame].left == expected && out[frame].right == -expected);
+        }
+        assert(stream.playback.count == 0);
+    }
+    assert(stream.playback.head == 90 && stream.playback.silent == 6 && !stream.playback.dropped);
+}
+
 static void drift(bool fast) {
     struct pcm stream = {0};
     uint8_t wire[PCM_PACKET * 4] = {0};
@@ -128,6 +157,7 @@ int main(int argc, char **argv) {
     if (argc > 2 || !seconds || seconds > 86400)
         return 2;
     failures();
+    refill();
     drift(true);
     drift(false);
     duplex((uint32_t)seconds * 1000u);
