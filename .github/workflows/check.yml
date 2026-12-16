@@ -24,5 +24,7 @@ jobs:
             build/arm/probe.bin
             build/arm/interactive.bin
             build/arm/irq.bin
+            build/arm/eq.bin
+            build/arm/eq_self.bin
             build/reports/
             build/*/Testing/Temporary/LastTest.log

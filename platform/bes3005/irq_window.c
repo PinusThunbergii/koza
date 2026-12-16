@@ -1,5 +1,8 @@
 #include "timer.h"
 #include "timer0.h"
+#ifdef KOZA_EQ_IRQ
+#include "eq_irq.h"
+#endif
 
 #define WORD(address) (*(volatile uint32_t *)(address))
 #define VECTOR_BASE WORD(0xe000ed08u)
@@ -17,7 +20,7 @@ static void sync_core(void) {
     __asm volatile("dsb\n isb" ::: "memory");
 }
 
-// The fixture supplies its saved table. External interrupts stay disabled.
+// The fixture supplies its saved table. External interrupts must be disabled on entry.
 uint32_t irq_window(const volatile uint32_t *fallback) {
     const uint32_t original = VECTOR_BASE;
     const uint32_t banks = (WORD(0xe000e004u) & 15u) + 1u;
@@ -36,11 +39,19 @@ uint32_t irq_window(const volatile uint32_t *fallback) {
     for (uint32_t i = 0; i < count; ++i)
         vectors[i] = fallback[i];
     vectors[15] = (uint32_t)(uintptr_t)systick_handler;
+#ifdef KOZA_EQ_IRQ
+    vectors[16 + EQ_IRQ] = (uint32_t)(uintptr_t)eq_handler;
+#endif
     sync_core();
     VECTOR_BASE = (uint32_t)(uintptr_t)vectors;
     sync_core();
     uint32_t result = 3;
     if (VECTOR_BASE == (uint32_t)(uintptr_t)vectors) {
+#ifdef KOZA_EQ_IRQ
+        timer_start();
+        sync_core();
+        result = eq_window();
+#else
         uint32_t sample = 1;
         timestamps[0] = timer0_sample();
         timer_start();
@@ -58,13 +69,16 @@ uint32_t irq_window(const volatile uint32_t *fallback) {
                 break;
             }
         }
+#endif
         CTRL = control;
         sync_core();
         STATUS = 1u << 25;
         RELOAD = 0;
         CURRENT = 0;
         sync_core();
+#ifndef KOZA_EQ_IRQ
         result = sample == 3u && timer_ms() == 320u ? 0x4b5a0140u : 4u;
+#endif
     }
     VECTOR_BASE = original;
     sync_core();

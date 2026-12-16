@@ -1,6 +1,6 @@
 # Stage 1 · Cortex-M4 bring-up
 
-Interface baseline: bes3005-spec v0.9.0. The build has no dependency on the specification checkout. The model implements SIM-01 and SIM-02. CPU-01 is a family reference only.
+Interface baseline: bes3005-spec v0.10.0. The build has no dependency on the specification checkout. The model implements SIM-01 and SIM-02. CPU-01 is a family reference only.
 
 ## Reproduction
 
@@ -80,3 +80,12 @@ Two earlier 64-interrupt calls exceeded the timing tolerance. IRQ-01 records all
 ## Idle race in the simulator
 
 The foreground can read an unchanged counter, take a SysTick exception and then execute WFI after the exception has returned. The old loop lost that wake-up and waited for the following tick. The `wait_race` regression forces this interleaving. It observed ticks 1, 2, 3 before correction. The new foreground wait masks exception entry briefly, checks time again and executes WFI only while the sample is current. It then enables interrupts. This function requires an unmasked foreground caller. The test observes 1, 1, 2 in Renode. Physical sleep and wake sources remain untested.
+
+## GPIO4 interrupt delivery · 2026-12-16
+
+The separate EQ targets use the returning SysTick fixture and temporary IRQ9 vector (GPIO-07 and IRQ-02). The handler checks GPIO4, acknowledges the edge and increments a bounded counter. An unexpected source or more than 256 events disables the line. The foreground checks a candidate press and release with the existing debounce filter. The CPU still polls the timer. This test does not enter sleep.
+
+- `eq.bin` observes falling edges for 12,000 ticks. Renode supplied a 5 ms pulse, a 700 ms hold and a 60 ms press. Three edges yielded two accepted presses. The physical window produced zero events without a confirmed button press.
+- `eq_self.bin` temporarily changes the input mux and pull-up without driving the pin. The simulator models pad registers as storage and receives button events independently. The hardware exercised actual pad transitions. Three physical runs each returned 0xA0003003, indicating three IRQs and three accepted events. The low sample counts varied from 486 to 506. Only this diagnostic also samples the input unconditionally.
+
+Both run from the 2,560-byte call area. The build checks each embedded image against its binary. The linker reserves a fixed report at 0x200063F0. ARM GCC 16.2.0 emitted 968 bytes of self-test code before workspace and alignment, leaving little space for compiler variation. The self-test uses link-time optimization. The hardware results cover the tested images only. The fixture verified restoration and USB Audio registration after every run.
