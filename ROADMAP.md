@@ -64,6 +64,7 @@ flowchart TD
 ## Stage 2. USB
 
 - [x] Determine from registers the DWC2 configuration, the number and directions of endpoints, the FIFO size and DMA capabilities. Data transfer testing is still ahead.
+- [x] Build [TinyUSB for Cortex-M4](docs/usb.md) without the SDK, check the FIFO allocation and two EP0 cycles with HID on the host.
 - [ ] Implement USB PHY initialization and a TinyUSB port for the BES3005.
 - [ ] Check device detection by the host and reconnection.
 - [ ] Add HID for the media key and a service configuration channel.

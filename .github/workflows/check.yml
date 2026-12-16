@@ -13,6 +13,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends clang libclang-rt-dev clang-format clang-tidy cmake ninja-build gcc-arm-none-eabi binutils-arm-none-eabi libnewlib-dev
       - run: ./tools/check.sh
+      - run: ./tools/check-usb.sh
       - run: python3 tools/soak.py --seed 1
       - uses: actions/upload-artifact@v4
         if: always()
@@ -28,5 +29,6 @@ jobs:
             build/arm/eq_self.bin
             build/arm/wake.bin
             build/arm/wake_self.bin
+            build/usb/*.txt
             build/reports/
             build/*/Testing/Temporary/LastTest.log
