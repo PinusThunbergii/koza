@@ -1625,3 +1625,26 @@ connection.
 Change: the serial number (string 4) is now built at the host's first read
 after each connect and held, so a bus reset finds it unchanged; string 5
 serves the live counters on request. Not yet tried on T1.
+
+### Host bus reset on T1 with the held serial
+
+The bench gained a `reset_dry` mode: `headset_out_dry`, and about 5 s into
+the host client's stream it issues USBDEVFS_RESET to Koza Duplex, reading
+string 5 before and after. The fixture needs a uaccess udev rule for the
+cafe:4b5c USB device node.
+
+- Device 57: the kernel logged "reset full-speed USB device number 57" and
+  nothing else; no "device firmware changed", no re-enumeration, the device
+  number stayed 57 and string 5 read live counters before and after. The
+  host client's open PCM failed with EBADFD at the reset, as snd-usb-audio
+  stops open streams on a reset; a sound server reopens them.
+- Device 61: the same, and a new host stream opened 2 s after the reset ran
+  until the session ended at 20 s (Input/output error at the end of the
+  session, as the image left the bus). SET_INTERFACE, the sampling-frequency
+  request and the rate tracking worked after the reset: rate updates went
+  from 91 to 289, mean queue 192, no underrun, no fault.
+
+The stalls seen in the third music session came after the serial changes
+forced re-enumerations on a link that kept failing; they did not appear with
+a clean reset. Whether a host reset during a PipeWire stream now goes
+unnoticed is not yet heard.
