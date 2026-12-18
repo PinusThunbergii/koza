@@ -31,7 +31,12 @@ class Channel:
                     peak_time_s=self.at)
 
 
-def analyze(source, cuts):
+def analyze(source, cuts, *, max_gap_s=None, rails_v=None, require_variation=False):
+    if max_gap_s is not None and (not math.isfinite(max_gap_s) or max_gap_s <= 0):
+        raise ValueError("expected a positive finite maximum sample gap")
+    if rails_v is not None and (len(rails_v) != 2 or any(
+            not math.isfinite(limit) or limit <= 0 for limit in rails_v)):
+        raise ValueError("expected positive finite left and right input ranges")
     if len(cuts) != 4 or not all(map(math.isfinite, cuts)) or any(
             a >= b for a, b in zip(cuts, cuts[1:])):
         raise ValueError("expected four strictly increasing finite times")
@@ -48,10 +53,16 @@ def analyze(source, cuts):
         time, left, right = map(float, row)
         if not all(map(math.isfinite, (time, left, right))):
             raise ValueError(f"nonfinite value on line {line}")
+        if rails_v is not None:
+            for channel, voltage, rail in zip(("left", "right"), (left, right), rails_v):
+                if abs(voltage) >= rail:
+                    raise ValueError(f"{channel} reaches input range on line {line}")
         if previous is not None:
             step = time - previous
             if step <= 0 or not math.isfinite(step):
                 raise ValueError(f"invalid time step on line {line}")
+            if max_gap_s is not None and step > max_gap_s:
+                raise ValueError(f"sample gap of {step:g} s before line {line}")
             min_step = min(min_step, step)
             max_step = max(max_step, step)
         previous = time
@@ -63,9 +74,21 @@ def analyze(source, cuts):
     for name, (a, _) in windows.items():
         if a.count < 2:
             raise ValueError(f"too few samples in {name}")
-    return dict(cuts_s=cuts, min_step_s=min_step, max_step_s=max_step,
-                windows={name: dict(left=a.summary(), right=b.summary())
-                         for name, (a, b) in windows.items()})
+    result = dict(cuts_s=cuts, min_step_s=min_step, max_step_s=max_step,
+                  windows={name: dict(left=a.summary(), right=b.summary())
+                           for name, (a, b) in windows.items()})
+    for i, channel in enumerate(("left", "right")):
+        low = min(pair[i].low for pair in windows.values())
+        high = max(pair[i].high for pair in windows.values())
+        if require_variation and low == high:
+            raise ValueError(f"{channel} is constant across the entire capture")
+        baseline = windows["before"][i].mean
+        for window in result["windows"].values():
+            data = window[channel]
+            data["mean_change_v"] = data["mean_v"] - baseline
+    result["checks"] = dict(max_gap_s=max_gap_s, rails_v=rails_v,
+                            require_variation=require_variation)
+    return result
 
 
 def main():
@@ -73,10 +96,17 @@ def main():
     parser.add_argument("csv_file")
     parser.add_argument("--cuts", type=float, nargs=4, required=True,
                         metavar=("START", "STABLE", "STOP", "OFF"))
+    parser.add_argument("--max-gap-s", type=float, help="largest allowed sample interval in seconds")
+    parser.add_argument("--rails-v", type=float, nargs=2, metavar=("LEFT", "RIGHT"),
+                        help="reject samples at or beyond these absolute scope limits in volts")
+    parser.add_argument("--require-variation", action="store_true",
+                        help="reject a channel that stays constant throughout the capture")
     args = parser.parse_args()
     try:
         with open(args.csv_file, newline="", encoding="utf-8-sig") as source:
-            print(json.dumps(analyze(source, args.cuts), indent=2, allow_nan=False))
+            result = analyze(source, args.cuts, max_gap_s=args.max_gap_s,
+                             rails_v=args.rails_v, require_variation=args.require_variation)
+            print(json.dumps(result, indent=2, allow_nan=False))
     except (OSError, ValueError, csv.Error) as exc:
         parser.error(str(exc))
 

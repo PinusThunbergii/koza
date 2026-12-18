@@ -135,7 +135,11 @@ static int observe(unsigned changes, unsigned done, uint32_t elapsed) {
 #ifdef KOZA_DMA_TRACK
     if (adjust) {
         uint32_t actual = consumed - report[21];
+#ifdef KOZA_TX_44100
+        uint32_t target = ((changes - 1011u) / 50u) * TX_INTERVAL_WORDS;
+#else
         uint32_t target = (changes - 1011u) * 96u;
+#endif
         uint32_t error = actual > target ? actual - target : target - actual;
         if (error > report[25])
             report[25] = error;

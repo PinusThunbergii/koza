@@ -29,10 +29,14 @@ static inline void barrier(void) {
 #endif
 }
 
-static inline int idle(void) {
+static inline int idle_with_count(uint32_t residual) {
     return dma[GLOBAL_CONFIG] == 0xff1u && dma[ENABLED] == 0xc0u && !dma[RAW_TC] &&
-           !dma[RAW_ERROR] && !dma[SOURCE] && !dma[DESTINATION] && !dma[LINK] && !dma[CONTROL] &&
-           !dma[CHANNEL_CONFIG] && !dma[0x210 / 4];
+           !dma[RAW_ERROR] && !dma[SOURCE] && !dma[DESTINATION] && !dma[LINK] &&
+           dma[CONTROL] == residual && !dma[CHANNEL_CONFIG] && !dma[0x210 / 4];
+}
+
+static inline int idle(void) {
+    return idle_with_count(0);
 }
 
 #endif

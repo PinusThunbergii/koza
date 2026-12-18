@@ -1,4 +1,4 @@
-// DMA-10. Synthetic PCM16 silence only, with no analog channels selected.
+// DMA-10. Digital transport only, with no analog channels selected.
 #include "dma_lab.h"
 #include "timer0.h"
 #include "pcm.h"
@@ -23,10 +23,17 @@ enum {
     REPORT = 0x200066e0,
     QUEUE = 0x20006720,
     NODES = 0x20006980,
-    SLOTS = 0x20006a70,
     FIFO = 0x4030001c,
+#ifdef KOZA_DMA_BURST
+    SLOTS = 0x20007170,
+    BLOCKS = 128,
+    LIMIT = 0x20007300,
+#else
+    SLOTS = 0x20006a70,
     BLOCKS = 16,
+    LIMIT = 0x20006c00,
     SHORT_BLOCK = 8,
+#endif
     FRAMES = 6,
     REQUEST = 0x841
 };
@@ -40,7 +47,7 @@ struct slot {
 };
 _Static_assert(sizeof(struct pcm) <= NODES - QUEUE, "queue bounds");
 _Static_assert(sizeof(struct node) == 16 && NODES + (BLOCKS - 1) * 16 <= SLOTS, "chain bounds");
-_Static_assert(sizeof(struct slot) == 200 && SLOTS + 2 * sizeof(struct slot) <= 0x20006c00,
+_Static_assert(sizeof(struct slot) == 200 && SLOTS + 2 * sizeof(struct slot) <= LIMIT,
                "sample bounds");
 _Static_assert(PCM_BLOCK == 48 && sizeof(struct stereo) == 4, "PCM16 stereo");
 
@@ -73,6 +80,28 @@ static uint32_t link_after(unsigned block) {
     return block + 1u < BLOCKS ? NODES + 16u * block : 0;
 }
 
+#ifdef KOZA_DMA_BURST
+// A 1 kHz period at nominal 48 kHz, peak 128 PCM16 units.
+// The first and last eight periods are silent. Ramp by one step per period.
+static int render(unsigned block) {
+    static const int16_t wave[24] = {0,   17,  33,  49,  64,  78,  91, 102, 111, 118, 124, 127,
+                                     128, 127, 124, 118, 111, 102, 91, 78,  64,  49,  33,  17};
+    unsigned edge = block < BLOCKS / 2 ? block : BLOCKS - 1u - block;
+    int scale = edge < 8 ? 0 : edge >= 24 ? 16 : (int)edge - 7;
+    struct slot *s = &slots[block & 1u];
+    if (s->before != guard || s->after != guard)
+        return 0;
+    for (unsigned i = 0; i < 24; i++) {
+        int16_t value = (int16_t)(wave[i] * scale / 16);
+        s->data[i] = (struct stereo){value, 0};
+        s->data[i + 24] = (struct stereo){(int16_t)-value, 0};
+    }
+    barrier();
+    report[0]++;
+    report[1] += PCM_BLOCK;
+    return s->before == guard && s->after == guard;
+}
+#else
 static int render(unsigned block) {
     static const uint8_t silence[FRAMES * 4] = {0};
     unsigned frames = block == SHORT_BLOCK ? PCM_BLOCK - FRAMES : PCM_BLOCK;
@@ -90,6 +119,8 @@ static int render(unsigned block) {
     report[1] += frames;
     return s->before == guard && s->after == guard;
 }
+
+#endif
 
 static int prepare(void) {
     // The loader fixture clears the entire data area before entry.
@@ -145,8 +176,8 @@ static uint32_t play(void) {
     uint32_t start = timer0_sample();
     digital[IFACE] = 0x29;
     unsigned done = 0;
-    for (unsigned poll = 0; poll < 500000 && done < BLOCKS; poll++) {
-        if (dma[RAW_ERROR] || start - timer0_sample() > 512 || digital[TX] <= EMPTY)
+    for (unsigned poll = 0; poll < 500000u * (BLOCKS / 16u) && done < BLOCKS; poll++) {
+        if (dma[RAW_ERROR] || start - timer0_sample() > 32u * BLOCKS || digital[TX] <= EMPTY)
             return 6;
         if (!(dma[RAW_TC] & 1u))
             continue;
@@ -170,7 +201,8 @@ static uint32_t play(void) {
     report[6] = queue->playback.silent;
     report[7] = queue->playback.dropped;
     if (done != BLOCKS || dma[ENABLED] != 0xc0 || dma[RAW_ERROR] || dma[CHANNEL_CONFIG] != 0x840 ||
-        report[5] != source(BLOCKS - 1) + 190 || report[6] != FRAMES || report[7])
+        report[5] != source(BLOCKS - 1) + 190 || report[6] != (BLOCKS == 16 ? FRAMES : 0) ||
+        report[7])
         return 9;
     uint32_t then = timer0_sample();
     for (unsigned i = 0; i < 100000 && then - timer0_sample() < 32; i++) {
@@ -183,6 +215,10 @@ uint32_t koza_dma_pcm(void);
 __attribute__((section(".entry"))) uint32_t koza_dma_pcm(void) {
     if (!baseline())
         return 1;
+#ifdef KOZA_DMA_BURST
+    if (digital[36] || digital[37] || digital[38])
+        return 1;
+#endif
     uint32_t rc = play();
     digital[IFACE] = 0;
     settle();
@@ -212,5 +248,11 @@ __attribute__((section(".entry"))) uint32_t koza_dma_pcm(void) {
     }
     if (!baseline())
         return 13;
+#ifdef KOZA_DMA_BURST
+    if (digital[36] || digital[37] || digital[38])
+        return 14;
+    return rc ? rc : 0x4b425253u;
+#else
     return rc ? rc : 0x4b50434du;
+#endif
 }

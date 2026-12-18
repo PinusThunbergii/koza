@@ -38,7 +38,7 @@ for target in host arm; do
         done
         cmp "$dir/probe.bin" "$dir/embedded.bin"
         sha256sum "$dir/probe.bin" > "$out"/reports/probe.sha256
-        (cd "$dir" && sha256sum probe.bin dma_probe.bin dma_pair.bin dma_ring.bin dma_fifo.bin dma_pressure.bin dma_silence.bin dma_pcm.bin dma_late.bin dma_sof.bin dma_tune.bin dma_track.bin interactive.bin irq.bin eq.bin eq_self.bin wake.bin wake_self.bin) > "$out/reports/images.sha256"
+        (cd "$dir" && sha256sum probe.bin dma_probe.bin dma_pair.bin dma_ring.bin dma_fifo.bin dma_pressure.bin dma_silence.bin dma_pcm.bin dma_burst.bin dma_late.bin dma_sof.bin dma_tune.bin dma_track.bin dma_track441.bin interactive.bin irq.bin eq.bin eq_self.bin wake.bin wake_self.bin) > "$out/reports/images.sha256"
         arm-none-eabi-size -A "$dir/koza.elf" | tee "$out"/reports/sections.txt
     fi
     ctest --test-dir "$dir" --output-on-failure --no-tests=error \

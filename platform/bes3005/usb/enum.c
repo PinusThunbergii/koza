@@ -5,6 +5,9 @@
 #include "pads.h"
 #include "enum_eq.h"
 #include "io.h"
+#ifdef KOZA_USB_CAPTURE
+#include "capture.h"
+#endif
 #ifdef KOZA_USB_BRIDGE
 #include "bridge.h"
 #endif
@@ -68,7 +71,9 @@ __attribute__((section(".entry"))) void koza_usb_main(void) {
         return;
     }
     while (tusb_time_millis_api() < 5500u) {
-#if defined(KOZA_USB_GESTURE_SELFTEST)
+#if defined(KOZA_USB_EQ)
+        bridge_key(board_pressed(), tusb_time_millis_api());
+#elif defined(KOZA_USB_GESTURE_SELFTEST)
         uint32_t ms = tusb_time_millis_api();
         // Test image only. Simulate a tap, double and hold without driving the EQ pin.
         bool down = (ms >= 1200 && ms < 1300) || (ms >= 1900 && ms < 2000) ||
@@ -81,6 +86,9 @@ __attribute__((section(".entry"))) void koza_usb_main(void) {
             dcd_int_handler(0);
         }
         tud_task_ext(0, false);
+#ifdef KOZA_USB_CAPTURE
+        capture_poll();
+#endif
 #ifdef KOZA_USB_BRIDGE
         bridge_poll();
 #endif
