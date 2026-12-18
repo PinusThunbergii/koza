@@ -141,10 +141,11 @@ CI does not execute these probes on a headset.
 | dma_sof.bin | 1416 | Same chain with passive USB frame observations |
 | dma_tune.bin | 1652 | 64 × 3072 words with one rate update |
 | dma_track.bin | 1840 | Same chain with 19 further updates |
+| dma_track441.bin | 1844 | 44.1 kHz target with 19 updates |
 | dma_late.bin | 1296 | 64 × 96 words, delayed service twice |
 | dma_pcm.bin | 1668 | 16 × 96 halfwords from alternating buffers |
 
-All six require the zero-initialized fixture window from 0x20006000
+All seven require the zero-initialized fixture window from 0x20006000
 through 0x20006bff with the return adapter directly after code.
 Do not flash. Reports for silence, SOF and late start at 0x20006700,
 for tune and track at 0x20006780 and for PCM at 0x200066e0. A successful
@@ -190,6 +191,28 @@ ten words in one tracking run. Separate sessions and short windows limit
 the comparison. This does not demonstrate long-term lock, resampling
 quality, a physical 48 kHz clock or delivery of USB audio payloads.
 
+### Hardware TX rate tracking at 44.1 and 48 kHz
+
+Each RAM run used stereo zeros and disabled analog channels. The first
+1,000 USB intervals measured consumption at unity. After a ten-interval
+settling gap the next 1,000 intervals measured the selected ratio.
+Fixed ratios assumed 46,875 frames/s at unity. Tracking calibrated against
+the first window of each run and corrected cumulative error every 50 ms.
+The target per update is 4,410 or 4,800 words, two words per stereo frame.
+
+| Target | Mode | Unity words | Test words | Final error in frames |
+| --- | --- | ---: | ---: | ---: |
+| 44.1 kHz | Fixed | 92,926 | 87,514 | −343 |
+| 44.1 kHz | Tracking | 92,718 | 88,208 | +4 |
+| 48 kHz | Fixed | 92,720 | 95,036 | −482 |
+| 48 kHz | Tracking | 92,720 | 96,006 | +3 |
+
+All four runs completed 64 blocks and returned to stock audio. The
+44.1 kHz result reached the eight-word acceptance limit. These are
+single observations with different starting rates. The test uses USB
+for timing only. The live duplex image retains software interpolation
+until capture and long-duration playback are verified together.
+
 ### Service delays and buffer ownership
 
 After blocks 8 and 32, the late probe paused polling for 56 and 88 ticks.
@@ -219,3 +242,351 @@ and exact limits of this result.
    before listening.
 
 See [analog output preparation](output.md) for the calibration check, bench prerequisites and waveform analysis.
+
+## Microphone input bring-up
+
+On 17 December two T1 RAM trials isolated a change of digital status
+at offset 0x18 from 0x10 to 0x20. With offset 0x80 at 0x087d, the
+transition of interface control from 1 to 5 alone was sufficient.
+Returning through 1 to 0 and clearing the FIFO left status at 0x20.
+Both trials failed the original shutdown check. Both returned to USB
+audio after reboot. Neither trial measured microphone samples.
+A later DMA experiment was interrupted by a host loading error before
+a report could be obtained. Clean RX shutdown is still open.
+
+The optional `KOZA_USB_CAPTURE` build uses the existing 48 kHz PCM16
+mono IN endpoint for [completed blocks](../platform/bes3005/usb/capture.h).
+The polling owner copies 48 samples per submission. The queue holds three
+blocks, rejects submissions when closed or full and sends zeros on
+starvation. Closing capture discards pending blocks. Closing playback
+leaves capture running. This build discards stereo OUT data and excludes
+bridge diagnostics from IN. It has no ADC producer attached yet.
+
+The host USB model in `tools/check-usb.sh` injects 1,000 synthetic blocks
+while sending different data to stereo OUT. It verifies every mono sample,
+ownership after submission, overflow and interface closure. This test also
+compiles the handoff for Cortex-M4. Hardware capture, clock agreement,
+sample packing and concurrent playback remain unverified.
+
+### Digital RX timing on T1
+
+After physical reconnection on 17 December, two trials with interface
+control 0x13 moved zero words. In the trial with preliminary reset,
+DMA was disabled with 64 words remaining. Two separate interface tests
+found that selecting 0x09 before or after 0x05 did not restore offset
+0x18 to 0x10. The tested reset pulses also left 0x20.
+
+At 0x17 a single bounded FIFO-to-memory transfer replaced all 96 sentinel
+words with zeros. The remaining count reached 48 after 15 TIMER0 ticks.
+Completion was observed at 32 ticks (about 2 ms nominal). Both guards
+survived. Control and configuration returned to zero. Digital status at
+0x18 still read 0x20, so shutdown failed the original acceptance check.
+Stock USB audio returned after each reboot. No analog input was enabled.
+The word rate alone cannot establish sample packing, microphone routing
+or sustained operation across descriptors.
+
+### FIFO behavior after RX selection
+
+Five additional T1 RAM trials on 17 December distinguished queue activity
+from restoration of the initial register value. With analog channels off,
+two zero writes advanced status from 0x20 to 0x22. A TX flush restored
+0x20. In another trial four zero writes reached 0x24. Digital consumption
+returned the reading to 0x20 within 32 TIMER0 ticks before any flush.
+Reselecting the interface and pulsing digital reset did not recover 0x10.
+
+A separate trial stopped and restarted RX DMA in the same RAM session.
+The second start required status 0x20 with the other idle checks intact.
+Each transfer replaced 96 sentinel words with zeros in 32 ticks. Both
+guards survived and the channel control and configuration returned to zero.
+All five trials failed the strict final 0x10 check. Stock USB audio returned
+after each reboot. The normal playback baseline remains unchanged.
+Simultaneous duplex, TX after actual RX DMA, and microphone samples remain
+unverified. These trials do not establish FIFO capacity or a general mask
+for the status register.
+
+### TX before and after RX DMA on the same T1
+
+In a subsequent single RAM session, the digital transmitter consumed
+four zero words both before and after a 96-word RX transfer. Each observation
+was taken after 32 TIMER0 ticks, before flushing. The first prefill rose
+from 0x10 to 0x14 and returned to 0x10. After RX it rose from 0x20 to 0x24
+and returned to 0x20. RX replaced all 96 sentinels with zeros, preserved
+both guards and left the DMA channel disabled with zero control and
+configuration. The strict original 0x10 shutdown check still failed.
+Stock USB audio returned after reboot.
+
+This establishes sequential digital operation under two observed idle
+readings. It does not establish simultaneous duplex, FIFO capacity or
+microphone audio. The analog input and output channels stayed disabled.
+
+### Microphone supply observation
+
+One bounded T1 trial on 17 December 2026 confirmed the requested supply
+register values during activation and after shutdown. Shutdown succeeded
+on the first attempt. Its two register readings differed from the loader
+baseline. After stock USB audio returned, a separate read-only loader
+session found both original readings twice. Neither session recorded audio.
+The ADC, output channels and test DMA channel remained disabled.
+
+This is register evidence only. The voltage, settling time, microphone
+signal and combined capture path remain unverified. A separate CPU model
+exercised 63 fault cases. A persistent failure to accept shutdown commands
+can be detected but hardware recovery under that fault has not been shown.
+
+### Combined microphone path in simulation
+
+A CPU model ran six separate 96-word ADC transfers in one simulated
+microphone power interval with playback disabled. The host reader
+validated aggregate counters for zero input and a varying synthetic
+pattern. It read no sample memory. The model exercised 447 fault cases,
+including missing transactions, lost replies, incomplete DMA and
+acknowledged writes with no register change. Persistent failure to turn
+off an input or supply left state changed and returned an error.
+
+These checks cover control flow and report handling. Actual microphone
+response, sample packing, continuous streaming and duplex remain open.
+
+### First combined microphone test on T1
+
+On 17 December 2026 a single hardware power interval included six ADC
+starts. DMA replaced all 96 markers per start and finished each block
+in 32 TIMER0 ticks. All 576 words were zero, matching the earlier digital
+control. The microphone signal remains unconfirmed. Playback stayed
+disabled. No samples were sent to the host.
+
+The input and supply shutdown checks passed on the first attempt.
+DMA control and configuration returned to zero. The empty FIFO reading
+remained 0x20 instead of the initial 0x10 before reboot. Stock USB audio,
+ALSA and endpoint zero responded after reboot.
+
+Each block covered only the beginning of ADC operation. Compare early
+and late blocks with the ADC running continuously before attributing
+the zero readings to the input path.
+
+### Continuous receive and idle input gain
+
+One T1 run on 17 December 2026 kept the ADC running for a single
+2,880-word DMA transfer. Half the words remained at 484 TIMER0 ticks.
+Completion took 970 ticks (about 61 ms at nominal timer frequency).
+All six consecutive 480-word regions contained only zeros. All markers
+were replaced. DMA stopped and stock USB audio returned.
+
+A separate read-only loader session found a zero digital input gain
+field twice while the ADC was idle. Stock audio returned again.
+Neither capture probe explicitly set input gain. The active coefficient
+remains unknown. Compare zero and nonzero input gain under otherwise
+identical conditions before drawing conclusions about the microphone.
+
+### First varying ADC data on T1
+
+On 17 December 2026 a single receive interval at nominal −20 dB input
+gain yielded 2,870 nonzero words out of 2,880. The earlier interval
+without explicit gain programming yielded zero. Both transfers took
+970 TIMER0 ticks. The active gain field read 409 at both ends of the
+transfer. The original register value was restored on the first attempt.
+Playback stayed disabled. The host received aggregate statistics only.
+DMA stopped and stock USB audio returned after reboot.
+
+The low 16 bits interpreted as signed integers had a peak-to-peak range
+of 13,057 in the first 480 words and 128 in the last 480. This could
+reflect a startup transient. Sample packing and acoustic response remain
+unconfirmed. Compare background, an external sound and background again
+after settling, with the ADC running throughout.
+
+### Voice response on T1
+
+On 17 December 2026 one T1 completed 150 consecutive DMA blocks of
+1,920 words in a single ADC run at nominal −20 dB input gain. Playback
+stayed disabled. The LED cued quiet, speech and quiet for 50 blocks each.
+Only statistics and register readings went to the host.
+
+Treating the low 20 bits as signed, the mean block peak-to-peak range
+over the central 30 blocks rose from 59.5 during initial quiet to 8,175.7
+during speech. The operator finished speaking after the LED turned red
+again. The range remained elevated early in that final phase and fell
+to 74.1 in its fourth ten-block interval. This supports a voice response
+on this unit. The 137-fold ratio describes range, not calibrated SPL or
+signal-to-noise ratio. Speech quality and exact sample rate remain open.
+
+Input gain was restored and DMA stopped. Stock USB audio returned.
+USB Audio IN streaming and simultaneous playback still need testing.
+
+The subsequent [USB Audio IN test](usb.md#t1-microphone-to-linux-on-17-december-2026)
+delivered live microphone samples to Linux in a bounded RAM session.
+
+## Concurrent digital DMA on T1
+
+On 17 December 2026 a bounded RAM test ran two independent DMA channels
+against the codec FIFO with the analog output closed. After prefill, TX
+had 1,532 zero words left. One timer tick into the run, TX had 1,530
+words left and RX had 2,879 of 2,880 left. TX completed at tick 264
+with 2,115 RX words remaining. RX completed at tick 993. Both completion
+flags were set, with no DMA errors. The host verified both channels were
+clear after shutdown. Stock USB audio returned.
+
+This confirms digital overlap on one board. Simultaneous live USB
+playback and microphone capture remain open.
+
+## Hardware RX rate control
+
+On 18 December 2026 two digital-only T1 runs each completed three
+2,880-word DMA transfers. The first run took 777 timer ticks in bypass,
+759 with the nominal 48 kHz setting and 825 with the 44.1 kHz setting
+for the middle 2,304 words. In a separate run the nominal step took
+776 ticks. Increasing it during DMA took 806 ticks and decreasing it
+took 745. The local timer gives relative rates within each run.
+Absolute USB rates and microphone fidelity require separate checks.
+
+The optional 48 kHz path uses `KOZA_USB_CAPTURE_HW_RATE`. The board
+starts at 125/128 in Q30. At each DMA boundary the USB poller measures
+the unread packet count relative to two completed blocks. Excess data
+raises the source step to slow production. A deficit lowers it.
+The correction saturates at 26 packets in either direction. The board
+owns register checks, fault latching and shutdown. USB receives the
+upper 16 bits of each signed 20-bit sample without another interpolation
+stage. Enabling software tracking at the same time fails compilation.
+
+The host test models four source rates for 60 seconds each and checks
+packet continuity and PCM values. The default software path stays enabled
+in the existing tracked builds.
+
+A closed-output T1 duplex run on 18 December 2026 exercised hardware RX
+alongside software TX. Over 8,000 USB IN intervals, capture took 81 ms
+to prime and supplied 7,919 packets without starvation or overruns.
+RX advanced 199 DMA blocks and TX advanced 194. All 145 complete playback
+blocks passed verification. The host received counters only. Stock audio
+and ALSA returned. This run did not measure microphone fidelity, the
+number of RX step changes or long-term drift.
+
+## Hardware duplex at 48 kHz
+
+The closed-output T1 fixture also ran with both hardware rate converters
+on 18 December 2026. The TX controller in `core/tx_rate.h` compares
+queued stereo frames with the initial DMA lead every 1,920 input frames.
+It raises consumption when the queue grows and limits the trim to
+approximately three percentage points around the nominal ratio.
+A single polling owner applies the requests and verifies both settings.
+After removing the start marker, each input frame reaches the DMA buffer
+once. The existing audible profile still uses software interpolation.
+
+| ALSA window | RX / TX block advances | IN startup | IN supplied | TX payload blocks verified | TX updates |
+|---|---|---|---|---|---|
+| 8.0022 s | 200 / 200 | 106 ms | 7,894 | 150 / 150 | 110 |
+| 60.0029 s | 1,500 / 1,499 | 80 ms | 59,920 | 1,450 / 1,450 | 737 |
+
+Neither trial reported capture starvation after startup or overruns.
+The minute trial carried 58 seconds of test PCM. TX lead ranged from
+3,372 to 3,572 frames. Block counters resolve 40 ms, so the one-block
+difference cannot establish long-term drift. USB IN carried diagnostics
+only. Analog fidelity and CPU savings remain unmeasured.
+
+A separate 48 kHz audible fixture used both hardware converters and
+streamed microphone PCM for a bounded listening test. ALSA ran for
+8.0023 seconds and stock audio returned. The host detected no clipped
+microphone samples. The listener reported clean music playback and
+remained silent during the test. Speech pickup in this profile remains untested.
+
+## Local monitor prototype
+
+The host-tested mixer in `core/transparency.h` takes 48 synchronized
+mono samples and an equal number of writable stereo frames at 48 kHz.
+It tracks the microphone DC level, ramps gain over 128 samples and
+uses equal headroom on both channels. The microphone contribution is
+limited to 1,024 PCM16 units. These provisional digital limits do not
+establish an acoustic listening level or protect against feedback.
+Missing input clears the filter and gain. The mixer has no device
+connection yet. The current 1,920-frame DMA block alone spans 40 ms.
+Meeting the 5 ms goal requires smaller DMA intervals and a local path
+that bypasses the USB playback queue. End-to-end latency is unmeasured.
+
+## T1 listening and rate changes
+
+On 18 December 2026 the 44.1 kHz listening fixture verified 150 playback
+blocks in 8.0026 seconds. The listener heard both phrases clearly without
+clicks. The return endpoint carried counters only.
+
+In a separate RAM run the firmware selected 44.1, 48 and 44.1 kHz
+while both digital DMA channels were running. TX transferred zeros
+with the analog output off. Microphone power stayed off. Over three
+equal 128-tick intervals TX advanced 350, 380 and 349 stereo frames.
+RX advanced 350, 381 and 349 samples. This checks relative rates.
+
+## USB-selected codec rates on T1
+
+With one RAM image and one USB enumeration, ALSA opened both streams
+at 44.1, 48 and 44.1 kHz, closing both between rates. The firmware
+applied each USB clock selection to both hardware resamplers. In equal
+512-tick windows, TX advanced 1,397, 1,521 and 1,401 stereo frames.
+RX advanced 1,397, 1,521 and 1,400 samples.
+
+The first run lost loopback integrity during the first stream. After
+servicing USB more frequently during DMA cleanup, one repeat matched
+all 136,200 frames in the RAM loopback. The codec ran separately with
+zero TX data, microphone power off and analog output closed. Playback
+across stream reopenings is covered separately below.
+
+## T1 playback across stream reopenings
+
+On 18 December 2026 two RAM runs each played the same 0.9-second phrase
+at 44.1, 48 and 44.1 kHz. ALSA closed and reopened both streams between
+phrases without re-enumerating Koza. USB OUT fed the DAC. USB IN returned
+counters only. Each run verified 144 DMA blocks and reported output
+closure after each phrase. The stock device returned after both runs.
+
+At the higher bench gain (about +12 dB), the listener reported normal
+playback with very faint static between phrases. The pauses included
+both digital silence with the output open and time with the output
+closed. The source of the noise is unresolved. These short trials used
+fixed nominal steps and do not establish long-term clock stability.
+
+## Silence with the output open and closed
+
+In two rounds of approximately 15 seconds per state, the listener heard
+no hiss with the output closed and equally faint, acceptable hiss with
+the output open at both bench gains (12 dB apart). TX used a constant
+zero source. The ADC stayed active. Only part of the second round had
+USB telemetry after a capture-only read failed. This subjective check
+does not isolate the electrical source or measure the noise floor.
+
+## Monitor scheduling at 48 kHz
+
+The host prototype in `core/monitor.h` numbers RX and TX blocks from a
+common start. Each logical block contains 48 frames (1 ms). After RX
+block N completes, the mixer adds the microphone signal to the playback
+slot for N + 3. The slot must be one or two blocks ahead of active TX.
+The caller must prepare fresh playback or zeroes and publish the slot
+before its deadline. Four slots require 768 bytes of stereo PCM16.
+
+A missing microphone buffer, a discontinuous RX index or a target
+outside the writable window latches a fault. Discard pending monitor
+contributions and align the cursors again before reinitializing.
+The board must also handle hardware drift and DMA ownership.
+
+A host test covers 120,000 blocks, index wrap, skipped and repeated
+blocks, and a separate impulse at block 5, sample 7. The expected
+output is block 8, sample 7, a 144-frame offset in the model. This
+excludes converter delays and has not been measured on the T1.
+
+## 100-second duplex tests on T1
+
+On 18 December 2026 two separate RAM images ran simultaneous hardware
+RX and TX with independent rate correction. Linux sent stereo PCM16
+and received counters only. The microphone was powered and analog
+output stayed closed. Each client checked 100,000 diagnostic packets.
+
+| USB rate | ALSA window | IN priming | RX / TX blocks | PCM blocks verified | TX lead in frames | TX step changes |
+|---|---:|---:|---:|---:|---:|---:|
+| 44.1 kHz | 100.0033 s | 104 ms | 2,297 / 2,297 | 2,250 / 2,250 | 3,077–3,240 | 2,249 |
+| 48 kHz | 100.0027 s | 87 ms | 2,500 / 2,500 | 2,450 / 2,450 | 3,631–3,641 | 827 |
+
+The block counts span the first and last diagnostic reports. The PCM
+fixture occupies a shorter interval inside this window. Neither run
+reported queue starvation after priming or an overrun. At 48 kHz the
+OUT counter advanced by 99,997 during the IN window, within the client
+boundary tolerance. All scheduled PCM blocks passed the DMA buffer
+checksum checks. An earlier attempt encountered a busy ALSA device
+before streaming. Both completed runs returned to stock firmware.
+
+The measured playback lead alone exceeds 69 ms. Local monitoring needs
+a separate short path. Audible continuity, microphone fidelity and the
+30-minute acceptance tests remain separate checks.

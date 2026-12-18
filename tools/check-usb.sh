@@ -101,6 +101,7 @@ sed -e 's/^bool dcd_init(/bool unused_cold_init(/' \
     -e 's/^  dfifo_device_init(rhport);.*/  koza_duplex_fifo_init();/' \
     "$dwc/dcd_dwc2.c" > "$work/duplex_dcd.c"
 test "$(grep -c '^  koza_duplex_fifo_init();' "$work/duplex_dcd.c")" = 2
+printf '\n#include "ep0_status.inc"\n' >> "$work/duplex_dcd.c"
 duplex_flags=("${flags[@]}" -DKOZA_USB_ENUM -DKOZA_USB_TONE -DKOZA_USB_DUPLEX)
 audio_sources=("$board/audio_clock.c" "$src"/{tusb,device/usbd,common/tusb_fifo,class/audio/audio_device}.c)
 arm-none-eabi-gcc -Os -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -ffreestanding -Werror \
@@ -110,9 +111,73 @@ arm-none-eabi-gcc -Os -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -ffreestanding -W
 arm-none-eabi-size "$out/duplex.elf"
 arm-none-eabi-objcopy -O binary "$out/duplex.elf" "$out/duplex.bin"
 sha256sum "$out/duplex.bin"
+clang-format --dry-run --Werror "$board/capture_pcm.c" "$board/capture_stats.c"
+clang -std=c17 -Wall -Wextra -Werror -I"$board" -fsanitize=address,undefined -fno-sanitize-recover=all \
+    tests/usb/capture_stats_test.c "$board/capture_stats.c" -o "$out/capture_stats_test"
+"$out/capture_stats_test"
+clang -std=c17 -Wall -Wextra -Werror -I"$board" -fsanitize=address,undefined -fno-sanitize-recover=all \
+    -DKOZA_USB_CAPTURE_STATS tests/usb/capture_pcm_test.c "$board"/{capture_pcm,capture_stats}.c -o "$out/capture_pcm_test"
+"$out/capture_pcm_test"
+clang -std=c17 -Wall -Wextra -Werror -I"$board" -fsanitize=address,undefined -fno-sanitize-recover=all \
+    -DKOZA_USB_CAPTURE_TRACK -DKOZA_USB_CAPTURE_STATS tests/usb/capture_rate_test.c \
+    "$board"/{capture_pcm,capture_stats}.c -o "$out/capture_rate_test"
+"$out/capture_rate_test"
+clang -std=c17 -Wall -Wextra -Werror -I"$board" -Icore -fsanitize=address,undefined -fno-sanitize-recover=all \
+    -DKOZA_USB_CAPTURE_HW_RATE -DKOZA_USB_CAPTURE_STATS tests/usb/capture_hw_test.c \
+    "$board"/{capture_pcm,capture_stats}.c -o "$out/capture_hw_test"
+"$out/capture_hw_test"
+clang -std=c17 -Wall -Wextra -Werror -I"$board" -Icore -fsanitize=address,undefined -fno-sanitize-recover=all \
+    -DKOZA_USB_44100 -DKOZA_TX_44100 -DKOZA_USB_CAPTURE_HW_RATE -DKOZA_USB_CAPTURE_STATS \
+    tests/usb/capture_hw_test.c "$board"/{capture_pcm,capture_stats}.c -o "$out/capture_hw441_test"
+"$out/capture_hw441_test"
+# Capture-only test source. No physical microphone or playback.
+clang-format --dry-run --Werror "$board/capture_counter.c" tools/capture_check.c
+arm-none-eabi-gcc -Os -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -ffreestanding -Werror \
+    "${duplex_flags[@]}" -DKOZA_USB_CAPTURE -nostdlib -Wl,--gc-sections -T"$board/enum.ld" \
+    "$board"/{enum,duplex,capture_counter}.c "$work/duplex_dcd.c" "$dwc/dwc2_common.c" "${audio_sources[@]}" \
+    -lc -lgcc -o "$out/capture_counter.elf"
+arm-none-eabi-objcopy -O binary "$out/capture_counter.elf" "$out/capture_counter.bin"
+sha256sum "$out/capture_counter.bin"
+clang -std=c17 -Wall -Wextra -Werror tools/capture_check.c -lasound -o "$out/capture_check"
+"$out/capture_check" --self-test
 clang "${duplex_flags[@]}" -DKOZA_USB_HOST_TEST -fsanitize=address,undefined -fno-sanitize-recover=all \
     -Wl,--gc-sections tests/usb/tone_test.c "${audio_sources[@]}" -o "$out/duplex_test"
 timeout 10 "$out/duplex_test"
+arm-none-eabi-gcc -Os -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -ffreestanding -Werror \
+    "${duplex_flags[@]}" -DKOZA_USB_44100 -nostdlib -Wl,--gc-sections -T"$board/enum.ld" \
+    "$board"/{enum,duplex}.c "$work/duplex_dcd.c" "$dwc/dwc2_common.c" "${audio_sources[@]}" \
+    -lc -lgcc -o "$out/duplex441.elf"
+arm-none-eabi-size "$out/duplex441.elf"
+arm-none-eabi-objcopy -O binary "$out/duplex441.elf" "$out/duplex441.bin"
+sha256sum "$out/duplex441.bin"
+clang "${duplex_flags[@]}" -DKOZA_USB_44100 -DKOZA_USB_HOST_TEST -fsanitize=address,undefined -fno-sanitize-recover=all \
+    -Wl,--gc-sections tests/usb/tone_test.c "${audio_sources[@]}" -o "$out/duplex441_test"
+timeout 10 "$out/duplex441_test"
+arm-none-eabi-gcc -Os -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -ffreestanding -Werror \
+    "${duplex_flags[@]}" -DKOZA_USB_44100 -DKOZA_USB_SWITCH -nostdlib -Wl,--gc-sections -T"$board/enum.ld" \
+    "$board"/{enum,duplex}.c "$work/duplex_dcd.c" "$dwc/dwc2_common.c" "${audio_sources[@]}" \
+    -lc -lgcc -o "$out/duplex_switch.elf"
+arm-none-eabi-size "$out/duplex_switch.elf"
+arm-none-eabi-objcopy -O binary "$out/duplex_switch.elf" "$out/duplex_switch.bin"
+sha256sum "$out/duplex_switch.bin"
+arm-none-eabi-nm "$out/duplex_switch.elf" > "$work/switch.sym"
+grep -Eq " T dcd_edpt0_status_complete$" "$work/switch.sym"
+clang "${duplex_flags[@]}" -DKOZA_USB_44100 -DKOZA_USB_SWITCH -DKOZA_USB_HOST_TEST -fsanitize=address,undefined -fno-sanitize-recover=all \
+    -Wl,--gc-sections tests/usb/tone_test.c "${audio_sources[@]}" -o "$out/duplex_switch_test"
+timeout 10 "$out/duplex_switch_test"
+clang "${duplex_flags[@]}" -DKOZA_USB_44100 -DKOZA_TX_44100 -DKOZA_USB_HOST_TEST \
+    -DKOZA_USB_CAPTURE -DKOZA_USB_CAPTURE_HW_RATE -fsanitize=address,undefined -fno-sanitize-recover=all \
+    -Wl,--gc-sections tests/usb/tone_test.c "${audio_sources[@]}" -o "$out/capture441_test"
+timeout 10 "$out/capture441_test"
+clang -std=c17 -Wall -Wextra -Werror -DKOZA_USB_44100 tools/duplex_check.c -lasound -o "$out/duplex441_check"
+"$out/duplex441_check" --self-test
+clang "${duplex_flags[@]}" -DKOZA_USB_HOST_TEST -DKOZA_USB_CAPTURE -fsanitize=address,undefined -fno-sanitize-recover=all \
+    -Wl,--gc-sections tests/usb/tone_test.c "${audio_sources[@]}" -o "$out/capture_test"
+timeout 10 "$out/capture_test"
+clang "${duplex_flags[@]}" -DKOZA_USB_HOST_TEST -DKOZA_USB_CAPTURE -DKOZA_USB_CAPTURE_STATS \
+    -fsanitize=address,undefined -fno-sanitize-recover=all -Wl,--gc-sections \
+    tests/usb/tone_test.c "$board/capture_stats.c" "${audio_sources[@]}" -o "$out/capture_report_test"
+timeout 10 "$out/capture_report_test"
 clang-format --dry-run --Werror tools/duplex_check.c
 clang -std=c17 -Wall -Wextra -Werror tools/duplex_check.c -lasound -o "$out/duplex_check"
 "$out/duplex_check" --self-test
@@ -133,3 +198,27 @@ clang -std=c17 -Wall -Wextra -Werror -Icore -I"$board" -DKOZA_USB_HOST_TEST -fsa
 for reason in nonzero short cancellation; do
     "$out/bridge_test" "$reason"
 done
+
+# Simulation only. No reset vectors, board startup or physical DCD.
+build_stream_model() {
+    local name=$1
+    shift
+    arm-none-eabi-gcc -Os -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -ffreestanding -Werror \
+        "${duplex_flags[@]}" -DKOZA_USB_BRIDGE -DKOZA_USB_HOST_TEST -DKOZA_SIM_STREAM -DKOZA_USB_MIXER -DKOZA_USB_EQ -Icore \
+        -nostdlib -Wl,--gc-sections,-Ttext=0x20000000,-e,bridge_poll \
+        -Wl,-u,bridge_key,-u,bridge_mixer,-u,bridge_ranges,-u,bridge_init,-u,bridge_playback_init,-u,bridge_feed,-u,bridge_close,-u,bridge_reopen,-u,bridge_gain,-u,bridge_stop,-u,bridge_report \
+        "$board"/{bridge,speaker}.c tests/usb/tone_test.c core/{pcm,output,equalizer,button,gesture}.c "${audio_sources[@]}" -lc -lgcc "$@" -o "$out/$name.elf"
+}
+build_stream_model stream_sim
+build_stream_model continuity_sim -DKOZA_CONTINUITY core/continuity.c
+
+# Also link the mixer callback with a real DWC2 translation unit.
+arm-none-eabi-gcc -Os -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -ffreestanding -Werror \
+    "${duplex_flags[@]}" -DKOZA_USB_BRIDGE -DKOZA_USB_MIXER -DKOZA_USB_EQ -Icore -Iboards/kz-t1 \
+    -nostdlib -Wl,--gc-sections,-Ttext=0x2000a000,-e,koza_usb_main "$board"/{enum,duplex,bridge,speaker}.c \
+    "$work/duplex_dcd.c" "$dwc/dwc2_common.c" "${audio_sources[@]}" boards/kz-t1/io.c \
+    core/{pcm,output,equalizer,button,gesture}.c -lc -lgcc -o "$out/controls_link.elf"
+arm-none-eabi-nm "$out/controls_link.elf" > "$work/controls.sym"
+grep ' T dcd_edpt0_status_complete$' "$work/controls.sym"
+end=$(awk '$3 == "__bss_end__" {print $1}' "$work/controls.sym")
+test -n "$end" && (( 16#$end <= 0x20010000 ))

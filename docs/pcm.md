@@ -63,3 +63,18 @@ block nine are silent and that the next block resumes in order.
 Zero data on the T1 cannot identify physical channel order or distinguish
 the substituted samples. This test uses a finite chain and synthetic
 packets. The [USB rate test](codec.md#rate-relative-to-usb) is separate.
+
+## T1 playback channel order
+
+On 2026-12-17, a listener identified the right transducer first and the
+left second on one T1. Two separate RAM runs played the same three-second
+440 Hz tone with the other channel silent.
+
+| PCM16 slot | Bits in the packed word | Physical side | Test order |
+| --- | --- | --- | --- |
+| 0 | 15–0 | Left | Second |
+| 1 | 31–16 | Right | First |
+
+This agrees with the left then right field order in [struct stereo](../core/pcm.h).
+Keep this order for playback. Simultaneous stereo from a USB host remains
+to be verified on hardware.

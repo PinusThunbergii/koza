@@ -1,6 +1,6 @@
 # Koza — roadmap
 
-[About](README.md) · Plan as of December 16, 2026
+[About](README.md) · [From USB to the headphones](docs/playback-path.md) · Plan as of December 17, 2026
 
 **Koza 0.1** — the KZ T1 works as a USB headset on its own firmware from RAM without the BES SDK. The first profile uses PCM 48 kHz, 16-bit, stereo playback and mono recording. The stock flash stays unchanged.
 
@@ -8,27 +8,13 @@
 
 ## Order of work
 
-Stage numbers group tasks. Once the base platform runs, USB and the codec can be developed in parallel. For DSP, the protocol and the app, it is enough to agree on interfaces and prepare test data on the host.
+Stage numbers group tasks. The current order of work for the T1 is as follows.
 
-```mermaid
-flowchart TD
-    A["0. Project foundation"] --> B["1. BES3005 bring-up"]
-    A --> D["4. Audio processing on the host"]
-    A --> E["5. Protocol and CLI"]
-    B --> C["2. USB"]
-    B --> F["3. Codec and DMA"]
-    C --> G["Koza 0.1 — headset in RAM"]
-    F --> G
-    G --> H["Feature integration"]
-    D --> H
-    E --> H
-    H --> I["6. Installation and updates"]
-    H --> J["7. App and release preparation"]
-    I --> K["Koza 1.0"]
-    J --> K
-```
-
-**The critical path** goes through bring-up of the USB PHY and the analog part of the codec. Already in stage 0, collect public information on these blocks, list the gaps in the specifications and plan independent experiments. USB needs a synthetic stream, the codec a local stream through DMA. This way each block can be tested before they are connected.
+1. Check [playback continuity](docs/usb.md#frame-continuity) on Linux. For 30 minutes, every stereo frame must arrive over USB and pass through the DMA buffer once, in the original order.
+2. Finish the microphone check. Linux received live audio over USB IN. In a separate one-minute diagnostic, rate matching removed queue underruns after start. [A one-minute duplex with music and speech](docs/usb.md#one-minute-full-duplex-at-48-khz) passed on the T1. Recording quality and longer sessions remain to be checked.
+3. Check the stability of simultaneous playback and recording, reopening, pauses and rate changes. First 48 kHz, then 44.1 kHz. A 44.1 kHz duplex with the output closed is verified on the T1. In one T1 image, both hardware resamplers handled the 44.1 → 48 → 44.1 kHz selection over USB with the output closed.
+4. Add local transparency with a level limit and measure the latency.
+5. Move on to configuration, profile storage and the app. The existing bench commands and telemetry remain development tools.
 
 ## Stage 0. Project foundation
 
@@ -73,6 +59,7 @@ flowchart TD
 - [x] Test the [PCM16 buffers](docs/pcm.md) on the host, including variable packet length, overflow, underrun and rate mismatch.
 - [x] Check [UAC2 from Koza to the host](docs/usb.md#koza-tone) on the T1. Synthetic mono signal at 48 kHz, PCM16 and reopening in ALSA.
 - [x] Check [a PCM16 stereo stream from the host with simultaneous mono return](docs/usb.md#koza-duplex). On the T1, three checks of 48,000 frames each passed, including reopening both streams.
+- [x] Check [the 44.1 kHz digital loopback](docs/usb.md#digital-loopback-at-441-khz) on the T1 with packets of 44 and 45 frames and reopening in ALSA.
 
 **Done when** the computer recognizes Koza as a USB headset, receives a test signal and sends audio data without the physical codec involved.
 
@@ -84,12 +71,39 @@ flowchart TD
 - [x] Check TX request 1 and a finite transfer of three zero words from two DMA blocks into the digital FIFO.
 - [x] Measure [TX thresholds and DMA resumption](docs/codec.md#tx-request-thresholds) after a FIFO reset on 256 zero words.
 - [x] Measure [continuous FIFO drain without resets](docs/codec.md#continuous-digital-tx) on digital silence relative to TIMER0 and USB.
-- [x] Check drain rate adjustment from USB over a one-second window with feedback every 50 ms.
+- [x] Check [hardware TX rate tracking at 44.1 and 48 kHz](docs/codec.md#hardware-tx-rate-tracking-at-441-and-48-khz) relative to USB every 50 ms over a one-second window of digital silence.
+- [x] Check [changing the RX step without stopping DMA](docs/codec.md#hardware-rx-rate-control) on the T1 digital input and a separate hardware tracking mode in the model.
+- [x] Check [duplex with hardware RX tracking](docs/codec.md#hardware-rx-rate-control) on the T1 with the output closed. After the queue filled, 7919 packets without dropouts.
+- [x] Check [hardware TX and RX together](docs/codec.md#hardware-duplex-at-48-khz) on the T1 with the output closed. Over one minute, 1450 PCM blocks were checked without dropouts after start.
 - [x] Detect missed completions when polling of a finite DMA chain is delayed.
 - [x] Send silence from two alternating PCM16 buffers and handle a missing synthetic packet.
 - [ ] Set the clock source, check RX, channel order and PCM significant bits on distinguishable data.
 - [x] Pass [3000 real USB OUT packets](docs/usb.md#usb-out-to-digital-tx) through PCM and DMA into the digital FIFO with the analog channels off. Three runs of three seconds each, all 374 corrections in each.
+- [x] [Check 30 minutes of digital playback on the T1](docs/usb.md#frame-continuity) through PipeWire without a monitor. All 86,400,000 frames passed both checks.
+- [ ] Repeat with the PipeWire monitor and localize the earlier 1024-frame jumps.
 - [ ] Check long-term rate matching, stream stop and restart with the analog output off.
+- [x] Check [the live T1 microphone over USB IN](docs/usb.md#t1-microphone-to-linux-on-17-december-2026) on Linux at 48 kHz, mono PCM16.
+- [x] Compare [two minutes of input diagnostics](docs/usb.md#one-minute-diagnostic-comparison-on-t1), one each with a fixed and a variable step. The number of empty packets after start dropped from 1418 to zero.
+- [x] Check [simultaneous digital DMA receive and transmit](docs/codec.md#concurrent-digital-dma-on-t1) on the T1 with the output closed.
+- [x] Check [both USB directions together with two DMA channels](docs/usb.md#concurrent-usb-and-codec-dma-on-t1) on the T1 with the output closed.
+- [x] Check [the order of 3840 USB OUT stereo frames in two TX buffers](docs/usb.md#buffered-stereo-out-with-microphone-capture-on-t1) with the microphone active and the output closed.
+- [x] Check [continuous refill of four TX buffers](docs/usb.md#repeated-tx-refill-with-microphone-capture-on-t1) with the microphone active over 50 blocks at a fixed ratio of 125/128.
+- [x] Check [a one-minute duplex with TX tracking](docs/usb.md#one-minute-with-adaptive-tx-on-t1) with the output closed. The minimum calculated margin before overwrite was 1354 frames.
+- [x] Check [receiving microphone PCM on Linux while sending a stereo stream](docs/usb.md#microphone-pcm-during-stereo-usb-out-on-t1) with the analog output closed.
+- [x] Check [a stereo melody with the DACs and microphone active](docs/usb.md#stereo-melody-and-microphone-with-the-analog-output-closed) with the analog output closed.
+- [x] Check [simultaneous melody playback and microphone PCM capture in ALSA](docs/usb.md#stereo-melody-with-live-microphone-pcm-on-t1) at 48 kHz in the audio profile.
+- [x] Repeat [the duplex listening check after enabling PCM16](docs/usb.md#pcm16-listening-retest). In a short run, the earlier distortion is not audible.
+- [x] Check [a one-minute duplex with live microphone and playback](docs/usb.md#one-minute-full-duplex-at-48-khz) at 48 kHz.
+- [x] Compare [one-minute digital loopbacks](docs/usb.md#one-minute-digital-loopback-comparison) at 44.1 and 48 kHz on the T1.
+- [x] Check [100 seconds of duplex each at 44.1 and 48 kHz](docs/codec.md#100-second-duplex-tests-on-t1) with ADC and DAC tracking, the output closed and counters on USB IN.
+- [ ] Check a longer duplex with pauses and codec restart at 48 kHz.
+- [x] Check [independent 44.1 kHz streams](docs/usb.md#independent-pcm-streams-at-441-khz) in the TinyUSB model and rate tracking on the host.
+- [x] Match USB 44.1 kHz with the ADC and DAC on the T1 with the output closed. 150 PCM blocks were checked.
+- [x] Check [44.1 → 48 → 44.1 kHz without a reboot](docs/usb.md#usb-clock-switching-on-t1) in the T1 digital loopback.
+- [x] Check [how 44.1 kHz sounds and TX and RX step changes](docs/codec.md#t1-listening-and-rate-changes) on the T1 in separate runs.
+- [x] Tie the USB rate selection to both hardware resamplers and check stream reopening.
+- [x] Check USB PCM playback through the DAC with reopening at 44.1 → 48 → 44.1 kHz in one RAM load. At ×4, a very quiet noise is audible in pauses.
+- [x] Compare the noise on digital silence. With the output closed, no noise is audible; with it open, it is barely audible and the same at both levels. The level is acceptable.
 
 - [x] Check [the T1 calibration format and CRC](docs/output.md) against the archive and two reads. Prepare the oscilloscope trace analysis.
 - [ ] On a dummy load, measure the normal output, offset, mute and transients at start and stop.
@@ -105,6 +119,8 @@ flowchart TD
 - [ ] Build a float32 path and a bench for processing WAV files on Linux.
 - [ ] Implement parametric EQ, preamp, gain control, a limiter and a host-independent output limit.
 - [ ] Start with five EQ bands. Evaluate ten bands and separate per-channel tuning against the measured load.
+- [x] Check [mixing in the microphone with a level limit](docs/codec.md#local-monitor-prototype) on synthetic data.
+- [x] Check [transparency scheduling at 48 kHz](docs/codec.md#monitor-scheduling-at-48-khz) in the model with a pulse and loss of sync.
 - [ ] Add local transparency and measure the end-to-end latency. The target is up to 5 ms.
 - [ ] Implement noise suppression in the speech recording branch.
 - [ ] Separately study ANC for the listener. Measure the lead time and the correlation between the mic signal and the noise at each ear. Decide on feasibility based on the results.

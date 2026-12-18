@@ -6,12 +6,16 @@
 #include <stdint.h>
 #include <time.h>
 
+#ifdef KOZA_USB_44100
+enum { RATE = 44100, BLOCK = 441, PRIME = 1764, LEAD = 2205 };
+#else
 enum { RATE = 48000, BLOCK = 480, PRIME = 1920, LEAD = 2400 };
+#endif
 #ifdef KOZA_USB_BRIDGE
 #include "bridge.h"
 enum { WINDOW = (BRIDGE_PACKETS + 200) * 48 };
 #else
-enum { WINDOW = 57600 };
+enum { WINDOW = 120 * BLOCK };
 #endif
 static int16_t tx[2 * (WINDOW + PRIME)], rx[WINDOW];
 #ifndef KOZA_USB_BRIDGE
