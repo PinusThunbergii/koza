@@ -1186,3 +1186,42 @@ with peak 6,910. The gate stayed closed, TX carried zeros and stock
 audio returned. These results establish timing for this run only.
 They cannot predict how the combined detector reacts to acoustic
 feedback with the output open.
+
+### Noisy and moving tones
+
+A clean sine overstates the reliability of both earlier detectors.
+Each missed millisecond resets the old 24 ms counter. The opt-in
+`KOZA_MONITOR_TONE_NOISE` profile checks both spacings with a residual
+energy limit of 25% at each spacing and stops on 24 hits in the last
+28 ms. A 32-bit history keeps the expiring decision in bit 27. A gap
+of four misses between 23 hits and one final hit still trips the stop.
+Five misses let the first hit expire. The monitor keeps the original
+peak, RMS, 50 ms high-level and 12 s duration limits. The history adds
+no waiting to the TX schedule.
+
+**Synthetic input.** Each of the three builds processes the same
+2,688 cases independently. The input starts with 50 ms of silence
+followed by up to 100 ms of tone at peak 220 in ADC counts. The noise
+column gives the maximum absolute additive pseudorandom amplitude
+relative to the tone peak. At each noise level there are eight phases
+at each of 16 starting frequencies, with steady, rising and falling
+frequency. Seven starting frequencies use a 300 Hz sweep over 100 ms,
+the other nine use 500 Hz. Counts below are stops within the tone.
+
+| Noise | Original | Strict dual fit | 24 of 28 | Latest stop, 24 of 28 |
+|---|---:|---:|---:|---:|
+| 0%, 3% or 5%, each | 384 | 384 | 384 | 25 ms |
+| 8% | 160 | 54 | 384 | 25 ms |
+| 10% | 66 | 11 | 384 | 25 ms |
+| 15% | 0 | 0 | 384 | 25 ms |
+| 20% | 0 | 0 | 384 | 28 ms |
+
+The 20 five-harmonic examples still passed without a stop. These
+cases helped select thresholds. They cannot establish the miss rate
+on real feedback or the false alarm rate on speech. The detector
+still skips near-DC fits and requires at least 500 RMS per window.
+
+Run `ctest --test-dir build/host -V -R '^(sweep_|tone_fit|tone_noise)'`
+after the standard check. In separate ARM simulation, both images
+stopped a noisy rising tone after 25 ms. The closed build passed 18
+scenarios including zero TX. The listening build passed 17 scenarios.
