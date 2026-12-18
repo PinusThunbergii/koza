@@ -15,6 +15,9 @@
 #define CFG_TUD_AUDIO_FUNC_1_EP_OUT_SZ_MAX 192
 #define CFG_TUD_AUDIO_FUNC_1_EP_OUT_SW_BUF_SZ 192
 #endif
+#ifdef KOZA_USB_HEADSET
+#define CFG_TUD_HID 1 // media keys from the headset button
+#endif
 #else
 #define CFG_TUD_VENDOR 1
 #define CFG_TUD_VENDOR_RX_BUFSIZE 0

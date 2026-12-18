@@ -57,3 +57,15 @@ bool capture_submit(const int16_t samples[48]) {
     ++sim_blocks;
     return true;
 }
+
+// Media-key reports as the host would receive them; every other call is
+// refused, as when the previous report is still in flight.
+uint16_t sim_media[8];
+uint32_t sim_media_count, sim_media_calls;
+
+bool headset_media_send(uint16_t usage) {
+    if (++sim_media_calls % 2 || sim_media_count == 8)
+        return false;
+    sim_media[sim_media_count++] = usage;
+    return true;
+}

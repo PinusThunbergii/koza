@@ -31,9 +31,11 @@ sed -i '/^#if defined(TUP_USBIP_DWC2_STM32)$/c\#if defined(KOZA_BES3005)\n  #inc
 grep -q 'dwc2_bes3005.h' "$dwc/dwc2_common.h"
 sed -e 's/^bool dcd_init(/bool unused_cold_init(/' \
     -e 's/^bool dcd_edpt_iso_alloc(/bool unused_iso_alloc(/' \
+    -e 's/^bool dcd_edpt_open(/bool unused_edpt_open(/' \
     -e 's/^  dfifo_device_init(rhport);.*/  koza_duplex_fifo_init();/' \
     "$dwc/dcd_dwc2.c" > "$dir/duplex_dcd.c"
 test "$(grep -c '^  koza_duplex_fifo_init();' "$dir/duplex_dcd.c")" = 2
+grep -q '^bool unused_edpt_open(' "$dir/duplex_dcd.c"
 printf '\n#include "ep0_status.inc"\n' >> "$dir/duplex_dcd.c"
 touch "$dir/.ready"
 realpath "$dir"

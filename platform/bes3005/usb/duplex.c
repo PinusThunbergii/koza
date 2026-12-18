@@ -13,6 +13,13 @@ enum { FEATURE_BYTES = TUD_AUDIO20_DESC_FEATURE_UNIT_LEN(2), SPEAKER_SOURCE = SP
 enum { FEATURE_BYTES = 0, SPEAKER_SOURCE = 5 };
 #endif
 enum { IN_EP = 0x81, OUT_EP = 2, MONO = 96, STEREO = 192, FRAMES = 48, CLOCK_ID = 4 };
+#ifdef KOZA_USB_HEADSET
+// Consumer-control media keys on interface 3. EP2 IN uses the fixed TX2 FIFO.
+static const uint8_t media_report[] = {TUD_HID_REPORT_DESC_CONSUMER()};
+enum { MEDIA_EP = 0x82, INTERFACES = 4, HID_BYTES = TUD_HID_DESC_LEN };
+#else
+enum { INTERFACES = 3, HID_BYTES = 0 };
+#endif
 enum {
     TERMINALS = TUD_AUDIO20_DESC_INPUT_TERM_LEN + TUD_AUDIO20_DESC_OUTPUT_TERM_LEN,
     STREAM = 2 * TUD_AUDIO20_DESC_STD_AS_LEN + TUD_AUDIO20_DESC_CS_AS_INT_LEN +
@@ -20,7 +27,7 @@ enum {
         TUD_AUDIO20_DESC_CS_AS_ISO_EP_LEN,
     ENTITIES = TUD_AUDIO20_DESC_CLK_SRC_LEN + 2 * TERMINALS + FEATURE_BYTES,
     TOTAL = TUD_CONFIG_DESC_LEN + TUD_AUDIO20_DESC_IAD_LEN + TUD_AUDIO20_DESC_STD_AC_LEN +
-        TUD_AUDIO20_DESC_CS_AC_LEN + ENTITIES + 2 * STREAM,
+        TUD_AUDIO20_DESC_CS_AC_LEN + ENTITIES + 2 * STREAM + HID_BYTES,
     SYNC_DATA = (unsigned)TUSB_XFER_ISOCHRONOUS | (unsigned)TUSB_ISO_EP_ATT_SYNCHRONOUS
 };
 static const tusb_desc_device_t device = {.bLength = sizeof(tusb_desc_device_t),
@@ -40,7 +47,7 @@ static const tusb_desc_device_t device = {.bLength = sizeof(tusb_desc_device_t),
 #endif
                                           .bNumConfigurations = 1};
 static const uint8_t config[] = {
-    TUD_CONFIG_DESCRIPTOR(1, 3, 0, TOTAL, 0, 100),
+    TUD_CONFIG_DESCRIPTOR(1, INTERFACES, 0, TOTAL, 0, 100),
     TUD_AUDIO20_DESC_IAD(0, 3, 0),
     TUD_AUDIO20_DESC_STD_AC(0, 0, 0),
     TUD_AUDIO20_DESC_CS_AC(0x0200, AUDIO20_FUNC_HEADSET, ENTITIES, 0),
@@ -71,8 +78,30 @@ static const uint8_t config[] = {
     TUD_AUDIO20_DESC_TYPE_I_FORMAT(2, 16),
     TUD_AUDIO20_DESC_STD_AS_ISO_EP(OUT_EP, SYNC_DATA, STEREO, 1),
     TUD_AUDIO20_DESC_CS_AS_ISO_EP(0, 0, 0, 0),
+#ifdef KOZA_USB_HEADSET
+    TUD_HID_DESCRIPTOR(3, 0, HID_ITF_PROTOCOL_NONE, sizeof media_report, MEDIA_EP, 8, 10),
+#endif
 };
 _Static_assert(sizeof config == TOTAL, "Duplex descriptor length");
+#ifdef KOZA_USB_HEADSET
+const uint8_t *tud_hid_descriptor_report_cb(uint8_t instance) {
+    (void)instance;
+    return media_report;
+}
+uint16_t tud_hid_get_report_cb(uint8_t instance, uint8_t id, hid_report_type_t type, uint8_t *buf,
+                               uint16_t length) {
+    (void)instance, (void)id, (void)type, (void)buf, (void)length;
+    return 0;
+}
+void tud_hid_set_report_cb(uint8_t instance, uint8_t id, hid_report_type_t type, const uint8_t *buf,
+                           uint16_t length) {
+    (void)instance, (void)id, (void)type, (void)buf, (void)length;
+}
+bool headset_media_send(uint16_t usage) {
+    return tud_hid_ready() && tud_hid_report(0, &usage, sizeof usage);
+}
+#endif
+
 const uint8_t *tud_descriptor_device_cb(void) {
     return (const uint8_t *)&device;
 }
