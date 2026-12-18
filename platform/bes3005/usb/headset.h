@@ -18,7 +18,8 @@ struct headset_report {
 extern struct headset_report koza_report;
 // USB string descriptor HEADSET_STRING, readable while the session runs:
 // engine fault, analog fault, RX blocks, TX blocks, underruns, dropped
-// frames, TX rate updates, playback queue depth and loop count, in hex.
+// frames, TX rate updates, mean playback queue depth, TX step and loop
+// count, in hex.
 enum { HEADSET_STRING = 4 };
 const uint16_t *headset_string(void);
 #endif

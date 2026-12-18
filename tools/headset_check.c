@@ -1,0 +1,161 @@
+// Host check for koza-headset: stereo OUT and mono IN at once on hw PCM.
+// Plays a 1 kHz digital sine at -12 dBFS and records the microphone. With the
+// output gate closed (M1) nothing is audible. Prints the microphone level per
+// 500 ms and the longest run of exact zeros, which marks a capture gap.
+#define _POSIX_C_SOURCE 200809L
+#include <alsa/asoundlib.h>
+#include <math.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <time.h>
+
+enum { RATE = 48000, BLOCK = 480, PRIME = 1920, SECONDS = 12, WINDOW = SECONDS * RATE };
+enum { BIN = RATE / 2, SKIP = RATE / 2, AMPLITUDE = 8192 };
+static int16_t tx[2 * (WINDOW + PRIME)], rx[WINDOW];
+
+static bool matches(int card) {
+    char path[96], line[256];
+    snprintf(path, sizeof path, "/proc/asound/card%d/usbid", card);
+    FILE *f = fopen(path, "r");
+    if (!f)
+        return false;
+    bool ok = fgets(line, sizeof line, f) && !strcmp(line, "cafe:4b5c\n");
+    fclose(f);
+    return ok;
+}
+
+static void sine(void) {
+    for (int i = 0; i < WINDOW + PRIME; i++) {
+        int16_t v = (int16_t)lrint(AMPLITUDE * sin(2 * 3.14159265358979323846 * 1000.0 * i / RATE));
+        tx[2 * i] = v;
+        tx[2 * i + 1] = v;
+    }
+}
+
+// Longest run of exact zeros after the first SKIP frames, and where it ends.
+static int zero_run(const int16_t *x, int n, int *end) {
+    int best = 0, run = 0;
+    *end = 0;
+    for (int i = SKIP; i < n; i++) {
+        run = x[i] ? 0 : run + 1;
+        if (run > best) {
+            best = run;
+            *end = i;
+        }
+    }
+    return best;
+}
+
+static int report(const int16_t *x, int n) {
+    printf("MIC rms_pcm16");
+    double low = 1e9, high = 0;
+    for (int b = 0; b + BIN <= n; b += BIN) {
+        double mean = 0, power = 0;
+        for (int i = b; i < b + BIN; i++)
+            mean += x[i];
+        mean /= BIN;
+        for (int i = b; i < b + BIN; i++)
+            power += (x[i] - mean) * (x[i] - mean);
+        double rms = sqrt(power / BIN);
+        printf(" %.1f", rms);
+        if (b >= SKIP) {
+            low = rms < low ? rms : low;
+            high = rms > high ? rms : high;
+        }
+    }
+    int end;
+    int zeros = zero_run(x, n, &end);
+    printf("\nMIC min=%.1f max=%.1f longest_zero_run=%d frames ending at frame %d\n", low, high,
+           zeros, end);
+    // A live microphone at 0 dB ADC gain never reads digital silence for 1 ms.
+    return low >= 1.0 && zeros < 48 ? 0 : -EIO;
+}
+
+static int transfer(snd_pcm_t *pcm, bool playback, int16_t *buf, int frames) {
+    while (frames > 0) {
+        snd_pcm_sframes_t n =
+            playback ? snd_pcm_writei(pcm, buf, frames) : snd_pcm_readi(pcm, buf, frames);
+        if (n <= 0)
+            return n ? (int)n : -EIO;
+        buf += n * (playback ? 2 : 1);
+        frames -= (int)n;
+    }
+    return 0;
+}
+
+static int exercise(snd_pcm_t *in, snd_pcm_t *out) {
+    int err;
+    if ((err = transfer(out, true, tx, PRIME)) < 0)
+        return err;
+    struct timespec start, end;
+    clock_gettime(CLOCK_MONOTONIC, &start);
+    if ((err = snd_pcm_start(in)) < 0)
+        return err;
+    for (int i = 0; i < WINDOW; i += BLOCK) {
+        if ((err = transfer(in, false, rx + i, BLOCK)) < 0 ||
+            (err = transfer(out, true, tx + 2 * (PRIME + i), BLOCK)) < 0) {
+            fprintf(stderr, "OBS stopped at frame=%d: %s\n", i, snd_strerror(err));
+            return err;
+        }
+    }
+    clock_gettime(CLOCK_MONOTONIC, &end);
+    double elapsed = (end.tv_sec - start.tv_sec) + (end.tv_nsec - start.tv_nsec) * 1e-9;
+    printf("OBS window=%d elapsed=%.4f s\n", WINDOW, elapsed);
+    const char *raw = getenv("HEADSET_RAW");
+    if (raw) {
+        FILE *f = fopen(raw, "wb");
+        if (!f || fwrite(rx, sizeof *rx, WINDOW, f) != WINDOW || fclose(f))
+            return -EIO;
+    }
+    if (elapsed < (double)WINDOW / RATE - 0.05 || elapsed > (double)WINDOW / RATE + 0.15)
+        return -EIO;
+    return report(rx, WINDOW);
+}
+
+int main(int argc, char **argv) {
+    if (argc == 2 && !strcmp(argv[1], "--self-test")) {
+        for (int i = 0; i < WINDOW; i++)
+            rx[i] = (int16_t)(i % 7 - 3);
+        if (report(rx, WINDOW))
+            return 1;
+        memset(rx + RATE, 0, 96 * sizeof *rx);
+        if (!report(rx, WINDOW))
+            return 1;
+        puts("PASS headset checker rejects a capture gap");
+        return 0;
+    }
+    int card;
+    char extra;
+    if (argc != 2 || sscanf(argv[1], "%3d%c", &card, &extra) != 1 || card < 0 || !matches(card)) {
+        fprintf(stderr, "Expected the Koza ALSA card number\n");
+        return 2;
+    }
+    char name[32];
+    snprintf(name, sizeof name, "hw:%d,0", card);
+    sine();
+    snd_pcm_t *in = NULL, *out = NULL;
+    int err = snd_pcm_open(&in, name, SND_PCM_STREAM_CAPTURE, 0);
+    if (err >= 0)
+        err = snd_pcm_open(&out, name, SND_PCM_STREAM_PLAYBACK, 0);
+    if (err >= 0)
+        err = snd_pcm_set_params(in, SND_PCM_FORMAT_S16_LE, SND_PCM_ACCESS_RW_INTERLEAVED, 1, RATE,
+                                 0, 80000);
+    if (err >= 0)
+        err = snd_pcm_set_params(out, SND_PCM_FORMAT_S16_LE, SND_PCM_ACCESS_RW_INTERLEAVED, 2, RATE,
+                                 0, 80000);
+    if (err >= 0)
+        err = exercise(in, out);
+    if (out) {
+        snd_pcm_drop(out);
+        snd_pcm_close(out);
+    }
+    if (in) {
+        snd_pcm_drop(in);
+        snd_pcm_close(in);
+    }
+    if (err < 0)
+        fprintf(stderr, "ALSA headset check failed: %s\n", snd_strerror(err));
+    else
+        puts("PASS koza-headset stereo OUT and mono IN");
+    return err < 0;
+}

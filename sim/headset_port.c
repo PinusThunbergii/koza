@@ -20,7 +20,11 @@ uint32_t port_ms(void) {
     return (start - ticks()) / 16u;
 }
 
+// dcd_init keeps the bus detached for 4000 ticks (250 ms) before connecting.
 bool port_start(void) {
+    const uint32_t detached = ticks();
+    while (detached - ticks() < 4000u) {
+    }
     return true;
 }
 

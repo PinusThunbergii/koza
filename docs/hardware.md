@@ -101,6 +101,7 @@ The loader baseline is checked in [dma_silence.c](../platform/bes3005/dma_silenc
 | 0x8c `ENGINE` | 0x150200 | 0x150201 makes the FIFO drain; with 0x150200, queued words stay put ([journal](journal/codec.md#continuous-digital-tx)). TX also drained with 0x150207 ([journal](journal/output.md#evidence-needed-before-an-analog-test)) | **T1** |
 | 0x90, 0x94, 0x98 | – | 0x90 and 0x94 read back independently with the interface off. 0x98 toggled. These are probably the digital gain and its latch ([journal](journal/output.md#evidence-needed-before-an-analog-test)) | **open** |
 | 0xe4 `RATE_CFG` | 0 | Koza writes 14 at start, 7 before a step write and 15 to run. Meaning unknown ([dma_silence.c](../platform/bes3005/dma_silence.c)) | **T1** (raw) |
+| 0xe4 in duplex: RX step changes must toggle bit 8 (SDK ADC_PHASE_UPD: clear, write 0xec, set), not bit 6 (ADC_EN). Toggling bit 6 restarts the RX resampler and leaves about 15 zero samples per update ([journal](journal/codec.md#koza-headset-m1-on-t1--2026-12-18)) | | | **T1** |
 | 0xe8 `PHASE` | 0 | The TX resampler step in Q2.30; 0x40000000 is unity. Koza clamps it to 0x3e000000–0x44000000 at 48 kHz and 0x38800000–0x3f000000 at 44.1 kHz ([tx_rate.h](../core/tx_rate.h)). The step can be changed while DMA runs ([journal](journal/codec.md#rate-relative-to-usb)) | **T1** |
 | 0xec | 0 | Checked to be 0 at baseline. Koza names it `RX_PHASE` | **open** |
 
@@ -139,6 +140,7 @@ The loader baseline is checked in [dma_silence.c](../platform/bes3005/dma_silenc
 | Without the hardware RX resampler, the ADC produces about 46.85k words/s, measured over one minute against USB frames ([journal](journal/usb.md#one-minute-diagnostic-comparison-on-t1)) | **T1** |
 | The microphone responds to voice: peak-to-peak range rises about 137× while speaking close to it ([journal](journal/codec.md#voice-response-on-t1)). Live capture to Linux works alongside playback for 1 minute with no clipping ([journal](journal/usb.md#one-minute-full-duplex-at-48-khz)) | **T1** |
 | At normal cable distance the signal is weak. Speech averaged about 8.5 PCM16 RMS after DC removal ([journal](journal/codec.md#microphone-at-normal-cable-distance)) | **T1** |
+| With the RX step updated through ADC_PHASE_UPD and the ch0 gain at 0 dB, the quiet-room floor is 5–12 PCM16 RMS. Earlier floors of 30–60 included the ADC_EN update artefact ([journal](journal/codec.md#koza-headset-m1-on-t1--2026-12-18)) | **T1** |
 | The microphone also picks up the headset's own drivers ([journal](journal/usb.md#stereo-melody-with-live-microphone-pcm-on-t1)) | **T1** |
 
 The speech level above was measured with the ch0 gain at −20 dB. At 0 dB it is

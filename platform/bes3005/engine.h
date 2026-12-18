@@ -32,7 +32,9 @@ void engine_flush(void);
 bool engine_tx_silent(void);
 
 struct engine_stats {
-    uint32_t rx_blocks, tx_blocks, underruns, dropped, rate_updates, fifo;
+    uint32_t rx_blocks, tx_blocks, underruns, dropped, rate_updates;
+    uint32_t fifo; // mean playback queue depth over the last period, frames
+    uint32_t step; // current TX resampler step, Q30
 };
 void engine_stats(struct engine_stats *stats);
 #endif

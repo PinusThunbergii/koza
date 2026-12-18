@@ -50,9 +50,7 @@ enum {
     TX_AHEAD = 8,
     GUARD = 4, // never relink a node this close to the active one
     QUEUE = 512,
-    QUEUE_TARGET = 288,
-    // One frame of queue error moves the TX step by about 20 ppm.
-    TX_GAIN = 21475,
+    QUEUE_TARGET = 192,
     TX_PERIOD = 50,
     // RX nodes are 40 ms long, so the RX chain needs the longest drain.
     STALL_MS = 20,
@@ -80,6 +78,12 @@ static struct engine_config cfg;
 static unsigned status;
 static bool running, stopping, silent, primed;
 static uint32_t rx_active, rx_tail, tx_active, tx_tail, tx_step, last_rate, last_progress;
+static uint32_t depth_sum, depth_polls;
+// TX rate control: Q30 step per frame of mean depth error, and the integral
+// limit (about 6 percent).
+static const int32_t TX_KP = 100000, TX_KI = 2700, TX_TRIM = 1 << 26;
+static int32_t trim;
+static uint32_t rspl; // codec 0xe4 while both resamplers run
 static struct engine_stats stats;
 
 static void fail(unsigned code) {
@@ -193,13 +197,18 @@ static bool extend(volatile struct node *nodes, unsigned count, uint32_t active,
 }
 
 static bool set_tx_step(uint32_t step) {
-    return set(RSPL, 0xc7) && set(TX_STEP, step) && set(RSPL, 0xcf);
+    // Bit 3 is DAC_PHASE_UPD: a rising edge applies the new TX step.
+    return set(RSPL, rspl & ~0x8u) && set(TX_STEP, step) && set(RSPL, rspl);
 }
 
 bool capture_set_step(uint32_t step_q30) {
     if (!running || stopping)
         return false;
-    if (!set(RSPL, 0x8f) || !set(RX_STEP, step_q30) || !set(RSPL, 0xcf)) {
+    // Bit 8 is ADC_PHASE_UPD: a rising edge applies the new RX step. Bit 6
+    // (ADC_EN) stays set; clearing it restarts the RX resampler and leaves a
+    // run of zeros in the capture at every update (T1, 2026-12-18).
+    rspl |= 0x100u;
+    if (!set(RSPL, rspl & ~0x100u) || !set(RX_STEP, step_q30) || !set(RSPL, rspl)) {
         fail(60);
         return false;
     }
@@ -252,6 +261,7 @@ static bool start_dma(void) {
         return fail(52), false;
     // Step 3: resamplers.
     tx_step = tx_rate_q30(93750);
+    stats.step = tx_step;
     if (d[RSPL] || d[TX_STEP] || d[RX_STEP] || !set(RX_STEP, (uint32_t)RX_NOMINAL_Q30) ||
         !set(TX_STEP, tx_step) || !set(RSPL, 0x8e) || !set(RSPL, 0xce))
         return fail(53), false;
@@ -279,7 +289,8 @@ static bool start_dma(void) {
     if (!set(CONFIG, 0x37) || tx_ch[CTRL] != TX_CTRL - 4 || tx_ch[LLI] != addr(&tx_nodes[1]))
         return fail(56), false;
     // Steps 7 and 8: TX resampler, DAC and gain.
-    if (!set(RSPL, 0xcf) || !set(DAC, DAC_OFF + 7) || d[CONFIG] != 0x37 || d[TX_STATUS] != 0x24 ||
+    rspl = 0xcf;
+    if (!set(RSPL, rspl) || !set(DAC, DAC_OFF + 7) || d[CONFIG] != 0x37 || d[TX_STATUS] != 0x24 ||
         !set(GAIN_UPDATE, 0) || !set(GAIN0, cfg.dac_gain) || !set(GAIN1, cfg.dac_gain) ||
         !set(GAIN_UPDATE, 1))
         return fail(57), false;
@@ -292,6 +303,8 @@ static bool start_dma(void) {
 bool engine_start(const struct engine_config *config) {
     status = 0;
     stats = (struct engine_stats){0};
+    depth_sum = depth_polls = 0;
+    trim = 0;
     queue_head = queue_count = 0;
     stopping = primed = false;
     silent = true;
@@ -320,21 +333,34 @@ bool engine_start(const struct engine_config *config) {
     return true;
 }
 
+// PI control of the TX step from the mean queue depth over each period.
+// The integral term finds the clock ratio between the USB host and the codec;
+// the proportional term settles the depth. One frame of error is about 60 ppm.
 static void adjust_tx(void) {
+    depth_sum += queue_count;
+    depth_polls++;
     if ((last_rate - timer0_sample()) < 16u * TX_PERIOD)
         return;
     last_rate = timer0_sample();
-    stats.fifo = queue_count;
-    if (silent && !queue_count)
-        return;
-    int32_t error = (int32_t)queue_count - QUEUE_TARGET;
-    int64_t step = (int64_t)tx_rate_q30(93750) + (int64_t)error * TX_GAIN;
+    const int32_t mean = (int32_t)(depth_sum / depth_polls);
+    depth_sum = depth_polls = 0;
+    stats.fifo = (uint32_t)mean;
+    if (!primed)
+        return; // no playback: hold the step and the learned ratio
+    const int32_t error = mean - QUEUE_TARGET;
+    trim += error * TX_KI;
+    if (trim > TX_TRIM)
+        trim = TX_TRIM;
+    if (trim < -TX_TRIM)
+        trim = -TX_TRIM;
+    int64_t step = (int64_t)tx_rate_q30(93750) + trim + (int64_t)error * TX_KP;
     if (step < TX_MIN)
         step = TX_MIN;
     if (step > TX_MAX)
         step = TX_MAX;
     if ((uint32_t)step != tx_step) {
         tx_step = (uint32_t)step;
+        stats.step = tx_step;
         if (!set_tx_step(tx_step))
             fail(61);
         stats.rate_updates++;
@@ -423,7 +449,7 @@ static void teardown(void) {
     barrier();
     if ((dma[DMA_ENABLED] & 3u) || !channel_clear(tx_ch) || !channel_clear(rx_ch))
         ok = false;
-    if ((d[RSPL] & ~0xcfu) || d[CONFIG])
+    if ((d[RSPL] & ~0x1cfu) || d[CONFIG])
         ok = false;
     ok = set(RSPL, 0) && set(TX_STEP, 0) && set(RX_STEP, 0) && ok;
     // Section 5d step 4: the ADC goes back through 0x187e to idle.

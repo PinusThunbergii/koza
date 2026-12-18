@@ -16,18 +16,18 @@ enum { REPORT_MS = 2500 };
 struct headset_report koza_report;
 
 const uint16_t *headset_string(void) {
-    // String descriptor: nine space-separated hex words, see headset.h.
-    static uint16_t text[1 + 9 * 9];
+    // String descriptor: ten space-separated hex words, see headset.h.
+    static uint16_t text[1 + 10 * 9];
     struct engine_stats st;
     engine_stats(&st);
-    const uint32_t words[9] = {engine_status(),  t1_analog_status(), st.rx_blocks,    st.tx_blocks,
-                               st.underruns,     st.dropped,         st.rate_updates, st.fifo,
-                               koza_report.loops};
+    const uint32_t words[10] = {engine_status(), t1_analog_status(), st.rx_blocks,    st.tx_blocks,
+                                st.underruns,    st.dropped,         st.rate_updates, st.fifo,
+                                st.step,         koza_report.loops};
     unsigned n = 1;
-    for (unsigned w = 0; w < 9; w++) {
+    for (unsigned w = 0; w < 10; w++) {
         for (int shift = 28; shift >= 0; shift -= 4)
             text[n++] = (uint16_t)"0123456789abcdef"[(words[w] >> shift) & 15u];
-        if (w < 8)
+        if (w < 9)
             text[n++] = ' ';
     }
     text[0] = (uint16_t)(0x0300u | (2u * n));
@@ -60,11 +60,13 @@ static void wait_ms(uint32_t ms) {
 }
 
 static bool run(void) {
-    const bool audio = t1_analog_begin() && engine_start(&config);
+    // USB first: dcd_init keeps the bus detached for 250 ms, longer than the
+    // TX chain runs unattended. The host enumerates only after the engine runs.
     if (!port_start()) {
         koza_report.usb = 1;
         return false;
     }
+    const bool audio = t1_analog_begin() && engine_start(&config);
     // On a failed start, stay connected long enough for the host to read the
     // serial number, which carries the fault codes.
     serve(audio ? KOZA_SESSION_MS : port_ms() + REPORT_MS, audio);
