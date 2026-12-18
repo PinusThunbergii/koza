@@ -5,6 +5,7 @@
 // Bench only. Capture the last quarter second of a 1.5 s prompt.
 // Repeat it three times with equal gaps. Discard all input during playback.
 enum { ECHO48_HALF = 1500, ECHO48_MS = 250, ECHO48_COUNT = PCM_BLOCK * ECHO48_MS };
+enum echo48_mode { ECHO48_UNITY, ECHO48_NORMALIZED, ECHO48_COMPARE };
 struct echo48 {
     uint64_t energy;
     unsigned next;
@@ -43,20 +44,29 @@ static inline unsigned echo48_gain(uint64_t energy, unsigned peak) {
 }
 
 // Start with zeroed state. On error mute the block and clear before reuse.
-// Energy covers raw capture until playback starts, then all three replays.
+// Keep mode fixed for the round. Energy covers raw capture until playback,
+// then all replays together. In comparison mode it resets at each replay
+// so the caller can report the three levels separately.
 static inline bool echo48_process(struct echo48 *p, unsigned phase, struct stereo b[PCM_BLOCK],
-                                  bool normalize) {
-    if (phase >= 2 * ECHO48_HALF || phase != p->next)
+                                  enum echo48_mode mode) {
+    if (phase >= 2 * ECHO48_HALF || phase != p->next || (unsigned)mode > ECHO48_COMPARE)
         return false;
     if (!phase) {
         p->peak = 0;
         p->energy = 0;
     }
+    bool normalize = mode != ECHO48_UNITY;
     if (phase == ECHO48_HALF) {
         p->gain_q8 = (uint16_t)(normalize ? echo48_gain(p->energy, p->peak) : 256);
         p->energy = 0;
     }
     bool play = phase >= ECHO48_HALF && phase % (2 * ECHO48_MS) < ECHO48_MS;
+    int scale = 2;
+    if (play && mode == ECHO48_COMPARE) {
+        if (phase % (2 * ECHO48_MS) == 0)
+            p->energy = 0;
+        scale += (int)((phase - ECHO48_HALF) / (2 * ECHO48_MS));
+    }
     for (unsigned i = 0; i < PCM_BLOCK; i++) {
         unsigned at = phase % ECHO48_MS * PCM_BLOCK + i;
         int y = 0;
@@ -83,6 +93,9 @@ static inline bool echo48_process(struct echo48 *p, unsigned phase, struct stere
             unsigned edge = at < ECHO48_COUNT / 2 ? at : ECHO48_COUNT - 1 - at;
             if (edge < 480)
                 y = y * (int)edge / 480;
+            // Scale the identical tapered samples by 1, 1.5 and 2.
+            // The normalized peak check above bounds the last copy at 768.
+            y = y * scale / 2;
             p->energy += (unsigned)(y * y);
         }
         b[i] = (struct stereo){(int16_t)y, (int16_t)y};
