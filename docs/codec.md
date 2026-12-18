@@ -638,3 +638,16 @@ The listener could not hear the monitored voice in either 24-second trial.
 The 6× setting combined 1.5× digital mixing gain and a 4× DAC coefficient.
 These amplitude ratios do not measure perceived loudness. The microphone
 stimulus varied between trials. All three runs returned to stock USB mode.
+
+### Local monitor with an audible reference
+
+The next 24-second trial used the same digital mix gain and increased
+the DAC coefficient sixfold relative to the preceding run (36× nominal
+amplitude relative to the first trial). A 300 ms, 1 kHz reference tone
+preceded the monitor window. The listener heard the tone only.
+
+The tone peak was 384 PCM16 units. The microphone contribution peaked
+at 385, excluding the tone. All 28,000 DMA blocks completed without a
+reported fault. Peak values alone cannot establish sustained speech
+level or distinguish acoustic masking from a signal path issue.
+Audible voice monitoring remains unconfirmed.
