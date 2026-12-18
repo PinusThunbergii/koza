@@ -689,3 +689,24 @@ the 3 kHz component (PCM16 input peak 384, steady state). This is a
 possible contributor specific to the echo diagnostic. Live monitoring
 bypasses this conversion. Compare with a shorter full-rate replay at
 unchanged gain before attributing the rattle to the microphone.
+
+### Full-rate echo comparison
+
+The separate bench helper in `core/echo48.h` retains the last 250 ms
+of a 1.5 s red prompt. Sustain a vowel through the transition to green.
+The same 12,000 mono samples play three times at 48 kHz, each followed
+by 250 ms of silence. Each copy has 10 ms edge tapers. The last copy
+clears the sample slots as it plays. Clear the entire state on exit or
+error. The shorter recording and repeated playback also change the
+listening conditions compared with the 8 kHz probe.
+
+For this profile only, calculate RMS over 36,000 rendered frames per
+round, excluding the three gaps and including the tapers. Divide the
+reported energy by 562.5 before taking the square root.
+
+Use unity replay gain first. Optional normalization selects one fixed
+gain for the complete clip from its untapered RMS and peak. The RMS
+target is 128 PCM16 units, with a maximum gain of six and a peak cap
+of 384. Clips below RMS 8 receive no boost. These are experimental
+digital thresholds. Neither the normalization nor the delay applies
+to live transparency.
