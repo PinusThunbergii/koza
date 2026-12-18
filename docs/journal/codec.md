@@ -1690,3 +1690,17 @@ guard reset it; a coarse write scan of the codec window found the banks at
 and a 50 Hz notch stage lowered the 50 Hz line by about 14 dB (from +8.4
 and +9.9 dB in the pass phases to -4.9 dB, other lines unchanged). The stock
 coefficients read at +0x2000 stay on the bench only.
+
+### Hum notches and the sidetone — 2026-12-19
+
+In the ear (+12 dB transparency, silence playing, about a minute): IIR_A with
+50 and 150 Hz notch stages on ADC channel 0, then the same with 0x80 bit 9.
+The listener heard the hum in every phase and no clicks or other changes.
+The capture from those phases lost the 50 Hz line (+11.8 to +0.9 and -0.6
+dB) and 150 Hz in the first of them, so the filter ran but the sidetone does
+not go through it.
+
+Table test of IIR_D (earbud fixed at the microphone, sidetone off, 1 kHz
+tone at -6 dB): the stage memory is +0x2000; gain 0.5 lowered the tone by
+5.6 dB, b0 = 0 removed it, the +0x2200 bank had no effect. Next: in the ear,
+notches on IIR_D, to learn whether the sidetone is mixed in before it.
