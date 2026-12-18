@@ -1546,3 +1546,24 @@ image returned and the stock firmware came back. After the client closed,
 the final serial showed the DAC word 0xffffa and the nominal TX step, which
 suggests the desktop sound server reopened the card with its own volume in
 the last seconds; not investigated.
+
+## Ten minutes of music from the desktop player — 2026-12-18
+
+`headset_music` (gate open, 600 s). The bench client only set the host volume
+to -24 dB and left the card to PipeWire, which listed "Koza Duplex" as a
+48 kHz stereo sink; the listener played music from their own player.
+Device 19: 600 s, no engine or analog fault, 600,013 TX and 15,000 RX blocks,
+no underrun, nothing dropped, 350 rate updates, no key presses. The howl
+statistic reached 1 loud capture block (the guard trips at 2), most likely
+the music leaking from the earbud into the microphone. The image returned and
+the stock firmware came back. Listener report: see below.
+
+## SRAM outside the image — 2026-12-18
+
+`headset_memtest_dry` writes each word's address, then its inverse, over
+0x20000400-0x20005eff and 0x20018000-0x20027fff, and reads both passes back,
+before a silent 20 s session. Device 21: no failing word, and the session,
+the return and the stock firmware's return all worked afterwards. So the SDK's
+160 KB holds on T1: banks 3 and 4 above the RX slots are real, separate RAM,
+and the session relies on nothing below 0x20005f00 except possibly the first
+KB, which was not touched.

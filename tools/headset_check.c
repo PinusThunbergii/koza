@@ -232,6 +232,9 @@ int main(int argc, char **argv) {
     snprintf(name, sizeof name, "hw:%d", card);
     if (set_volume(name) < 0)
         return 1;
+    // HEADSET_VOLUME_ONLY: set the volume and leave the card to other players.
+    if (getenv("HEADSET_VOLUME_ONLY"))
+        return 0;
     snprintf(name, sizeof name, "hw:%d,0", card);
     sine();
     snd_pcm_t *in = NULL, *out = NULL;
