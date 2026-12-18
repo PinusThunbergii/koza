@@ -4,9 +4,9 @@
 #include "monitor_gain.h"
 #include "pcm.h"
 
-// Bench prediction only. Use isolated mono monitor samples before any music.
-// No lookahead beyond the completed 1 ms input block. Never route this
-// diagnostic to the DAC. An amplitude bound cannot prevent acoustic feedback.
+// Use isolated mono monitor samples before any music.
+// No lookahead beyond the completed 1 ms input block.
+// An amplitude bound cannot prevent acoustic feedback.
 enum { LEVEL_STEP_Q8 = 16, LEVEL_HOLD_MS = 10, LEVEL_SCALE = 36, LEVEL_PEAK = 384 * LEVEL_SCALE };
 struct monitor_level {
     unsigned gain_q8;
@@ -15,8 +15,9 @@ struct monitor_level {
 };
 
 // Zero-initialize before a run. A bad input latches silence until reset.
-// The caller may collect statistics on the result, then must discard it.
-static inline bool monitor_level_predict(struct monitor_level *state, struct stereo b[PCM_BLOCK]) {
+// Select a ramp without applying any output scale.
+static inline bool monitor_level_prepare(struct monitor_level *state, struct stereo b[PCM_BLOCK],
+                                         unsigned *initial) {
     unsigned peak = 0;
     uint32_t energy = 0;
     for (unsigned i = 0; i < PCM_BLOCK; i++) {
@@ -49,6 +50,17 @@ static inline bool monitor_level_predict(struct monitor_level *state, struct ste
     unsigned rise = target - start;
     if (rise > LEVEL_STEP_Q8)
         rise = LEVEL_STEP_Q8;
+    *initial = start;
+    state->gain_q8 = start + rise;
+    return true;
+}
+
+// Closed-output prediction only. Discard the block after measuring it.
+static inline bool monitor_level_predict(struct monitor_level *state, struct stereo b[PCM_BLOCK]) {
+    unsigned start;
+    if (!monitor_level_prepare(state, b, &start))
+        return false;
+    unsigned rise = state->gain_q8 - start;
     for (unsigned i = 0; i < PCM_BLOCK; i++) {
         int gain = (int)(start + rise * (i + 1) / PCM_BLOCK);
         int x = b[i].left;
@@ -56,7 +68,6 @@ static inline bool monitor_level_predict(struct monitor_level *state, struct ste
         int y = (x * gain / 256) * 3 / 2 * 24;
         b[i] = (struct stereo){(int16_t)y, (int16_t)y};
     }
-    state->gain_q8 = start + rise;
     return true;
 }
 #endif
