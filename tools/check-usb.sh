@@ -60,7 +60,7 @@ build_enum() {
     shift
     arm-none-eabi-gcc "$@" -Os -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -ffreestanding -Werror \
         "${flags[@]}" -DKOZA_USB_ENUM -nostdlib -Wl,--gc-sections -T"$board/enum.ld" \
-        "$board"/enum{,_descriptors,_eq}.c core/{button,gesture}.c boards/kz-t1/{pads,io}.c "$work/warm.c" "$dwc/dwc2_common.c" \
+        "$board"/{enum,port,enum_descriptors,enum_eq}.c core/{button,gesture}.c boards/kz-t1/{pads,io}.c "$work/warm.c" "$dwc/dwc2_common.c" \
         "$src"/{tusb,device/usbd,common/tusb_fifo,class/vendor/vendor_device}.c \
         -lc -lgcc -o "$out/$name.elf"
     arm-none-eabi-size "$out/$name.elf"
@@ -81,7 +81,7 @@ clang-format --dry-run --Werror "$board/tone.c"
 sed 's/^bool dcd_edpt_iso_alloc(/bool unused_iso_alloc(/' "$work/warm.c" > "$work/tone_dcd.c"
 arm-none-eabi-gcc -Os -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -ffreestanding -Werror \
     "${flags[@]}" -DKOZA_USB_ENUM -DKOZA_USB_TONE -nostdlib -Wl,--gc-sections -T"$board/enum.ld" \
-    "$board"/{enum,tone,audio_clock}.c "$work/tone_dcd.c" "$dwc/dwc2_common.c" \
+    "$board"/{enum,port,tone,audio_clock}.c "$work/tone_dcd.c" "$dwc/dwc2_common.c" \
     "$src"/{tusb,device/usbd,common/tusb_fifo,class/audio/audio_device}.c \
     -lc -lgcc -o "$out/tone.elf"
 arm-none-eabi-size "$out/tone.elf"
@@ -106,7 +106,7 @@ duplex_flags=("${flags[@]}" -DKOZA_USB_ENUM -DKOZA_USB_TONE -DKOZA_USB_DUPLEX)
 audio_sources=("$board/audio_clock.c" "$src"/{tusb,device/usbd,common/tusb_fifo,class/audio/audio_device}.c)
 arm-none-eabi-gcc -Os -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -ffreestanding -Werror \
     "${duplex_flags[@]}" -nostdlib -Wl,--gc-sections -T"$board/enum.ld" \
-    "$board"/{enum,duplex}.c "$work/duplex_dcd.c" "$dwc/dwc2_common.c" "${audio_sources[@]}" \
+    "$board"/{enum,port,duplex}.c "$work/duplex_dcd.c" "$dwc/dwc2_common.c" "${audio_sources[@]}" \
     -lc -lgcc -o "$out/duplex.elf"
 arm-none-eabi-size "$out/duplex.elf"
 arm-none-eabi-objcopy -O binary "$out/duplex.elf" "$out/duplex.bin"
@@ -134,7 +134,7 @@ clang -std=c17 -Wall -Wextra -Werror -I"$board" -Icore -fsanitize=address,undefi
 clang-format --dry-run --Werror "$board/capture_counter.c" tools/capture_check.c
 arm-none-eabi-gcc -Os -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -ffreestanding -Werror \
     "${duplex_flags[@]}" -DKOZA_USB_CAPTURE -nostdlib -Wl,--gc-sections -T"$board/enum.ld" \
-    "$board"/{enum,duplex,capture_counter}.c "$work/duplex_dcd.c" "$dwc/dwc2_common.c" "${audio_sources[@]}" \
+    "$board"/{enum,port,duplex,capture_counter}.c "$work/duplex_dcd.c" "$dwc/dwc2_common.c" "${audio_sources[@]}" \
     -lc -lgcc -o "$out/capture_counter.elf"
 arm-none-eabi-objcopy -O binary "$out/capture_counter.elf" "$out/capture_counter.bin"
 sha256sum "$out/capture_counter.bin"
@@ -145,7 +145,7 @@ clang "${duplex_flags[@]}" -DKOZA_USB_HOST_TEST -fsanitize=address,undefined -fn
 timeout 10 "$out/duplex_test"
 arm-none-eabi-gcc -Os -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -ffreestanding -Werror \
     "${duplex_flags[@]}" -DKOZA_USB_44100 -nostdlib -Wl,--gc-sections -T"$board/enum.ld" \
-    "$board"/{enum,duplex}.c "$work/duplex_dcd.c" "$dwc/dwc2_common.c" "${audio_sources[@]}" \
+    "$board"/{enum,port,duplex}.c "$work/duplex_dcd.c" "$dwc/dwc2_common.c" "${audio_sources[@]}" \
     -lc -lgcc -o "$out/duplex441.elf"
 arm-none-eabi-size "$out/duplex441.elf"
 arm-none-eabi-objcopy -O binary "$out/duplex441.elf" "$out/duplex441.bin"
@@ -155,7 +155,7 @@ clang "${duplex_flags[@]}" -DKOZA_USB_44100 -DKOZA_USB_HOST_TEST -fsanitize=addr
 timeout 10 "$out/duplex441_test"
 arm-none-eabi-gcc -Os -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -ffreestanding -Werror \
     "${duplex_flags[@]}" -DKOZA_USB_44100 -DKOZA_USB_SWITCH -nostdlib -Wl,--gc-sections -T"$board/enum.ld" \
-    "$board"/{enum,duplex}.c "$work/duplex_dcd.c" "$dwc/dwc2_common.c" "${audio_sources[@]}" \
+    "$board"/{enum,port,duplex}.c "$work/duplex_dcd.c" "$dwc/dwc2_common.c" "${audio_sources[@]}" \
     -lc -lgcc -o "$out/duplex_switch.elf"
 arm-none-eabi-size "$out/duplex_switch.elf"
 arm-none-eabi-objcopy -O binary "$out/duplex_switch.elf" "$out/duplex_switch.bin"
@@ -186,7 +186,7 @@ clang -std=c17 -Wall -Wextra -Werror tools/duplex_check.c -lasound -o "$out/dupl
 clang-format --dry-run --Werror "$board/bridge.c"
 arm-none-eabi-gcc -Os -flto -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -ffreestanding -Werror \
     "${duplex_flags[@]}" -DKOZA_USB_BRIDGE -nostdlib -Wl,--gc-sections -T"$board/enum.ld" \
-    "$board"/{enum,duplex,bridge}.c core/pcm.c "$work/duplex_dcd.c" "$dwc/dwc2_common.c" "${audio_sources[@]}" \
+    "$board"/{enum,port,duplex,bridge}.c core/pcm.c "$work/duplex_dcd.c" "$dwc/dwc2_common.c" "${audio_sources[@]}" \
     -lc -lgcc -o "$out/bridge.elf"
 arm-none-eabi-size "$out/bridge.elf"
 arm-none-eabi-objcopy -O binary "$out/bridge.elf" "$out/bridge.bin"
@@ -198,6 +198,22 @@ clang -std=c17 -Wall -Wextra -Werror -Icore -I"$board" -DKOZA_USB_HOST_TEST -fsa
 for reason in nonzero short cancellation; do
     "$out/bridge_test" "$reason"
 done
+
+# koza-headset: USB duplex through the codec engine, output gate closed (M1).
+# The bench loads it with a guard at 0x20006000; see headset.ld.
+clang-format --dry-run --Werror "$board"/{headset,port}.c "$board"/{headset,port}.h
+headset_flags=("${duplex_flags[@]}" -DKOZA_USB_CAPTURE -DKOZA_USB_CAPTURE_HW_RATE -DKOZA_USB_HEADSET
+    -Icore -Iboards/kz-t1)
+arm-none-eabi-gcc -Os -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -ffreestanding -Werror \
+    "${headset_flags[@]}" -DKOZA_SESSION_MS="${KOZA_SESSION_MS:-20000}u" -nostdlib -Wl,--gc-sections \
+    -T"$board/headset.ld" "$board"/{headset,port,duplex,capture_pcm}.c platform/bes3005/{engine,ispi}.c \
+    boards/kz-t1/analog.c "$work/duplex_dcd.c" "$dwc/dwc2_common.c" "${audio_sources[@]}" \
+    -lc -lgcc -o "$out/headset.elf"
+arm-none-eabi-size "$out/headset.elf"
+# headset.ld's RAM region ends at 0x20010000, where the RX slots start.
+arm-none-eabi-nm "$out/headset.elf" | grep ' D koza_report$'
+arm-none-eabi-objcopy -O binary "$out/headset.elf" "$out/headset.bin"
+sha256sum "$out/headset.bin"
 
 # Simulation only. No reset vectors, board startup or physical DCD.
 build_stream_model() {
@@ -215,7 +231,7 @@ build_stream_model continuity_sim -DKOZA_CONTINUITY core/continuity.c
 # Also link the mixer callback with a real DWC2 translation unit.
 arm-none-eabi-gcc -Os -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -ffreestanding -Werror \
     "${duplex_flags[@]}" -DKOZA_USB_BRIDGE -DKOZA_USB_MIXER -DKOZA_USB_EQ -Icore -Iboards/kz-t1 \
-    -nostdlib -Wl,--gc-sections,-Ttext=0x2000a000,-e,koza_usb_main "$board"/{enum,duplex,bridge,speaker}.c \
+    -nostdlib -Wl,--gc-sections,-Ttext=0x2000a000,-e,koza_usb_main "$board"/{enum,port,duplex,bridge,speaker}.c \
     "$work/duplex_dcd.c" "$dwc/dwc2_common.c" "${audio_sources[@]}" boards/kz-t1/io.c \
     core/{pcm,output,equalizer,button,gesture}.c -lc -lgcc -o "$out/controls_link.elf"
 arm-none-eabi-nm "$out/controls_link.elf" > "$work/controls.sym"

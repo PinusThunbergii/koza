@@ -2,6 +2,9 @@
 #include "tusb.h"
 #include "device/dcd.h"
 #include "dwc2_common.h"
+#ifdef KOZA_USB_HEADSET
+#include "headset.h"
+#endif
 
 #ifdef KOZA_USB_MIXER
 #include "speaker.h"
@@ -31,6 +34,10 @@ static const tusb_desc_device_t device = {.bLength = sizeof(tusb_desc_device_t),
                                           .idProduct = 0x4b5c,
                                           .bcdDevice = 0x0100,
                                           .iProduct = 1,
+#ifdef KOZA_USB_HEADSET
+                                          // Live counters, read by the host at enumeration.
+                                          .iSerialNumber = HEADSET_STRING,
+#endif
                                           .bNumConfigurations = 1};
 static const uint8_t config[] = {
     TUD_CONFIG_DESCRIPTOR(1, 3, 0, TOTAL, 0, 100),
@@ -78,6 +85,10 @@ const uint16_t *tud_descriptor_string_cb(uint8_t index, uint16_t lang) {
                                        'D',    'u', 'p', 'l', 'e', 'x'};
     if (!index)
         return language;
+#ifdef KOZA_USB_HEADSET
+    if (index == HEADSET_STRING && lang == language[1])
+        return headset_string();
+#endif
     return index == 1 && lang == language[1] ? product : NULL;
 }
 
@@ -113,6 +124,9 @@ static unsigned head, count;
 static bool sending;
 #ifdef KOZA_USB_CAPTURE
 #include "capture.h"
+#ifdef KOZA_USB_HEADSET
+#include "../engine.h"
+#endif
 #ifdef KOZA_USB_CAPTURE_STATS
 #include "capture_stats.h"
 void capture_report(uint32_t report[24]);
@@ -165,6 +179,9 @@ void koza_duplex_fifo_init(void) {
 #endif
     sending = false;
     head = count = 0;
+#ifdef KOZA_USB_HEADSET
+    engine_flush();
+#endif
 #endif
 }
 
@@ -196,6 +213,10 @@ bool tud_audio_set_itf_cb(uint8_t port, const tusb_control_request_t *r) {
 #endif
 #else
 #ifdef KOZA_USB_CAPTURE
+#ifdef KOZA_USB_HEADSET
+    if (r->wIndex == 2)
+        engine_flush();
+#endif
     if (r->wIndex != 1)
         return true;
     if (r->wValue == 1 && ++session_id == 0)
@@ -252,6 +273,9 @@ bool tud_audio_rx_done_isr(uint8_t port, uint16_t bytes, uint8_t function, uint8
     }
 #ifdef KOZA_USB_BRIDGE
     bridge_packet(stereo);
+#elif defined(KOZA_USB_HEADSET)
+    _Static_assert(sizeof(struct stereo) == 4, "PCM16 stereo frame");
+    engine_play((const struct stereo *)(const void *)stereo, FRAMES);
 #elif !defined(KOZA_USB_CAPTURE)
     if (!sending || count == 3)
         return true;

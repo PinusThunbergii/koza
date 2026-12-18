@@ -1,0 +1,51 @@
+// USB stand-ins for sim/headset.py. Not part of any T1 image.
+#include "../platform/bes3005/usb/capture.h"
+#include "../platform/bes3005/usb/port.h"
+
+static uint32_t start;
+uint32_t sim_connects, sim_disconnects, sim_tasks, sim_blocks;
+
+static uint32_t ticks(void) {
+    return *(volatile const uint32_t *)0x40004004u;
+}
+
+void port_begin(void) {
+    start = ticks();
+}
+
+void port_poll(void) {
+}
+
+uint32_t port_ms(void) {
+    return (start - ticks()) / 16u;
+}
+
+bool port_start(void) {
+    return true;
+}
+
+void port_task(void) {
+    ++sim_tasks;
+}
+
+void port_connect(bool on) {
+    if (on)
+        ++sim_connects;
+    else
+        ++sim_disconnects;
+}
+
+// The host keeps the IN stream open for the whole session.
+uint32_t capture_session(void) {
+    return 1;
+}
+
+bool capture_ready(void) {
+    return true;
+}
+
+bool capture_submit(const int16_t samples[48]) {
+    (void)samples;
+    ++sim_blocks;
+    return true;
+}
