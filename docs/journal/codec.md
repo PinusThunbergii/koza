@@ -1343,3 +1343,15 @@ matched this unit's CRC (otherwise status 36), wrote the calibration-derived
 words and DRE_EN, ran 20 s (RX 493, TX 19751, no drops or underruns, step
 +130 ppm) and restored the loader words (status 0 at both enumerations).
 The sidetone field was set to +12 dB with the gate closed.
+
+### First listening run with the output open (M2) — device 94
+
+`headset_out.bin` (5586858d), with consent. The host played a 1 kHz sine at
+−12 dBFS for 4 s, then silence; the listener spoke afterwards. Digital: no
+faults, drops or underruns over 20 s; DRE words restored; T1 returned to
+stock. The microphone barely picked up the tone (1 kHz amplitude 0.1–2.8
+against a floor near 50), so the recording cannot show whether it played.
+
+Listener: the tone was heard; no click was heard at gate open or close;
+their own voice was heard through the +12 dB sidetone, but the delay was
+unpleasant. Latency was not measured.
