@@ -45,9 +45,10 @@ bool engine_sidetone(uint32_t adc_cfg);
 
 struct engine_stats {
     uint32_t rx_blocks, tx_blocks, underruns, dropped, rate_updates;
-    uint32_t fifo; // mean playback queue depth over the last period, frames
-    uint32_t step; // current TX resampler step, Q30
-    uint32_t howl; // most consecutive RX blocks with a near-full-scale sample
+    uint32_t fifo;          // mean playback queue depth over the last period, frames
+    uint32_t step;          // current TX resampler step, Q30
+    uint32_t howl;          // most consecutive RX blocks with a near-full-scale sample
+    uint32_t last_underrun; // TX block of the last underrun, 0 if none
 };
 void engine_stats(struct engine_stats *stats);
 #endif

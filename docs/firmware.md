@@ -1,0 +1,289 @@
+# How the koza-headset firmware works
+
+koza-headset is the Koza firmware for the KZ T1 headphones (SoC BES3005). It turns
+the T1 into a USB headset: stereo playback and mono recording at 48 kHz, volume
+from the host, transparency (sidetone) from the key.
+
+Status as of 2026-12-18. The firmware runs only as a temporary image in RAM:
+the T1 stock download loader loads and starts it. A session lasts 20 seconds,
+then the T1 returns to the stock firmware. Nothing is written to flash.
+Values in the tables were checked on one T1 unless marked otherwise. Facts about
+registers and their sources are collected in [codec-interface.md](codec-interface.md)
+and [hardware.md](hardware.md); they are not repeated here.
+
+## Startup and memory
+
+1. The bench (`usbval`, outside the repository) loads one block through the stock download loader
+   at address 0x20006000. At the start of the block is the bench watchdog: it
+   reboots the T1 if the image has not returned control within about 55 seconds.
+2. The entry point `koza_usb_main` is at address 0x20006400 (`headset.ld`).
+   The caller provides the stack: it is below 0x2000a000.
+3. The load is laid out as follows:
+
+   | Address | Contents |
+   |---|---|
+   | 0x20006400–0x200077ff | Entry and the code that runs only at start and stop: analog part, DRE, ISPI, engine start and stop |
+   | 0x2000a000–0x2000ffff | The rest of the code, constants and all state. Variable zeros are part of the image itself: there is no C runtime, nothing clears BSS |
+   | 0x20010000 | Four ADC recording slots of 40 ms each (outside the image) |
+
+4. There are no interrupts. Everything runs by polling in one loop.
+5. When done, the image returns control to the download loader. The bench asks
+   the download loader to reboot, and after about 6 s the T1 enumerates again as
+   the stock `be57:0238`.
+
+## The session step by step
+
+`koza_usb_main` in `platform/bes3005/usb/headset.c`:
+
+1. **Timer and report.** `port_begin` starts timekeeping on TIMER0
+   (16 ticks per ms). The `koza_report` report is cleared.
+2. **Pads.** `t1_begin` (`boards/kz-t1/pads.c`) checks that the pads are in
+   the download loader state, and enables the key pull-up (GPIO4) and the
+   LED outputs (GPIO1–3). If the state differs, the session runs without the key and
+   LED.
+3. **USB.** `port_start` takes over the USB controller, already connected, from
+   the download loader (TinyUSB warm start). The FIFOs are not reallocated.
+   The device disconnects from the bus for 250 ms, then reconnects as
+   `cafe:4b5c` "Koza Duplex". USB starts before audio: during the 250 ms
+   disconnect, unserviced DMA chains would run out.
+4. **Analog part** (`t1_analog_begin`, `boards/kz-t1/analog.c`), in
+   order:
+   - check that the codec registers are in the download loader state;
+   - power on (PMU);
+   - check of the headphone unit by the CRC of the calibration record in flash.
+     A different unit gives error 36, and the output will not open;
+   - write the DRE words of this unit;
+   - start the output stage;
+   - microphone power and bias;
+   - enable DRE.
+
+   Each write is read back; the first mismatch gives an error code.
+5. **Engine** (`engine_start`, `platform/bes3005/engine.c`): nine steps
+   to start the codec digital part, the resamplers and two DMA channels (see below).
+6. **Service loop** until the end of the session (20 s from audio start).
+7. **Opening the output.** After 200 ms of operation without errors, `t1_gate(true)`
+   opens the analog output: register 0x86, bit 4. If the engine reports an
+   error, the output closes at once and the loop ends.
+8. **Stop:**
+   - disconnect from USB;
+   - close the output;
+   - DMA plays silence through to the last node;
+   - the codec returns to the download loader state;
+   - DRE, microphone, output stage and power are turned off;
+   - the pads and LED return to their initial state.
+9. **If audio did not start,** the device still stays on USB for
+   2.5 seconds so that the host can read the error codes (see "Diagnostics").
+
+## Main loop
+
+Each pass of the loop:
+
+| Call | What it does |
+|---|---|
+| `port_task` | TinyUSB: control requests, playback and recording ISO packets |
+| `engine_poll` | Extends the DMA chains, fills playback blocks, checks DMA errors, stop and howl, tracks the TX rate |
+| `capture_poll` | Moves recorded samples from the ADC slots to USB, tracks the RX rate |
+| `keys` | Polls the key, switches transparency |
+
+`engine_poll` must be called at least once every 2 ms. On T1 the loop runs
+about 80 000 times per second.
+
+## Playback
+
+```
+Host → USB OUT 0x02 → 512-frame queue → 48-frame blocks → DMA channel 1
+   → codec TX FIFO → TX resampler → DAC → digital gain → output 0x86 → drivers
+```
+
+- **USB.** Audio arrives as USB Audio 2.0: stereo PCM16 48 kHz, 48 frames per
+  millisecond. `engine_play` puts them into a 512-frame queue. Frames beyond
+  capacity are dropped and counted in `dropped`.
+- **DMA.** A chain of 16 nodes of 48 frames each; the engine keeps 8 nodes ahead of
+  the hardware. The last node is always terminal: if the processor hangs,
+  DMA stops instead of repeating old data in a loop.
+- **Underrun.** A block is taken from the queue only if it holds 48
+  frames. Otherwise a block of zeros plays and the `underruns` counter grows. After
+  an underrun, playback waits until the queue again holds 192 frames.
+- **Rate tracking.** The codec resampler converts 48 kHz to the codec rate
+  with the step from register 0xe8. Every 50 ms the engine takes the average
+  queue depth and a PI controller keeps it near 192 frames (4 ms).
+  The integral term finds the ratio of the host and codec clocks, on T1
+  about +50 ppm. After start the step settles in about 9 seconds.
+- **Volume.** The USB control (feature unit) gives 0 to −60 dB in 1 dB steps
+  and mute. `volume_dac_word` (`core/volume.c`) converts the volume into the
+  DAC digital gain word (0x90/0x94, latched via 0x98):
+  - ceiling −24 dB, this is `KOZA_DAC_CEILING` = 258 with 4096 = 0 dB;
+  - until the first volume command from the host the sound is muted;
+  - −24 dB on the host gives a total of about −48 dB: this is the level that
+    was used in all listening sessions.
+- **DAC filters** are the default ones: bypassing the half-band filters shortened the path by
+  0.4–0.7 ms, but changed nothing by ear.
+
+## Recording
+
+```
+Microphone → bias and gain (analog) → ADC → RX resampler → DMA channel 0
+   → slots 4 × 40 ms → 20 bits → PCM16 → USB IN 0x81 → host
+```
+
+- **Microphone.** Power and bias are set by analog registers 0x73 and 0x79.
+  Digital gain is register 0x84, 0 dB.
+- **DMA.** A chain of 8 nodes, one per 40-millisecond slot; the engine
+  keeps 6 nodes ahead. Words are 32-bit, the ADC sample is the low 20 bits.
+- **USB.** `capture_poll` drops the 4 low bits and sends mono PCM16
+  in packets of 48 samples per millisecond.
+- **Rate tracking.** The RX step (register 0xec) changes with the number of
+  unread packets: target 80, that is about 80 ms in the slots, correction within
+  ±26 steps. The update goes through the `ADC_PHASE_UPD` bit (0xe4,
+  bit 8). `ADC_EN` was used before, and the recording clicked 25 times per second.
+- **Recording latency** to the host is about 80 ms. It does not affect
+  transparency: transparency runs inside the codec.
+
+## Transparency (sidetone)
+
+- **How it works.** The codec itself mixes the ADC signal into the DAC; the processor
+  takes no part in this. The level is set by bits 3–7 of register 0x80:
+  gain 36 − 2·code dB, code 31 is off.
+- **Key.** A short press cycles through the levels.
+  - A press counts 0.3 s after release: we wait to see whether a
+    second press follows.
+  - Double press and hold do nothing yet.
+  - Bounce is filtered out over 20 ms (`core/button.c`); presses are recognized by
+    `core/gesture.c`.
+
+  | Level | 0x80 | LED |
+  |---|---|---|
+  | Off | 0x10ff | off |
+  | +6 dB | 0x107f | blue |
+  | +12 dB, at start | 0x1067 | green |
+
+  +18 dB was removed after listening: +6 and +12 dB proved comfortable.
+- **Latency** of transparency is audible at all levels; at +6 dB it is "tolerable, but
+  I'd like it shorter". The absolute latency could not be measured on the bench.
+  Bypassing the filters did not reduce it by ear. We found no other latency settings in this
+  codec.
+
+## Protections
+
+- **The output opens only under three conditions:**
+  - first, 200 ms of engine operation without errors;
+  - the headset unit is identified by its calibration;
+  - DRE is on.
+
+  We always try to close the output, even after an error.
+- **Howl.** If two consecutive 40 ms capture blocks contain a sample
+  above half of ADC full scale, the engine stops with error 68 and the output
+  closes. This triggered on the desk when the earbud lay next to the mic.
+- **DMA stall.** If TX has not advanced within 20 ms, that is error 67.
+  Terminal nodes ensure that DMA stops rather than looping.
+- **Read-back after write.** Every write to the codec and the analog section
+  is read back. A mismatch is an error code; the first code is kept.
+- **Stop order** is the reverse of startup. The download loader words are restored
+  only when the path is quiet. Registers are checked for the download loader state both
+  before startup and after.
+- **The bench watchdog** reboots the T1 if the image does not return.
+
+Error codes:
+
+| Codes | Where |
+|---|---|
+| 30–38 | Analog section startup: ISPI, download loader state, PMU, output stage, mic, unit check (36), DRE |
+| 40, 41 | Opening and closing the output |
+| 42–47 | Analog section stop |
+| 47–58 | Engine startup: mic gain, configuration check (48), download loader state (49), DMA and resampler startup steps |
+| 60, 61 | Writing the RX or TX step |
+| 62–65 | DMA: error or unexpected completion, lost position, chain extension |
+| 66 | Chains did not finish playing at stop |
+| 67 | TX stalled |
+| 68 | Howl |
+| 69–71 | Changing filters, DAC gain or transparency while running |
+
+Code 47 occurs twice: in the engine and in the analog section. These are different
+events; they go into different report words.
+
+## Diagnostics
+
+While a session runs, the USB device serial number is 14 hexadecimal
+words separated by spaces (`headset_string`). The bench client reads them at the start and at the
+end of the session:
+
+| No. | Word |
+|---|---|
+| 1 | First engine error |
+| 2 | First analog section error |
+| 3 | Capture blocks (40 ms each) |
+| 4 | Playback blocks (1 ms each) |
+| 5 | Underruns: count (up to 255) \| number of the last one << 8 |
+| 6 | Dropped frames |
+| 7 | TX step adjustments |
+| 8 | Average queue depth over the last period |
+| 9 | Current TX step, Q30 |
+| 10 | Longest run of capture blocks near full scale (howl) |
+| 11 | Schedule step number (diagnostic builds) |
+| 12 | Loop passes |
+| 13 | DAC gain word |
+| 14 | Key presses << 8 \| transparency level (0xff: no pads) |
+
+No more words fit: the string descriptor length is set by one
+byte, checked by `_Static_assert`. The same report sits in memory in
+`koza_report` and is available to the simulation after the session.
+
+## Builds
+
+CMake builds all images, target `headset_images`. It is run by
+`tools/check-usb.sh`; `tools/tinyusb.sh` prepares TinyUSB 0.21.0.
+
+| Image | What it does |
+|---|---|
+| `headset` | Output closed (M1) |
+| `headset_out` | Working build: output open, transparency, volume, key |
+| `headset_out_dry` | Same, but the output does not open. For quiet checks on the T1 |
+| `headset_latency`, `_dry` | Diagnostics: a schedule of filter modes for measuring latency on the desk |
+| `headset_ab`, `_dry` | Diagnostics: A/B listening to filters |
+
+Builds differ by macros: `KOZA_HEADSET_OUTPUT`, `KOZA_GATE_MS`,
+`KOZA_HEADSET_LATENCY`, `KOZA_HEADSET_AB` and `KOZA_SESSION_MS`.
+
+## Verification
+
+- **`./tools/check.sh`**: host tests, ARM build, Renode, simulation.
+  No T1.
+  - `sim/headset.py` runs the whole image in Unicorn on a model of the codec, DMA,
+    analog section and pads. Scenarios: closed output, analog section
+    error, DMA stall, open output, two key presses,
+    volume, diagnostic build schedules.
+  - The simulation models neither sound nor USB timing.
+- **On the T1** (bench `usbval/t1_headset.py`):
+  - first a quiet `_dry` run checked by counters;
+  - then listening, only with the listener's consent.
+
+  Results are recorded in `docs/journal/codec.md`.
+
+## Code
+
+| File | Layer | Purpose |
+|---|---|---|
+| `platform/bes3005/usb/headset.c` | application | Session, loop, transparency, volume, report |
+| `platform/bes3005/usb/duplex.c` | USB | USB Audio 2.0 descriptors, OUT receive, IN transmit, interface requests |
+| `platform/bes3005/usb/speaker.c` | USB | Feature unit: volume and mute |
+| `platform/bes3005/usb/capture_pcm.c` | USB | ADC slots → PCM16 → USB, RX step |
+| `platform/bes3005/usb/port.c` | USB | Time for TinyUSB, controller warm start, connection |
+| `platform/bes3005/engine.c` | SoC | Codec and DMA: startup, chains, queue, TX step, howl, stop |
+| `platform/bes3005/ispi.c` | SoC | Internal bus to the analog section and PMU |
+| `boards/kz-t1/analog.c` | board | Power, output stage, mic, output 0x86 |
+| `boards/kz-t1/dre.c`, `calibration.c` | board | DRE words of this unit, calibration check by CRC |
+| `boards/kz-t1/pads.c`, `io.c` | board | Pads, key, LED |
+| `core/volume.c`, `button.c`, `gesture.c`, `rx_rate.h`, `tx_rate.h` | core | Pure logic without registers, with host tests |
+
+## Not yet done
+
+- **Operation without the bench.** The image does not start from reset and is not written to
+  flash. The session is limited to 20 seconds.
+- **Other T1 units.** The output opens only on the headset whose
+  calibration the image knows.
+- **44.1 kHz,** equalizer, gestures (double press, hold), media
+  keys over HID.
+- **A noise level report** for the mic and the output. The source of the rustle with
+  the output open has not been found.
+- **The cause of a single queue underrun** in the 2026-12-18 session: in eight
+  quiet runs after it there were no underruns.
