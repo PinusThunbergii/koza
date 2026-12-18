@@ -224,6 +224,11 @@ if(CMAKE_CROSSCOMPILING AND KOZA_TINYUSB_DIR)
     # Long silent session: five minutes, needs the bench's long guard.
     headset_image(headset_long_dry 300000 KOZA_HEADSET_OUTPUT KOZA_GATE_MS=1000000000u)
     headset_image(headset_soak_dry 1800000 KOZA_HEADSET_OUTPUT KOZA_GATE_MS=1000000000u)
+    # Listening with the host's own player: ten minutes, output open.
+    headset_image(headset_music 600000 KOZA_HEADSET_OUTPUT)
+    # Diagnostic: SRAM test outside the image, then a silent session.
+    headset_image(headset_memtest_dry 20000 KOZA_HEADSET_OUTPUT KOZA_HEADSET_MEMTEST
+        KOZA_GATE_MS=1000000u)
     # Diagnostics: the sidetone delay measurement and the listening A/B.
     headset_image(headset_latency 46000 KOZA_HEADSET_OUTPUT KOZA_HEADSET_LATENCY)
     headset_image(headset_latency_dry 46000 KOZA_HEADSET_OUTPUT KOZA_HEADSET_LATENCY

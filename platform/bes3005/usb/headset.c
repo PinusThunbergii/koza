@@ -278,10 +278,39 @@ static void report(void) {
     port_connect(false);
 }
 
+#ifdef KOZA_HEADSET_MEMTEST
+// Diagnostic: is SRAM outside the image real, distinct memory? The SDK gives
+// BEST3005 160 KB at 0x20000000. Below the bench's load address (leaving the
+// first KB, where the SDK puts the ROM's vectors and reboot parameters) and
+// above the RX slots, write each word's own address, then its inverse, and read both
+// back; an alias of another bank fails the first pass. Returns the failing
+// words, saturated at 0xffff, | the first failing address's 1 KB index << 16.
+// The bench guard resets T1 after the session, so nothing here is restored.
+static uint32_t memtest(void) {
+    static const uint32_t ranges[][2] = {{0x20000400u, 0x20005f00u}, {0x20018000u, 0x20028000u}};
+    uint32_t fails = 0, first = 0;
+    for (unsigned pass = 0; pass < 2; pass++) {
+        for (unsigned r = 0; r < 2; r++)
+            for (uint32_t a = ranges[r][0]; a < ranges[r][1]; a += 4)
+                *(volatile uint32_t *)a = pass ? ~a : a;
+        for (unsigned r = 0; r < 2; r++)
+            for (uint32_t a = ranges[r][0]; a < ranges[r][1]; a += 4)
+                if (*(volatile uint32_t *)a != (pass ? ~a : a)) {
+                    if (!fails++)
+                        first = (a - 0x20000000u) >> 10;
+                }
+    }
+    return (fails > 0xffffu ? 0xffffu : fails) | first << 16;
+}
+#endif
+
 void koza_usb_main(void);
 __attribute__((section(".entry"))) void koza_usb_main(void) {
     port_begin();
     koza_report = (struct headset_report){.magic = HEADSET_MAGIC};
+#ifdef KOZA_HEADSET_MEMTEST
+    koza_report.variant = memtest();
+#endif
     // The key needs its pull-up and the LEDs their outputs. Without the
     // loader's pad state, run without them.
     const bool pads = t1_begin(ports);
