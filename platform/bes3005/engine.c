@@ -143,8 +143,10 @@ static void render(struct stereo *out) {
     if (!primed || queue_count < PCM_BLOCK || stopping) {
         for (unsigned i = 0; i < PCM_BLOCK; i++)
             out[i] = (struct stereo){0, 0};
-        if (primed && !stopping)
+        if (primed && !stopping) {
             stats.underruns++;
+            stats.last_underrun = tx_tail;
+        }
         primed = false;
         silent = true;
         return;

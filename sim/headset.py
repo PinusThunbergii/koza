@@ -123,8 +123,8 @@ class Board(engine.Board):
 def main():
     board = Board(build())
     board.session()
-    report = [board.word("koza_report", i) for i in range(18)]
-    magic, fault, afault, usb, ms, loops, variant, rx, tx, under, dropped, rates, fifo, step, howl, taps, level, done = report
+    report = [board.word("koza_report", i) for i in range(19)]
+    magic, fault, afault, usb, ms, loops, variant, rx, tx, under, dropped, rates, fifo, step, howl, last_underrun, taps, level, done = report
     assert magic == 0x4b5a4853 and done == DONE, report
     assert (fault, afault, usb) == (0, 0, 0), report
     assert 1500 <= ms < 1600 and loops > 1000, report
@@ -151,8 +151,8 @@ def main():
     board = Board(build())
     board.analog.pmu = {0x29: 0x0000, 0x2a: 0x0164}
     board.session()
-    report = [board.word("koza_report", i) for i in range(18)]
-    assert report[1:4] == [0, 32, 0] and report[7] == 0 and report[17] == DONE, report
+    report = [board.word("koza_report", i) for i in range(19)]
+    assert report[1:4] == [0, 32, 0] and report[7] == 0 and report[18] == DONE, report
     assert board.word("sim_blocks") == 0
     assert (board.word("sim_connects"), board.word("sim_disconnects")) == (1, 2)
     board.baseline()
@@ -162,8 +162,8 @@ def main():
     board = Board(build())
     board.halt_after = 500
     board.session()
-    report = [board.word("koza_report", i) for i in range(18)]
-    assert report[1:4] == [67, 0, 0] and report[4] < 1000 and report[17] == DONE, report
+    report = [board.word("koza_report", i) for i in range(19)]
+    assert report[1:4] == [67, 0, 0] and report[4] < 1000 and report[18] == DONE, report
     board.baseline()
     board.analog.loader_state(0)
     print(f"PASS headset ends at {report[4]} ms on a stalled DMA (67), loader state restored")
@@ -176,8 +176,8 @@ def main():
     board.cpu.hook_add(UC_HOOK_MEM_WRITE, lambda *a: adc.append(a[4]) if a[2] == engine.ADC else None,
                        begin=engine.ADC, end=engine.ADC + 3)
     board.session()
-    report = [board.word("koza_report", i) for i in range(18)]
-    assert report[1:4] == [0, 0, 0] and report[17] == DONE, report
+    report = [board.word("koza_report", i) for i in range(19)]
+    assert report[1:4] == [0, 0, 0] and report[18] == DONE, report
     gate = [w[3] for w in board.analog.writes if w[2] == 0x86]
     assert gate[:2] == [0x8c00, 0x8c10] and gate[2] == 0x8c00, gate
     assert 0x1067 in adc, [hex(v) for v in adc]
@@ -198,8 +198,8 @@ def main():
     board.cpu.hook_add(UC_HOOK_MEM_WRITE, lambda *a: leds.append(a[4] & 0xe) if a[2] == GPIO else None,
                        begin=GPIO, end=GPIO + 3)
     board.session()
-    report = [board.word("koza_report", i) for i in range(18)]
-    assert report[1:4] == [0, 0, 0] and report[15:17] == [2, 1] and report[17] == DONE, report
+    report = [board.word("koza_report", i) for i in range(19)]
+    assert report[1:4] == [0, 0, 0] and report[16:18] == [2, 1] and report[18] == DONE, report
     levels = [v for v in adc if v in (0x10ff, 0x107f, 0x1067)]
     assert levels == [0x1067, 0x10ff, 0x107f], [hex(v) for v in adc]
     # Green at start, off, blue; the last write turns the LEDs off.
@@ -220,8 +220,8 @@ def main():
     board.cpu.hook_add(UC_HOOK_MEM_WRITE, lambda *a: gains.append(a[4]) if a[2] == gain0 else None,
                        begin=gain0, end=gain0 + 3)
     board.session()
-    report = [board.word("koza_report", i) for i in range(18)]
-    assert report[1:4] == [0, 0, 0] and report[17] == DONE, report
+    report = [board.word("koza_report", i) for i in range(19)]
+    assert report[1:4] == [0, 0, 0] and report[18] == DONE, report
     assert gains == [0, 0xffefe, 0], [hex(v) for v in gains]
     board.baseline()
     board.analog.loader_state(0)
@@ -235,8 +235,8 @@ def main():
                            lambda *a, dac=dac: dac.append(a[4]) if a[2] == engine.DAC else None,
                            begin=engine.DAC, end=engine.DAC + 3)
         board.session()
-        report = [board.word("koza_report", i) for i in range(18)]
-        assert report[1:4] == [0, 0, 0] and report[6] == count and report[17] == DONE, report
+        report = [board.word("koza_report", i) for i in range(19)]
+        assert report[1:4] == [0, 0, 0] and report[6] == count and report[18] == DONE, report
         on = 0x150200 + 7
         bypass = [v for v in dac if v & 0x3800]
         assert bypass == [on | 0x800, on | 0x800, on | 0x1800, on | 0x1800], [hex(v) for v in dac]

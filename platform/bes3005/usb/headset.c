@@ -72,7 +72,8 @@ const uint16_t *headset_string(void) {
                                    t1_analog_status(),
                                    st.rx_blocks,
                                    st.tx_blocks,
-                                   st.underruns,
+                                   st.underruns > 255u ? 255u | st.last_underrun << 8
+                                                       : st.underruns | st.last_underrun << 8,
                                    st.dropped,
                                    st.rate_updates,
                                    st.fifo,

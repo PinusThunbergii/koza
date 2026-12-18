@@ -23,7 +23,8 @@ extern struct headset_report koza_report;
 // volume, 0 = muted. Applied to the DAC digital gain below a fixed ceiling.
 void headset_volume(uint32_t q15);
 // USB string descriptor HEADSET_STRING, readable while the session runs:
-// engine fault, analog fault, RX blocks, TX blocks, underruns, dropped
+// engine fault, analog fault, RX blocks, TX blocks, underruns (count, capped
+// at 255, | TX block of the last one << 8), dropped
 // frames, TX rate updates, mean playback queue depth, TX step, howl blocks,
 // filter variant, loop count, DAC gain word, and key taps << 8 | transparency
 // level, in hex.

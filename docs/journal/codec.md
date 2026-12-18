@@ -1455,3 +1455,17 @@ was heard; +6 and +12 dB were preferred; the delay at +6 dB is "терпимо, 
 
 Decision: +18 dB is dropped; the key steps off, +6, +12 dB, starting at +12.
 The single underrun is open.
+
+## The single TX underrun — 2026-12-18
+
+The engine now records the TX block of the last underrun, and the serial
+number carries it in the underrun word (count, capped at 255, | block << 8).
+Eight silent runs of `headset_out_dry` (devices 70-105, host volume -24 dB,
+4 s tone, 12 s client, 20 s session) gave no underrun at all.
+
+Likely cause, not confirmed: the client ends with `snd_pcm_drop` and the
+host stops the OUT packets before SET_INTERFACE 0 reaches the device, so the
+queue can run dry in between and the engine counts it. The listening run had
+the gate open and key taps, which the dry runs lack. The next audible run
+will show the block of any underrun; one near the end of the client's 12 s
+would confirm the stream-end race.
