@@ -15,15 +15,15 @@
 
 ## Order of work
 
-1. **Hardware sidetone.** Works on the T1: your own voice is heard through the codec, without the processor ([journal](docs/journal/codec.md#codec-sidetone-on-t1--2026-12-18)). Levels off, +6, +12 dB from the key, start at +12. Latency is a property of the codec: bypassing the DAC filters did not reduce it by ear, and the absolute value cannot be measured on the bench. The software monitor was removed ([ADR 0003](docs/adr/0003-hardware-scope.md)).
+1. **Hardware sidetone.** Works on the T1: your own voice is heard through the codec, without the processor ([journal](docs/journal/codec.md#codec-sidetone-on-t1--2026-12-18)). Levels off, +6, +12, +18 dB from the key, start at +12; on howl the protection turns off transparency, not the session. Latency is a property of the codec: bypassing the DAC filters did not reduce it by ear, and the absolute value cannot be measured on the bench. The software monitor was removed ([ADR 0003](docs/adr/0003-hardware-scope.md)).
 2. **One `koza-headset` image in the repository.** The firmware run on T1 is built in koza (`tools/check-usb.sh`, `build/usb/headset.bin`) without `sed` patches to the koza sources. The bench only loads the finished image (`t1_headset.py`).
    - [x] M1: analog part, continuous codec duplex, USB duplex at 48 kHz, output closed. 20 s on T1 without errors, losses or dropouts ([journal](docs/journal/codec.md#koza-headset-m1-on-t1--2026-12-18)).
    - [x] M2: output opened with the DRE words of this unit. On T1 the tone is audible, no clicks, the voice through sidetone is audible, but the latency is unpleasant ([journal](docs/journal/codec.md#first-listening-run-with-the-output-open-m2--device-94)).
    - [x] M3: USB volume to DAC gain (ceiling −24 dB), transparency from the key (off, +6, +12 dB, LED), media keys over HID (double press: Play/Pause, hold: next track), equalizer with preset selection from the host, build via CMake. Tested on the T1, including by ear. 44.1 kHz postponed: the image memory is almost exhausted, and hosts resample audio to 48 kHz themselves.
 3. **Analog output.** Power on and off without clicks, mute, volume, power-up order.
 4. **Acceptance 0.1.** 30 minutes of duplex each on Linux and Pixel 7a without dropouts or buffer drift. Linux, output closed: 30 minutes without errors, losses or underruns (2026-12-18, `headset_soak_dry`). Repeat with the PipeWire monitor and find the earlier 1024-frame jumps.
-5. **Processing.** Limiter and output limit, recording noise suppression.
-6. **Control.** Settings protocol, HID media keys, gestures.
+5. **Processing.** Limiter and output limit, capture noise suppression. A 50/60 Hz mains hum filter on the mic (request of 2026-12-19).
+6. **Control.** Settings protocol, HID media keys, gestures. Transparency level as a separate protocol setting, from the host, like the equalizer preset (request of 2026-12-19).
 7. **Permanent install and app.**
 
 ## How we test
