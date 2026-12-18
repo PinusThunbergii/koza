@@ -203,14 +203,14 @@ done
 # The bench loads it with a guard at 0x20006000; see headset.ld.
 clang-format --dry-run --Werror "$board"/{headset,port}.c "$board"/{headset,port}.h
 headset_flags=("${duplex_flags[@]}" -DKOZA_USB_CAPTURE -DKOZA_USB_CAPTURE_HW_RATE -DKOZA_USB_HEADSET
-    -Icore -Iboards/kz-t1)
+    -DKOZA_USB_MIXER -Icore -Iboards/kz-t1)
 build_headset() {
     local name=$1
     shift
     arm-none-eabi-gcc -Os -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -ffreestanding -Werror \
         "${headset_flags[@]}" -DKOZA_SESSION_MS="${KOZA_SESSION_MS:-20000}u" "$@" -nostdlib \
-        -Wl,--gc-sections -T"$board/headset.ld" "$board"/{headset,port,duplex,capture_pcm}.c \
-        platform/bes3005/{engine,ispi}.c boards/kz-t1/{analog,dre,calibration}.c "$work/duplex_dcd.c" \
+        -Wl,--gc-sections -T"$board/headset.ld" "$board"/{headset,port,duplex,capture_pcm,speaker}.c \
+        core/volume.c platform/bes3005/{engine,ispi}.c boards/kz-t1/{analog,dre,calibration}.c "$work/duplex_dcd.c" \
         "$dwc/dwc2_common.c" "${audio_sources[@]}" -lc -lgcc -o "$out/$name.elf"
     arm-none-eabi-size "$out/$name.elf"
     arm-none-eabi-objcopy -O binary "$out/$name.elf" "$out/$name.bin"

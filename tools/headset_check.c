@@ -176,6 +176,40 @@ static int exercise(snd_pcm_t *in, snd_pcm_t *out) {
     return report(rx, WINDOW);
 }
 
+// HEADSET_VOLUME_DB sets the card's playback volume in dB (0 = full) and
+// unmutes it, through the first mixer element that has a playback volume.
+static int set_volume(const char *card) {
+    const char *db = getenv("HEADSET_VOLUME_DB");
+    if (!db)
+        return 0;
+    snd_mixer_t *mixer = NULL;
+    int err = snd_mixer_open(&mixer, 0);
+    if (err >= 0)
+        err = snd_mixer_attach(mixer, card);
+    if (err >= 0)
+        err = snd_mixer_selem_register(mixer, NULL, NULL);
+    if (err >= 0)
+        err = snd_mixer_load(mixer);
+    snd_mixer_elem_t *elem = NULL;
+    if (err >= 0)
+        for (elem = snd_mixer_first_elem(mixer); elem && !snd_mixer_selem_has_playback_volume(elem);
+             elem = snd_mixer_elem_next(elem)) {
+        }
+    if (err >= 0 && !elem)
+        err = -ENOENT;
+    if (err >= 0)
+        err = snd_mixer_selem_set_playback_dB_all(elem, atol(db) * 100, 0);
+    if (err >= 0 && snd_mixer_selem_has_playback_switch(elem))
+        err = snd_mixer_selem_set_playback_switch_all(elem, 1);
+    if (err >= 0)
+        fprintf(stderr, "OBS volume %s dB on %s\n", db, snd_mixer_selem_get_name(elem));
+    else
+        fprintf(stderr, "OBS volume not set: %s\n", snd_strerror(err));
+    if (mixer)
+        snd_mixer_close(mixer);
+    return err;
+}
+
 int main(int argc, char **argv) {
     if (argc == 2 && !strcmp(argv[1], "--self-test")) {
         for (int i = 0; i < WINDOW; i++)
@@ -195,6 +229,9 @@ int main(int argc, char **argv) {
         return 2;
     }
     char name[32];
+    snprintf(name, sizeof name, "hw:%d", card);
+    if (set_volume(name) < 0)
+        return 1;
     snprintf(name, sizeof name, "hw:%d,0", card);
     sine();
     snd_pcm_t *in = NULL, *out = NULL;

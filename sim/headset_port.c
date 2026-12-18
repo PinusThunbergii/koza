@@ -1,9 +1,12 @@
 // USB stand-ins for sim/headset.py. Not part of any T1 image.
 #include "../platform/bes3005/usb/capture.h"
+#include "../platform/bes3005/usb/headset.h"
 #include "../platform/bes3005/usb/port.h"
 
 static uint32_t start;
 uint32_t sim_connects, sim_disconnects, sim_tasks, sim_blocks;
+// A host volume request: at task sim_volume_at, set sim_volume_q15.
+uint32_t sim_volume_at, sim_volume_q15;
 
 static uint32_t ticks(void) {
     return *(volatile const uint32_t *)0x40004004u;
@@ -29,7 +32,8 @@ bool port_start(void) {
 }
 
 void port_task(void) {
-    ++sim_tasks;
+    if (++sim_tasks == sim_volume_at)
+        headset_volume(sim_volume_q15);
 }
 
 void port_connect(bool on) {

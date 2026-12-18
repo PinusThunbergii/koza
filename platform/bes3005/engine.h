@@ -36,6 +36,13 @@ bool engine_tx_silent(void);
 // divides the TX step by 2^shift for the bypassed stages. Fault 69 on failure.
 bool engine_variant(uint32_t dac_bits, uint32_t adc_cfg, unsigned shift);
 
+// Change the DAC digital gain (0x90/0x94, latched through 0x98) while
+// running. Fault 70 if a write does not read back.
+bool engine_dac_gain(uint32_t word);
+// Replace the ADC config 0x80, for example to change the sidetone gain,
+// while running. Fault 71 if the write does not read back.
+bool engine_sidetone(uint32_t adc_cfg);
+
 struct engine_stats {
     uint32_t rx_blocks, tx_blocks, underruns, dropped, rate_updates;
     uint32_t fifo; // mean playback queue depth over the last period, frames

@@ -17,10 +17,13 @@ struct headset_report {
     uint32_t done; // written last
 };
 extern struct headset_report koza_report;
+// Playback volume from the USB feature unit: linear gain, 32768 = full
+// volume, 0 = muted. Applied to the DAC digital gain below a fixed ceiling.
+void headset_volume(uint32_t q15);
 // USB string descriptor HEADSET_STRING, readable while the session runs:
 // engine fault, analog fault, RX blocks, TX blocks, underruns, dropped
 // frames, TX rate updates, mean playback queue depth, TX step, howl blocks,
-// filter variant and loop count, in hex.
+// filter variant, loop count and DAC gain word, in hex.
 enum { HEADSET_STRING = 4 };
 const uint16_t *headset_string(void);
 #endif

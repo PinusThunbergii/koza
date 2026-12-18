@@ -37,7 +37,7 @@ def build(*flags, session=1500):
                         f"{usb}/headset.c", f"{usb}/capture_pcm.c", "sim/headset_port.c",
                         "platform/bes3005/engine.c", "platform/bes3005/ispi.c",
                         "boards/kz-t1/analog.c", "boards/kz-t1/dre.c",
-                        "boards/kz-t1/calibration.c", "-lc", "-lgcc", "-o", elf],
+                        "boards/kz-t1/calibration.c", "core/volume.c", "-lc", "-lgcc", "-o", elf],
                        cwd=ROOT, check=True)
         sections = subprocess.check_output(["arm-none-eabi-objdump", "-h", elf], text=True)
         assert ".entry" in sections
@@ -168,6 +168,23 @@ def main():
     print("PASS headset output session: DRE on, gate opened after 200 ms and closed, "
           "sidetone +12 dB, loader state restored")
 
+
+    # USB volume: muted until the host sets it, then the DAC gain follows,
+    # capped at the -24 dB ceiling.
+    board = Board(build("-DKOZA_HEADSET_OUTPUT", "-DKOZA_USB_MIXER"))
+    board.put(board.symbols["sim_volume_at"], 500)
+    board.put(board.symbols["sim_volume_q15"], 32768)
+    gains = []
+    gain0 = engine.CODEC + 0x90
+    board.cpu.hook_add(UC_HOOK_MEM_WRITE, lambda *a: gains.append(a[4]) if a[2] == gain0 else None,
+                       begin=gain0, end=gain0 + 3)
+    board.session()
+    report = [board.word("koza_report", i) for i in range(16)]
+    assert report[1:4] == [0, 0, 0] and report[15] == DONE, report
+    assert gains == [0, 0xffefe, 0], [hex(v) for v in gains]
+    board.baseline()
+    board.analog.loader_state(0)
+    print("PASS headset volume: muted at start, full volume gives the -24 dB ceiling 0xffefe")
 
     # Latency and listening builds: every step is applied in order, none faults.
     for flag, count in (("-DKOZA_HEADSET_LATENCY", 7), ("-DKOZA_HEADSET_AB", 9)):

@@ -1,6 +1,10 @@
 // UAC2 playback master. The USB polling loop owns the control state.
 #include "speaker.h"
+#ifdef KOZA_USB_HEADSET
+#include "headset.h"
+#else
 #include "bridge.h"
+#endif
 
 enum { MUTE = 0x100, VOLUME = 0x200, CUR = 1, RANGE = 2, MAX_ATTENUATION = 60 };
 static uint8_t muted = 1;
@@ -16,7 +20,11 @@ static const uint16_t gain[] = {
 _Static_assert(sizeof gain / sizeof gain[0] == MAX_ATTENUATION + 1, "gain steps");
 
 void speaker_apply(void) {
+#ifdef KOZA_USB_HEADSET
+    headset_volume(muted ? 0 : gain[attenuation]);
+#else
     bridge_gain(muted ? 0 : gain[attenuation]);
+#endif
 }
 
 bool speaker_get(uint8_t port, const tusb_control_request_t *r) {

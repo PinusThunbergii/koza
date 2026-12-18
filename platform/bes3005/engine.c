@@ -411,6 +411,28 @@ bool engine_variant(uint32_t dac_bits, uint32_t adc_cfg, unsigned shift) {
     return true;
 }
 
+bool engine_dac_gain(uint32_t word) {
+    if (!running || stopping || status || word >= (1u << 20))
+        return false;
+    if (!set(GAIN_UPDATE, 0) || !set(GAIN0, word) || !set(GAIN1, word) || !set(GAIN_UPDATE, 1)) {
+        fail(70);
+        return false;
+    }
+    cfg.dac_gain = word;
+    return true;
+}
+
+bool engine_sidetone(uint32_t adc_cfg) {
+    if (!running || stopping || status || (adc_cfg & ~0x1fffu) || (adc_cfg & 7u) != 7u)
+        return false;
+    if (!set(ADC, adc_cfg)) {
+        fail(71);
+        return false;
+    }
+    cfg.adc_cfg = adc_cfg;
+    return true;
+}
+
 static void rx_build(uint32_t seq) {
     rx_node(seq);
 }
