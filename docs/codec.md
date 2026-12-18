@@ -1016,3 +1016,40 @@ the gate closed before trying the shorter schedule with sound. A
 simulated DMA clock cannot establish the real processing margin. The
 impulse offset excludes codec filters, FIFO alignment and the acoustic
 path. The 5 ms end-to-end target remains unverified.
+
+### Estimating the codec and acoustic path
+
+The impulse test starts at the input to the digital monitor. A separate
+loopback experiment could estimate how much delay the rest of the path
+adds. A driver emits a known short marker while the microphone return
+to the driver stays disabled. Both DMA streams must use the same 48 kHz
+timeline and a known frame origin. The microphone samples stay in RAM.
+
+`core/monitor_delay.c` provides the template and offline estimator.
+There is no device playback command in this helper. Its template uses
+127 signed eight-frame pulses with zero mean. The output scale is a
+bench decision. One measurement consumes and clears 2,024 signed
+20-bit samples held in 8,096 bytes. The reference marker starts at
+TX frame 48 relative to the first RX frame. Run the search after DMA
+stops, outside the audio deadline.
+
+The estimator searches for the strongest absolute correlation. It
+rejects clipping, weak matches, peaks at or before the marker origin,
+the far search boundary, and a competing peak at least two thirds
+as strong outside one chip. Three successful observations must agree
+in polarity and span no more than two frames. Their median is the
+estimated lag. A zero return means no reliable measurement.
+
+At 48 kHz, divide the lag in frames by 48 for milliseconds. The lag
+includes the DAC and ADC paths, transducers, air travel, filter phase
+and any TX/RX alignment error. Adding the digital scheduling offset
+gives a bench estimate for the same geometry and clock settings. This
+cannot separate air travel from filter delay, identify electrical
+feedthrough or establish the delay perceived by a wearer.
+
+**Synthetic results only.** Host tests recovered ten noisy lags from
+1 to 959 frames and rejected ambiguous echoes. In a separate Cortex-M4
+simulation a 141-frame delay followed by two low-pass sections gave
+141, 142, 143 and 144 frames for poles at 12, 8, 4 and 2 kHz. A 1 kHz
+pole pair yielded no estimate with the same injected noise. No marker
+has been emitted on T1.
