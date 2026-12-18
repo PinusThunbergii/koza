@@ -187,7 +187,7 @@ def main():
           "sidetone +12 dB, loader state restored")
 
 
-    # Transparency: two key taps step the sidetone +12 -> +18 dB -> off, the
+    # Transparency: two key taps step the sidetone +12 dB -> off -> +6 dB, the
     # LED follows, and the pads return to the loader state at the end.
     board = Board(build("-DKOZA_HEADSET_OUTPUT"))
     board.presses = [(400, 500), (1000, 1100)]
@@ -199,16 +199,16 @@ def main():
                        begin=GPIO, end=GPIO + 3)
     board.session()
     report = [board.word("koza_report", i) for i in range(18)]
-    assert report[1:4] == [0, 0, 0] and report[15:17] == [2, 0] and report[17] == DONE, report
-    levels = [v for v in adc if v in (0x10ff, 0x107f, 0x1067, 0x104f)]
-    assert levels == [0x1067, 0x104f, 0x10ff], [hex(v) for v in adc]
-    # Green at start, red, off; the last write turns the LEDs off.
+    assert report[1:4] == [0, 0, 0] and report[15:17] == [2, 1] and report[17] == DONE, report
+    levels = [v for v in adc if v in (0x10ff, 0x107f, 0x1067)]
+    assert levels == [0x1067, 0x10ff, 0x107f], [hex(v) for v in adc]
+    # Green at start, off, blue; the last write turns the LEDs off.
     changes = [v for i, v in enumerate(leds) if i == 0 or v != leds[i - 1]]
-    assert changes == [4, 8, 0], leds
+    assert changes == [4, 0, 2, 0], leds
     assert board.pads_idle()
     board.baseline()
     board.analog.loader_state(0)
-    print("PASS headset key taps step the sidetone +12 -> +18 dB -> off, LED follows, pads restored")
+    print("PASS headset key taps step the sidetone +12 dB -> off -> +6 dB, LED follows, pads restored")
 
     # USB volume: muted until the host sets it, then the DAC gain follows,
     # capped at the -24 dB ceiling.
