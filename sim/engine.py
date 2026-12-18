@@ -204,8 +204,9 @@ def ramp(start, count):
     return [((start + i) & 0x7fff, -((start + i) & 0x7fff)) for i in range(count)]
 
 
-def duplex(image, ratio, seconds):
-    """USB delivers `ratio` times the nominal rate, by model time."""
+def duplex(image, ratio, seconds, pause=None):
+    """USB delivers `ratio` times the nominal rate, by model time. `pause`
+    is (start ms, length ms) during which the host sends nothing."""
     board = Board(image)
     assert board.call("start", 0) == 0
     played = 0
@@ -217,7 +218,7 @@ def duplex(image, ratio, seconds):
         board.advance(16)
         while fed < board.ms:
             fed += 1
-            if 200 <= fed < stop_feed:
+            if 200 <= fed < stop_feed and not (pause and pause[0] <= fed < sum(pause)):
                 owed += 48 * ratio
         n = int(owed)
         owed -= n
@@ -225,8 +226,12 @@ def duplex(image, ratio, seconds):
             board.play(ramp(played, n))
             played += n
         assert board.call("poll") == 0, board.ms
+        # Depth samples, leaving out 2 s after a pause while the queue refills.
         if board.ms % 50 == 0 and board.ms < stop_feed:
-            depth.append(board.stats()["fifo"])
+            if pause and pause[0] <= board.ms < pause[0] + 2000:
+                depth.append(None)
+            else:
+                depth.append(board.stats()["fifo"])
     stats = board.stats()
     assert board.call("stop") == 0
     board.baseline()
@@ -239,9 +244,11 @@ def duplex(image, ratio, seconds):
     gaps = sum(1 for a, b in zip(audio, audio[1:]) if b and b != (a + 1) & 0x7fff)
     assert stats["rx_blocks"] >= seconds * 25 - 10 and stats["tx_blocks"] >= seconds * 1000 - 200
     assert stats["rate_updates"] > 0 and stats["dropped"] == 0, stats
-    assert gaps <= stats["underruns"] and stats["underruns"] <= 1, (gaps, stats)
+    # The host stops sending 400 ms before the end without closing the
+    # stream: the empty queue then is not an underrun. A pause mid-stream is.
+    assert stats["underruns"] == (1 if pause else 0) and gaps <= stats["underruns"], (gaps, stats)
     # After the first 4 s the mean depth stays near the 192-frame target.
-    settled = depth[80:]
+    settled = [d for d in depth[80:] if d is not None]
     assert settled and max(abs(d - 192) for d in settled) <= 64, (min(settled), max(settled))
     # RX words arrive in order in the last completed slots.
     last = board.rx_word // 1920  # the drain after stop keeps RX running
@@ -258,6 +265,7 @@ def main():
     image = build()
     for ratio in (1.015, 0.985, 1.0002):
         duplex(image, ratio, 10)
+    duplex(image, 1.0, 8, pause=(5000, 30))
 
     board = Board(image)
     board.halt = True  # DMA stops moving: the chain must not run past its end

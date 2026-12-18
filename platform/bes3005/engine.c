@@ -77,6 +77,10 @@ static unsigned queue_head, queue_count;
 static struct engine_config cfg;
 static unsigned status;
 static bool running, stopping, silent, primed;
+// TX block of an empty queue not yet known to be an underrun: it counts only
+// if playback data arrives again. A host that stops sending before closing
+// the stream empties the queue too, and that is not a fault.
+static uint32_t starved;
 static uint32_t rx_active, rx_tail, tx_active, tx_tail, tx_step, last_rate, last_progress;
 static uint32_t depth_sum, depth_polls;
 // TX rate control: Q30 step per frame of mean depth error, and the integral
@@ -143,10 +147,8 @@ static void render(struct stereo *out) {
     if (!primed || queue_count < PCM_BLOCK || stopping) {
         for (unsigned i = 0; i < PCM_BLOCK; i++)
             out[i] = (struct stereo){0, 0};
-        if (primed && !stopping) {
-            stats.underruns++;
-            stats.last_underrun = tx_tail;
-        }
+        if (primed && !stopping)
+            starved = tx_tail ? tx_tail : 1;
         primed = false;
         silent = true;
         return;
@@ -309,6 +311,7 @@ static bool start_dma(void) {
 bool engine_start(const struct engine_config *config) {
     status = 0;
     stats = (struct engine_stats){0};
+    starved = 0;
     depth_sum = depth_polls = 0;
     trim = 0;
     tx_shift = howl_blocks = 0;
@@ -480,6 +483,11 @@ void engine_poll(void) {
 }
 
 void engine_play(const struct stereo *frames, unsigned count) {
+    if (starved) {
+        stats.underruns++;
+        stats.last_underrun = starved;
+        starved = 0;
+    }
     for (unsigned i = 0; i < count; i++) {
         if (queue_count == QUEUE) {
             stats.dropped += count - i;
@@ -491,6 +499,7 @@ void engine_play(const struct stereo *frames, unsigned count) {
 }
 
 void engine_flush(void) {
+    starved = 0; // the host closed the stream
     queue_head = queue_count = 0;
     primed = false;
 }

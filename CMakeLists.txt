@@ -221,6 +221,8 @@ if(CMAKE_CROSSCOMPILING AND KOZA_TINYUSB_DIR)
     headset_image(headset 20000)
     headset_image(headset_out 20000 KOZA_HEADSET_OUTPUT)
     headset_image(headset_out_dry 20000 KOZA_HEADSET_OUTPUT KOZA_GATE_MS=1000000u)
+    # Long silent session: five minutes, needs the bench's long guard.
+    headset_image(headset_long_dry 300000 KOZA_HEADSET_OUTPUT KOZA_GATE_MS=1000000000u)
     # Diagnostics: the sidetone delay measurement and the listening A/B.
     headset_image(headset_latency 46000 KOZA_HEADSET_OUTPUT KOZA_HEADSET_LATENCY)
     headset_image(headset_latency_dry 46000 KOZA_HEADSET_OUTPUT KOZA_HEADSET_LATENCY
