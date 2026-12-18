@@ -81,6 +81,7 @@ class Board:
         self.tx = []        # halfwords delivered to the codec FIFO
         self.rx_word = 0    # next word the ADC produces
         self.halt = False
+        self.loud = False
         cpu.hook_add(UC_HOOK_MEM_WRITE, self.on_write, begin=CODEC, end=CODEC + 4095)
         cpu.hook_add(UC_HOOK_MEM_WRITE, self.on_dma, begin=DMA, end=DMA + 4095)
         cpu.hook_add(UC_HOOK_MEM_READ, self.on_timer, begin=TIMER, end=TIMER + 3)
@@ -149,7 +150,9 @@ class Board:
             else:
                 dst = self.get(base + 4)
                 assert self.get(base) == FIFO and control & (1 << 27)
-                words = [(self.rx_word + i) & 0xfffff for i in range(take)]
+                # Below half scale (the engine's howl threshold) unless loud.
+                words = ([0x7ffff] * take if self.loud else
+                         [(self.rx_word + i) & 0x3ffff for i in range(take)])
                 self.cpu.mem_write(dst, struct.pack(f"<{take}I", *words))
                 self.rx_word += take
                 self.put(base + 4, dst + 4*take)
@@ -179,8 +182,9 @@ class Board:
 
     def stats(self):
         self.call("stats", STATS)
-        keys = ("rx_blocks", "tx_blocks", "underruns", "dropped", "rate_updates", "fifo", "step")
-        return dict(zip(keys, struct.unpack("<7I", self.cpu.mem_read(STATS, 28))))
+        keys = ("rx_blocks", "tx_blocks", "underruns", "dropped", "rate_updates", "fifo", "step",
+                "howl")
+        return dict(zip(keys, struct.unpack("<8I", self.cpu.mem_read(STATS, 32))))
 
     def play(self, frames):
         data = b"".join(struct.pack("<hh", left, right) for left, right in frames)
@@ -244,7 +248,7 @@ def duplex(image, ratio, seconds):
     assert board.rx_word % 1920 == 0 and last >= stats["rx_blocks"]
     for block in range(last - 4, last):
         words = struct.unpack("<1920I", board.cpu.mem_read(RX_SLOTS + (block % 4) * 7680, 7680))
-        assert all(((block * 1920 + i) & 0xfffff) == w for i, w in enumerate(words)), block
+        assert all(((block * 1920 + i) & 0x3ffff) == w for i, w in enumerate(words)), block
     ppm = round((ratio - 1) * 1e6)
     print(f"PASS engine {seconds} s duplex at {ppm:+d} ppm USB clock: depth "
           f"{min(settled)}..{max(settled)} after 4 s, step {stats['step']:#x}, gaps {gaps}")
@@ -268,6 +272,18 @@ def main():
     assert board.call("stop") == 67  # the first fault is kept
     board.baseline()
     print("PASS engine reports a stalled DMA within", ms, "ms")
+
+    board = Board(image)
+    assert board.call("start", 0) == 0
+    board.loud = True  # samples reach full scale: a feedback howl
+    status = 0
+    while board.ms < 200 and not status:
+        board.advance(16)
+        status = board.call("poll")
+    detected = board.ms
+    assert status == 68 and detected <= 100 and board.call("stop") == 68, (status, detected)
+    board.baseline()
+    print(f"PASS engine stops a full-scale howl at {detected} ms (68)")
 
 
 if __name__ == "__main__":

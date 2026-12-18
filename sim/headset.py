@@ -24,14 +24,14 @@ STACK = 0x2000a000
 DONE = 0x444f4e45
 
 
-def build(*flags):
+def build(*flags, session=1500):
     with tempfile.TemporaryDirectory() as tmp:
         elf = Path(tmp) / "headset.elf"
         usb = "platform/bes3005/usb"
         subprocess.run(["arm-none-eabi-gcc", "-std=c17", "-Os", "-mcpu=cortex-m4", "-mthumb",
                         "-mfloat-abi=soft", "-ffreestanding", "-nostdlib", "-Wall", "-Wextra",
                         "-Werror", "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections",
-                        "-DKOZA_USB_CAPTURE_HW_RATE", "-DKOZA_SESSION_MS=1500u", f"-I{usb}",
+                        "-DKOZA_USB_CAPTURE_HW_RATE", f"-DKOZA_SESSION_MS={session}u", f"-I{usb}",
                         analog.UNIT_CRC, *flags,
                         "-Iboards/kz-t1", "-Icore", f"-T{usb}/headset.ld",
                         f"{usb}/headset.c", f"{usb}/capture_pcm.c", "sim/headset_port.c",
@@ -105,8 +105,8 @@ class Board(engine.Board):
 def main():
     board = Board(build())
     board.session()
-    report = [board.word("koza_report", i) for i in range(14)]
-    magic, fault, afault, usb, ms, loops, rx, tx, under, dropped, rates, fifo, step, done = report
+    report = [board.word("koza_report", i) for i in range(16)]
+    magic, fault, afault, usb, ms, loops, variant, rx, tx, under, dropped, rates, fifo, step, howl, done = report
     assert magic == 0x4b5a4853 and done == DONE, report
     assert (fault, afault, usb) == (0, 0, 0), report
     assert 1500 <= ms < 1600 and loops > 1000, report
@@ -133,8 +133,8 @@ def main():
     board = Board(build())
     board.analog.pmu = {0x29: 0x0000, 0x2a: 0x0164}
     board.session()
-    report = [board.word("koza_report", i) for i in range(14)]
-    assert report[1:4] == [0, 32, 0] and report[6] == 0 and report[13] == DONE, report
+    report = [board.word("koza_report", i) for i in range(16)]
+    assert report[1:4] == [0, 32, 0] and report[7] == 0 and report[15] == DONE, report
     assert board.word("sim_blocks") == 0
     assert (board.word("sim_connects"), board.word("sim_disconnects")) == (1, 2)
     board.baseline()
@@ -144,8 +144,8 @@ def main():
     board = Board(build())
     board.halt_after = 500
     board.session()
-    report = [board.word("koza_report", i) for i in range(14)]
-    assert report[1:4] == [67, 0, 0] and report[4] < 1000 and report[13] == DONE, report
+    report = [board.word("koza_report", i) for i in range(16)]
+    assert report[1:4] == [67, 0, 0] and report[4] < 1000 and report[15] == DONE, report
     board.baseline()
     board.analog.loader_state(0)
     print(f"PASS headset ends at {report[4]} ms on a stalled DMA (67), loader state restored")
@@ -158,8 +158,8 @@ def main():
     board.cpu.hook_add(UC_HOOK_MEM_WRITE, lambda *a: adc.append(a[4]) if a[2] == engine.ADC else None,
                        begin=engine.ADC, end=engine.ADC + 3)
     board.session()
-    report = [board.word("koza_report", i) for i in range(14)]
-    assert report[1:4] == [0, 0, 0] and report[13] == DONE, report
+    report = [board.word("koza_report", i) for i in range(16)]
+    assert report[1:4] == [0, 0, 0] and report[15] == DONE, report
     gate = [w[3] for w in board.analog.writes if w[2] == 0x86]
     assert gate[:2] == [0x8c00, 0x8c10] and gate[2] == 0x8c00, gate
     assert 0x1067 in adc, [hex(v) for v in adc]
@@ -167,6 +167,22 @@ def main():
     board.analog.loader_state(0)
     print("PASS headset output session: DRE on, gate opened after 200 ms and closed, "
           "sidetone +12 dB, loader state restored")
+
+
+    # Latency build: every filter variant is applied in order, none faults.
+    board = Board(build("-DKOZA_HEADSET_OUTPUT", "-DKOZA_HEADSET_LATENCY",
+                        "-DKOZA_VARIANT_MS=100u", session=2500))
+    dac = []
+    board.cpu.hook_add(UC_HOOK_MEM_WRITE, lambda *a: dac.append(a[4]) if a[2] == engine.DAC else None,
+                       begin=engine.DAC, end=engine.DAC + 3)
+    board.session()
+    report = [board.word("koza_report", i) for i in range(16)]
+    assert report[1:4] == [0, 0, 0] and report[6] == 8 and report[15] == DONE, report
+    on = 0x150200 + 7
+    assert [v for v in dac if v & 0x3800] == [on | 0x800, on | 0x1800, on | 0x3800], [hex(v) for v in dac]
+    board.baseline()
+    board.analog.loader_state(0)
+    print("PASS headset latency build applies 8 filter variants and restores the loader state")
 
 
 if __name__ == "__main__":

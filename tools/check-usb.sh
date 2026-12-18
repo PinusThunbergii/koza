@@ -220,6 +220,8 @@ build_headset() {
 build_headset headset
 build_headset headset_out -DKOZA_HEADSET_OUTPUT
 build_headset headset_out_dry -DKOZA_HEADSET_OUTPUT -DKOZA_GATE_MS=1000000u
+# Diagnostic: eight codec filter variants, 4 s each, for the sidetone delay.
+KOZA_SESSION_MS=36000 build_headset headset_latency -DKOZA_HEADSET_OUTPUT -DKOZA_HEADSET_LATENCY
 # headset.ld's RAM region ends at 0x20010000, where the RX slots start.
 arm-none-eabi-nm "$out/headset.elf" | grep ' D koza_report$'
 arm-none-eabi-objcopy -O binary "$out/headset.elf" "$out/headset.bin"
@@ -228,6 +230,8 @@ sha256sum "$out/headset.bin"
 clang-format --dry-run --Werror tools/headset_check.c
 clang -std=c17 -Wall -Wextra -Werror tools/headset_check.c -lasound -lm -o "$out/headset_check"
 "$out/headset_check" --self-test
+clang -std=c17 -Wall -Wextra -Werror -DHEADSET_SECONDS=35 tools/headset_check.c -lasound -lm \
+    -o "$out/headset_check35"
 
 # Simulation only. No reset vectors, board startup or physical DCD.
 build_stream_model() {
