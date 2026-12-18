@@ -1535,3 +1535,14 @@ The engine now counts an empty queue as an underrun only when playback data
 arrives again; `engine_flush` (the host closing the stream) drops it. The
 simulation checks both: no underrun when the host stops 400 ms early, one
 for a 30 ms pause mid-stream.
+
+## Thirty-minute session — 2026-12-18
+
+`headset_soak_dry` (gate closed), bench guard 31 min, host client 1,790 s of
+playback and capture at host volume -24 dB. Device 12: 1,800 s, no engine or
+analog fault, 1,800,721 TX and 45,012 RX blocks, no underrun, nothing
+dropped, no capture gap (longest zero run 19 frames), 360 rate updates. The
+image returned and the stock firmware came back. After the client closed,
+the final serial showed the DAC word 0xffffa and the nominal TX step, which
+suggests the desktop sound server reopened the card with its own volume in
+the last seconds; not investigated.

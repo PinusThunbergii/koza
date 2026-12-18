@@ -21,7 +21,7 @@
    - [x] M2: output opened with the DRE words of this unit. On T1 the tone is audible, no clicks, the voice through sidetone is audible, but the latency is unpleasant ([journal](docs/journal/codec.md#first-listening-run-with-the-output-open-m2--device-94)).
    - [x] M3: USB volume to DAC gain (ceiling −24 dB), transparency from the key (off, +6, +12 dB, LED), media keys over HID (double press: Play/Pause, hold: next track), equalizer with preset selection from the host, build via CMake. Tested on the T1, including by ear. 44.1 kHz postponed: the image memory is almost exhausted, and hosts resample audio to 48 kHz themselves.
 3. **Analog output.** Power on and off without clicks, mute, volume, power-up order.
-4. **0.1 acceptance.** 30 minutes of duplex each on Linux and Pixel 7a without dropouts or buffer drift. Repeat with the PipeWire monitor and find the earlier 1024-frame jumps.
+4. **Acceptance 0.1.** 30 minutes of duplex each on Linux and Pixel 7a without dropouts or buffer drift. Linux, output closed: 30 minutes without errors, losses or underruns (2026-12-18, `headset_soak_dry`). Repeat with the PipeWire monitor and find the earlier 1024-frame jumps.
 5. **Processing.** Limiter and output limit, recording noise suppression.
 6. **Control.** Settings protocol, HID media keys, gestures.
 7. **Permanent install and app.**
