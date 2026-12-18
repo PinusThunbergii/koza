@@ -287,7 +287,7 @@ CMake builds all images, target `headset_images`. It is run by
 | `headset` | Output closed (M1) |
 | `headset_out` | Working build: output open, transparency, volume, key, media |
 | `headset_out_dry` | Same, but the output does not open. For quiet checks on the T1 |
-| `headset_long_dry` | Like `headset_out_dry`, but with a 5-minute session |
+| `headset_long_dry`, `headset_soak_dry` | Like `headset_out_dry`, but with 5- and 30-minute sessions |
 | `headset_latency`, `_dry` | Diagnostics: a schedule of filter modes for measuring latency on the desk |
 | `headset_ab`, `_dry` | Diagnostics: A/B listening to filters |
 
