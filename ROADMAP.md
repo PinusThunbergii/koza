@@ -130,6 +130,7 @@ Stage numbers group tasks. The current order of work for the T1 is as follows.
 - [x] Check on T1 the time margin with a two-block offset. Fast completed the run; latency and jitter are audible, the volume is not sufficient.
 - [x] Check [keeping 20 bits and gain changes on a quiet and a strong tone](docs/codec.md#preserving-weak-signals-through-the-live-monitor) in the model.
 - [x] Check in the model [24-sample blocks](docs/codec.md#half-millisecond-monitor-blocks), the 1 ms offset, the stop on lateness and the guard durations.
+- [x] Compare [41 frequencies and 900 Smooth sessions each](docs/codec.md#frequency-sweep-and-repeated-monitor-trials) at both block sizes on synthetic input.
 - [ ] Measure the DMA time margin on T1 with 24-sample blocks, the output closed and zero TX.
 - [ ] Assess on T1 the clarity and volume of Smooth with the microphone in its normal position.
 - [x] Check [latency estimation from a short marker](docs/codec.md#estimating-the-codec-and-acoustic-path) on synthetic signals with noise and reflections.
