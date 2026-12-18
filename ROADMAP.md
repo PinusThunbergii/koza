@@ -16,7 +16,10 @@
 ## Order of work
 
 1. **Hardware sidetone.** Works on T1: your own voice is heard through the codec, without the processor ([journal](docs/journal/codec.md#codec-sidetone-on-t1--2026-12-18)). Remaining: default volume around +12…+18 dB and steps from the key, digital microphone gain 0 dB instead of −20 dB, measure the latency and check whether the codec filter modes reduce it. The software monitor is removed ([ADR 0003](docs/adr/0003-hardware-scope.md)).
-2. **One `koza-headset` image in the repository.** The firmware run on T1 is built in koza with CMake: USB duplex, DAC, microphone, EQ, sidetone. No `sed` patches and no sources from the bench. The bench only loads the finished image.
+2. **One `koza-headset` image in the repository.** The firmware run on T1 is built in koza (`tools/check-usb.sh`, `build/usb/headset.bin`) without `sed` patches to the koza sources. The bench only loads the finished image (`t1_headset.py`).
+   - [x] M1: analog part, continuous codec duplex, USB duplex at 48 kHz, output closed. 20 s on T1 without errors, losses or dropouts ([journal](docs/journal/codec.md#koza-headset-m1-on-t1--2026-12-18)).
+   - [ ] M2: open the output (DRE words of this unit, volume), one listening session.
+   - [ ] M3: sidetone with steps from the key, EQ, gestures, 44.1 kHz; build with CMake.
 3. **Analog output.** Power on and off without clicks, mute, volume, power-up order.
 4. **0.1 acceptance.** 30 minutes of duplex each on Linux and Pixel 7a without dropouts or buffer drift. Repeat with the PipeWire monitor and find the earlier 1024-frame jumps.
 5. **Processing.** Limiter and output limit, recording noise suppression.

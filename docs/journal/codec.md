@@ -1312,3 +1312,25 @@ loud". No rustle or rattle was mentioned. Asked afterwards, the listener
 said the delay is smaller than with the CPU monitor. It has not been
 measured.
 
+## koza-headset M1 on T1 — 2026-12-18
+
+Image `build/usb/headset.bin` (platform/bes3005/usb/headset.c): ISPI and
+analog start, the continuous duplex engine, USB duplex at 48 kHz, output
+gate closed. Bench client `t1_headset.py` (usbval); host check
+`tools/headset_check.c` plays a 1 kHz digital sine at −12 dBFS and records
+the microphone for 12 s. Counters come from the USB serial number at both
+enumerations. All runs were silent; no listener.
+
+| Device | Image | Result |
+|---|---|---|
+| 67 | 935da0e7 | Analog start and stop clean (status 0). Engine fault 62 (DMA TC) before the host enumerated: `dcd_init` keeps the bus detached for 250 ms while the 8 ms TX chain ran out. Reproduced in `sim/headset.py` once the stub waited too. Fixed by starting USB before the engine |
+| 70, 74 | 6a37ad45 | Engine ran 20 s: RX 493 blocks, TX 19712. First run: the host opened the ALSA card too early (client fault). Second: host check passed, but 880 playback frames were dropped: the proportional-only TX control (about 20 ppm per frame, at most 0.45 %) let the 512-frame queue fill |
+| 78 | 61ad98a4 | PI control on the mean queue depth, target 192 frames. No drops, no underruns. Final TX step 0x4189b694, +50 ppm from nominal. Microphone 36–69 RMS with a 26-frame run of exact zeros |
+| 82 | 61ad98a4 | Same; raw capture saved. Zero runs of 8–17 frames recur every 1920 frames (198 runs, spacing 1920): one per RX block, when `capture_set_step` rewrites the RX step |
+| 86 | ca580b43 | RX step update through 0xe4 bit 8 (ADC_PHASE_UPD) instead of bit 6 (ADC_EN). Periodic zero runs gone (35 short runs, no 1920 spacing). Microphone floor 5–12 RMS instead of 30–60. No faults, drops or underruns |
+
+The bench's RX step change (0x8f, write 0xec, 0xcf) cleared ADC_EN, which
+restarts the RX resampler: about 15 zero samples and a ramp at every
+update, 25 times a second. Every earlier capture that tracked the RX rate
+in hardware carried this artefact, including the CPU monitor runs where
+listeners reported rustle. Whether it explains the rustle was not tested.

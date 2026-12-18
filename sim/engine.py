@@ -179,8 +179,8 @@ class Board:
 
     def stats(self):
         self.call("stats", STATS)
-        keys = ("rx_blocks", "tx_blocks", "underruns", "dropped", "rate_updates", "fifo")
-        return dict(zip(keys, struct.unpack("<6I", self.cpu.mem_read(STATS, 24))))
+        keys = ("rx_blocks", "tx_blocks", "underruns", "dropped", "rate_updates", "fifo", "step")
+        return dict(zip(keys, struct.unpack("<7I", self.cpu.mem_read(STATS, 28))))
 
     def play(self, frames):
         data = b"".join(struct.pack("<hh", left, right) for left, right in frames)
@@ -200,26 +200,29 @@ def ramp(start, count):
     return [((start + i) & 0x7fff, -((start + i) & 0x7fff)) for i in range(count)]
 
 
-def main():
-    image = build()
+def duplex(image, ratio, seconds):
+    """USB delivers `ratio` times the nominal rate, by model time."""
     board = Board(image)
     assert board.call("start", 0) == 0
     played = 0
     owed = 0.0
     fed = board.ms
-    while board.ms < 6000:
+    stop_feed = seconds * 1000 - 400
+    depth = []
+    while board.ms < seconds * 1000:
         board.advance(16)
-        # USB delivers 0.2 percent more than nominal, by model time.
         while fed < board.ms:
             fed += 1
-            if 200 <= fed < 5600:
-                owed += 48 * 1.002
+            if 200 <= fed < stop_feed:
+                owed += 48 * ratio
         n = int(owed)
         owed -= n
         if n:
             board.play(ramp(played, n))
             played += n
         assert board.call("poll") == 0, board.ms
+        if board.ms % 50 == 0 and board.ms < stop_feed:
+            depth.append(board.stats()["fifo"])
     stats = board.stats()
     assert board.call("stop") == 0
     board.baseline()
@@ -230,16 +233,27 @@ def main():
     audio = left[first - 1:]
     # Contiguous ramp: each frame follows the previous one unless TX underran.
     gaps = sum(1 for a, b in zip(audio, audio[1:]) if b and b != (a + 1) & 0x7fff)
-    assert stats["rx_blocks"] >= 140 and stats["tx_blocks"] >= 5800, stats
+    assert stats["rx_blocks"] >= seconds * 25 - 10 and stats["tx_blocks"] >= seconds * 1000 - 200
     assert stats["rate_updates"] > 0 and stats["dropped"] == 0, stats
     assert gaps <= stats["underruns"] and stats["underruns"] <= 1, (gaps, stats)
+    # After the first 4 s the mean depth stays near the 192-frame target.
+    settled = depth[80:]
+    assert settled and max(abs(d - 192) for d in settled) <= 64, (min(settled), max(settled))
     # RX words arrive in order in the last completed slots.
     last = board.rx_word // 1920  # the drain after stop keeps RX running
     assert board.rx_word % 1920 == 0 and last >= stats["rx_blocks"]
     for block in range(last - 4, last):
         words = struct.unpack("<1920I", board.cpu.mem_read(RX_SLOTS + (block % 4) * 7680, 7680))
         assert all(((block * 1920 + i) & 0xfffff) == w for i, w in enumerate(words)), block
-    print("PASS engine 6 s duplex at +0.2 % USB clock", stats, "gaps", gaps)
+    ppm = round((ratio - 1) * 1e6)
+    print(f"PASS engine {seconds} s duplex at {ppm:+d} ppm USB clock: depth "
+          f"{min(settled)}..{max(settled)} after 4 s, step {stats['step']:#x}, gaps {gaps}")
+
+
+def main():
+    image = build()
+    for ratio in (1.015, 0.985, 1.0002):
+        duplex(image, ratio, 10)
 
     board = Board(image)
     board.halt = True  # DMA stops moving: the chain must not run past its end

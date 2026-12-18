@@ -215,6 +215,10 @@ arm-none-eabi-nm "$out/headset.elf" | grep ' D koza_report$'
 arm-none-eabi-objcopy -O binary "$out/headset.elf" "$out/headset.bin"
 sha256sum "$out/headset.bin"
 
+clang-format --dry-run --Werror tools/headset_check.c
+clang -std=c17 -Wall -Wextra -Werror tools/headset_check.c -lasound -lm -o "$out/headset_check"
+"$out/headset_check" --self-test
+
 # Simulation only. No reset vectors, board startup or physical DCD.
 build_stream_model() {
     local name=$1

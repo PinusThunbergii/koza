@@ -99,12 +99,13 @@ class Board(engine.Board):
 def main():
     board = Board(build())
     board.session()
-    report = [board.word("koza_report", i) for i in range(13)]
-    magic, fault, afault, usb, ms, loops, rx, tx, under, dropped, rates, fifo, done = report
+    report = [board.word("koza_report", i) for i in range(14)]
+    magic, fault, afault, usb, ms, loops, rx, tx, under, dropped, rates, fifo, step, done = report
     assert magic == 0x4b5a4853 and done == DONE, report
     assert (fault, afault, usb) == (0, 0, 0), report
     assert 1500 <= ms < 1600 and loops > 1000, report
-    assert rx >= 35 and tx >= 1450 and dropped == 0, report
+    # The first 250 ms go to the USB detach before the engine starts.
+    assert rx >= 29 and tx >= 1200 and dropped == 0, report
     # Each 40 ms RX block becomes 40 USB packets of 48 samples.
     blocks = board.word("sim_blocks")
     assert blocks >= 40 * (rx - 3), (blocks, rx)
@@ -126,8 +127,8 @@ def main():
     board = Board(build())
     board.analog.pmu = {0x29: 0x0000, 0x2a: 0x0164}
     board.session()
-    report = [board.word("koza_report", i) for i in range(13)]
-    assert report[1:4] == [0, 32, 0] and report[6] == 0 and report[12] == DONE, report
+    report = [board.word("koza_report", i) for i in range(14)]
+    assert report[1:4] == [0, 32, 0] and report[6] == 0 and report[13] == DONE, report
     assert board.word("sim_blocks") == 0
     assert (board.word("sim_connects"), board.word("sim_disconnects")) == (1, 2)
     board.baseline()
@@ -137,8 +138,8 @@ def main():
     board = Board(build())
     board.halt_after = 500
     board.session()
-    report = [board.word("koza_report", i) for i in range(13)]
-    assert report[1:4] == [67, 0, 0] and report[4] < 1000 and report[12] == DONE, report
+    report = [board.word("koza_report", i) for i in range(14)]
+    assert report[1:4] == [67, 0, 0] and report[4] < 1000 and report[13] == DONE, report
     board.baseline()
     board.analog.loader_state(0)
     print(f"PASS headset ends at {report[4]} ms on a stalled DMA (67), loader state restored")
