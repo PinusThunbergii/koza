@@ -770,3 +770,36 @@ The listener preferred the 6× middle copy and described it as clean.
 This preference applies to delayed playback with the drivers on the
 desk. The test separates capture and playback, so it cannot assess
 feedback in live monitoring or establish a level for earphone use.
+
+### Predicting monitor levels in 1 ms blocks
+
+The 250 ms echo can inspect a whole vowel before choosing the gain.
+A live path must decide much sooner. The bench helper in
+`core/monitor_level.h` processes each completed block of 48 microphone
+samples in place. It stores gain and a timer across calls. It neither
+queues an extra block nor changes the three-block scheduling offset.
+Actual acoustic latency remains unmeasured.
+
+Use the isolated microphone contribution at the same mixer setting as
+the echo probe. Both use `core/monitor_gain.h` to select the largest
+Q8 gain within the RMS and peak limits. The prediction applies the
+same final scaling and truncation as the preferred middle echo.
+For each block the maximum predicted RMS is 4,608 PCM16 units and the
+peak ceiling is 13,824. Stereo disagreement or input magnitude at least
+1,024 latches a fault and clears the block. Reset before starting over.
+
+Gain reduction applies to the whole current block. Increases are
+interpolated over its samples and limited to 1/16 per millisecond.
+When a block drops below RMS 8, the previous boost can persist for up
+to 10 ms to avoid treating a low-frequency zero crossing as silence.
+The hold never overrides the peak ceiling. A quiet block with 48 samples
+cannot have a magnitude greater than 55, even if all its energy occurs
+in a single sample.
+
+In host simulation a 150 Hz sine with peak 25 at the helper input gave
+about 3,441 RMS after settling. The same test at 1 kHz gave 3,832.
+A low-frequency crest can fill a whole millisecond, so the per-block
+RMS bound can attenuate it more than the 250 ms echo would.
+A separate ARM simulation checked zero TX, a closed analog output,
+aggregate levels and cleanup on errors. The predictor's output is
+discarded after measurement. It provides no acoustic feedback control.

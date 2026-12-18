@@ -1,6 +1,7 @@
 #ifndef KOZA_ECHO48_H
 #define KOZA_ECHO48_H
 #include "pcm.h"
+#include "monitor_gain.h"
 
 // Bench only. Capture the last quarter second of a 1.5 s prompt.
 // Repeat it three times with equal gaps. Discard all input during playback.
@@ -22,25 +23,8 @@ static inline void echo48_clear(volatile struct echo48 *p) {
     p->gain_q8 = 0;
 }
 
-// One gain per clip, at most 6x. Leave low-level background alone.
-// Target RMS 128 before tapers with a peak ceiling of 384.
 static inline unsigned echo48_gain(uint64_t energy, unsigned peak) {
-    if (!peak)
-        return 256;
-    unsigned hi = 384u * 256 / peak;
-    if (hi > 1536)
-        hi = 1536;
-    if (energy < 8u * 8 * ECHO48_COUNT)
-        return hi < 256 ? hi : 256;
-    unsigned lo = 0;
-    while (lo < hi) {
-        unsigned mid = (lo + hi + 1) / 2;
-        if (energy * mid * mid <= UINT64_C(128) * 128 * ECHO48_COUNT * 256 * 256)
-            lo = mid;
-        else
-            hi = mid - 1;
-    }
-    return lo;
+    return monitor_gain_q8(energy, peak, ECHO48_COUNT);
 }
 
 // Start with zeroed state. On error mute the block and clear before reuse.
