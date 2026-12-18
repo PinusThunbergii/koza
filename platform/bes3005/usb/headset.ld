@@ -1,10 +1,11 @@
 /* The bench loads one contiguous blob from 0x20006000: its guard, this
  * entry and start/stop code, then zeros up to 0x2000a000 that become the caller's stack. Code
- * and state follow at 0x2000a000. The engine's RX slots start at 0x20010000. */
+ * and state follow at 0x2000a000. The engine's RX slots start at 0x20018000, in
+ * SRAM that a write and read-back test on T1 found real (docs/hardware.md). */
 ENTRY(koza_usb_main)
 MEMORY {
     START (rx) : ORIGIN = 0x20006400, LENGTH = 0x1400
-    RAM (rwx) : ORIGIN = 0x2000a000, LENGTH = 0x6000
+    RAM (rwx) : ORIGIN = 0x2000a000, LENGTH = 0xe000
 }
 PHDRS { code PT_LOAD FLAGS(5); state PT_LOAD FLAGS(6); }
 SECTIONS {

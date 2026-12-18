@@ -215,7 +215,7 @@ for name in headset headset_out headset_out_dry headset_long_dry headset_soak_dr
     arm-none-eabi-size "$out/$name.elf"
     sha256sum "$out/$name.bin"
 done
-# headset.ld's RAM region ends at 0x20010000, where the RX slots start.
+# headset.ld's RAM region ends at 0x20018000, where the RX slots start.
 arm-none-eabi-nm "$out/headset.elf" | grep ' D koza_report$'
 
 clang-format --dry-run --Werror tools/headset_check.c

@@ -64,7 +64,7 @@ static volatile uint32_t *const dma = (volatile uint32_t *)0x40130000u;
 static volatile uint32_t *const rx_ch = (volatile uint32_t *)0x40130100u;
 static volatile uint32_t *const tx_ch = (volatile uint32_t *)0x40130120u;
 // RX slots live outside the image, as on the bench (40 ms each).
-static volatile uint32_t *const rx_slots = (volatile uint32_t *)0x20010000u;
+static volatile uint32_t *const rx_slots = (volatile uint32_t *)0x20018000u;
 
 struct node {
     uint32_t source, dest, next, control;
@@ -380,8 +380,19 @@ static void adjust_tx(void) {
     }
 }
 
-// Feedback guard: two consecutive 40 ms RX blocks with a sample above half
-// of the 20-bit range end the session, which closes the output gate.
+// Whether ADC config routes channel 0 to the DAC at an audible gain: bit 11
+// takes the sidetone from the unused channel 1, and gain code 31 mutes it.
+static bool sidetone_on(uint32_t adc_cfg) {
+    return !(adc_cfg & 0x800u) && ((adc_cfg >> 3) & 31u) != 31u;
+}
+
+// Feedback guard. Without the CPU in the loop, feedback can only run through
+// the codec sidetone, so two consecutive 40 ms RX blocks with a sample above
+// half of the 20-bit range mute the sidetone and the session goes on; loud
+// music leaking into the microphone must not end playback. With the sidetone
+// already off, only HOWL_STOP consecutive loud blocks (1 s) end the session,
+// which closes the output gate.
+enum { HOWL_MUTE = 2, HOWL_STOP = 25 };
 static bool howl(void) {
     if (!rx_active || howl_checked == rx_active)
         return true;
@@ -393,12 +404,27 @@ static bool howl(void) {
         loud = sample > HOWL || sample < -HOWL;
     }
     howl_blocks = loud ? howl_blocks + 1 : 0;
-    stats.howl = howl_blocks > stats.howl ? howl_blocks : stats.howl;
-    if (howl_blocks >= 2) {
+    if (howl_blocks > (stats.howl & 0xffffu))
+        stats.howl = (stats.howl & ~0xffffu) | howl_blocks;
+    if (howl_blocks >= HOWL_MUTE && sidetone_on(cfg.adc_cfg)) {
+        const uint32_t muted = cfg.adc_cfg | 0xf8u;
+        if (!set(ADC, muted)) {
+            fail(68);
+            return false;
+        }
+        cfg.adc_cfg = muted;
+        if (stats.howl < 0xffff0000u)
+            stats.howl += 0x10000u;
+        howl_blocks = 0;
+    } else if (howl_blocks >= HOWL_STOP) {
         fail(68);
         return false;
     }
     return true;
+}
+
+uint32_t engine_adc_cfg(void) {
+    return cfg.adc_cfg;
 }
 
 bool engine_variant(uint32_t dac_bits, uint32_t adc_cfg, unsigned shift) {

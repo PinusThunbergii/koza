@@ -24,8 +24,9 @@ and [hardware.md](hardware.md); they are not repeated here.
    | Address | Contents |
    |---|---|
    | 0x20006400–0x200077ff | Entry and the code that runs only at start and stop: analog part, DRE, ISPI, engine start and stop |
-   | 0x2000a000–0x2000ffff | Remaining code, constants and all state. Zero values of variables are part of the image itself: there is no C runtime, nobody clears BSS. In the working build about 150 bytes are free |
-   | 0x20010000 | Four ADC recording slots of 40 ms each (outside the image) |
+   | 0x2000a000–0x20017fff | Remaining code, constants and all state. Zero values of variables are part of the image itself: there is no C runtime, nobody clears BSS. Until 2026-12-19 the region ended at 0x2000ffff and was almost completely full |
+   | 0x20018000–0x2001f7ff | Four ADC capture slots of 40 ms each (outside the image) |
+   | 0x2001f800–0x20027fff | Free. A memory test on the T1 confirmed that the RAM here is real |
 
 4. Koza does not use interrupts; everything works by polling in one loop.
    The only interrupt is the bench watchdog SysTick every 100 ms: it
@@ -120,7 +121,7 @@ Host → USB OUT 0x02 → 512-frame queue → 48-frame blocks → DMA channel 1
 - **Volume.** The USB control (feature unit) gives 0 to −60 dB in 1 dB steps
   and mute. `volume_dac_word` (`core/volume.c`) converts the volume into the
   DAC digital gain word (0x90/0x94, latched via 0x98):
-  - ceiling `KOZA_DAC_CEILING` = 852 with 4096 = 0 dB (−13.6 dB on the SDK scale): the same as the −25.5 dB ceiling written in this T1's stock firmware, on its own scale. With the earlier 258 (−24 dB) full volume was not loud enough;
+  - ceiling `KOZA_DAC_CEILING` = 1704 with 4096 = 0 dB (−7.6 dB on the SDK scale): 6 dB above the −25.5 dB ceiling written in this T1's patched stock firmware, on its own scale. With 258 (−24 dB) and 852 (same as stock) full volume was not loud enough; the listener asked for another +6 dB;
   - until the first volume command from the host the sound is muted;
   - −24 dB on the host gives a total of about −48 dB: this is the level that
     was used in all listening sessions.
@@ -178,8 +179,11 @@ Microphone → bias and gain (analog) → ADC → RX resampler → DMA channel 0
   | Off | 0x10ff | off |
   | +6 dB | 0x107f | blue |
   | +12 dB, at start | 0x1067 | green |
+  | +18 dB | 0x104f | red |
 
-  +18 dB was removed after listening: +6 and +12 dB proved comfortable.
+  +18 dB was first removed (in quiet, +6 and +12 dB are more convenient), then returned: under
+  loud music +12 dB is not enough. If the howl protection turned off
+  transparency, the level becomes "off" and the LED goes out.
 - **Latency** of transparency is audible at all levels; at +6 dB it is "tolerable, but
   I'd like it shorter". The absolute latency could not be measured on the bench.
   Bypassing the filters did not reduce it by ear. We found no other latency settings in this
@@ -220,9 +224,14 @@ Microphone → bias and gain (analog) → ADC → RX resampler → DMA channel 0
   - DRE is on.
 
   We always try to close the output, even after an error.
-- **Howl.** If two consecutive 40 ms capture blocks contain a sample
-  above half of ADC full scale, the engine stops with error 68 and the output
-  closes. This triggered on the desk when the earbud lay next to the mic.
+- **Howl.** Without the processor in the loop, feedback is possible only through
+  transparency. If two consecutive 40 ms capture blocks contain
+  a sample above half of ADC full scale while transparency is on, the engine turns
+  it off and the music keeps playing; the count of such turn-offs is in the upper 16 bits
+  of the `howl` word. If transparency is already off, a loud recording (for example,
+  music from the earbud next to the mic) stops the engine with error 68 only
+  after one second of continuous full scale. The earlier protection (immediate stop)
+  triggered on the desk when the earbud lay next to the mic.
 - **DMA stall.** If TX has not advanced within 20 ms, that is error 67.
   Terminal nodes ensure that DMA stops rather than looping.
 - **Read-back after write.** Every write to the codec and the analog section

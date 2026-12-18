@@ -1579,3 +1579,28 @@ already written into this T1's stock firmware, translated from the stock
 table's scale (see hardware.md). Device 25, `headset_out_dry` at host volume
 0 dB with the gate closed: the DAC word read 0xffcac (1,047,724) as
 intended, no fault. Not yet heard.
+
+## Music at the stock cap, then 6 dB more — 2026-12-18/19
+
+Second ten-minute music session, ceiling 852 (device 31): 600 s, no fault, no
+underrun, nothing dropped; the DAC word sat at 0xffcac, so the listener ran
+the desktop volume at full. Howl statistic 1 again. Listener: louder, still
+not enough at full volume, "maybe +6 dB"; at full volume +12 dB transparency
+is too weak under the music.
+
+Changes, at the listener's request:
+
+- Ceiling 1704 (-7.6 dB SDK scale), 6 dB above the stock cap.
+- Transparency levels off, +6, +12 and +18 dB again (LED red for +18).
+- The howl guard no longer ends the session while the sidetone is on: two
+  loud 40 ms capture blocks mute the sidetone and playback goes on (count in
+  the howl word's high 16 bits); with the sidetone off, only a second of
+  full-scale capture ends the session (68). Louder music leaking into the
+  microphone must not stop playback.
+- The image outgrew 0x20010000 by 16 bytes. The RX slots move to
+  0x20018000 (SRAM proven by the memory test) and the RAM region grows to
+  0x20018000.
+
+Device 33, `headset_out_dry` at host 0 dB with the gate closed: DAC word
+0xff958 as intended, capture without gaps from the moved slots (longest zero
+run 3 frames), no fault. Not yet heard.
