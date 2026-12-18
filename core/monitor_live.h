@@ -2,6 +2,9 @@
 #define KOZA_MONITOR_LIVE_H
 
 #include "monitor_level.h"
+#ifdef KOZA_MONITOR_SMOOTH
+#include "monitor_smooth.h"
+#endif
 
 // Finite 48 kHz bench trial. Feed only the isolated microphone contribution.
 // Start with zero state and call once per completed 1 ms block. On failure
@@ -9,7 +12,11 @@
 enum { LIVE_MS = 12000, LIVE_PEAK = LEVEL_PEAK / 2, LIVE_RMS = 2304, LIVE_FADE_MS = 20 };
 enum live_stop { LIVE_OK, LIVE_INPUT, LIVE_BOUND, LIVE_TONE, LIVE_LOUD, LIVE_END };
 struct monitor_live {
+#ifdef KOZA_MONITOR_SMOOTH
+    struct monitor_smooth_level level;
+#else
     struct monitor_level level;
+#endif
     unsigned elapsed;
     unsigned tonal_ms;
     unsigned loud_ms;
@@ -49,13 +56,25 @@ static inline bool monitor_live_process(struct monitor_live *s, struct stereo b[
     if (s->elapsed >= LIVE_MS)
         return monitor_live_mute(s, b, LIVE_END);
     unsigned start;
+#ifdef KOZA_MONITOR_SMOOTH
+    if (!monitor_smooth_prepare(&s->level, b, &start))
+        return monitor_live_mute(s, b, LIVE_INPUT);
+    int change = (int)s->level.gain_q8 - (int)start;
+#else
     if (!monitor_level_prepare(&s->level, b, &start))
         return monitor_live_mute(s, b, LIVE_INPUT);
     unsigned rise = s->level.gain_q8 - start;
+#endif
     unsigned energy = 0;
     for (unsigned i = 0; i < PCM_BLOCK; i++) {
+#ifdef KOZA_MONITOR_SMOOTH
+        int gain = (int)start + change * (int)(i + 1) / PCM_BLOCK;
+        // 18 times the Q4 signal. Truncate only at the final PCM16 output.
+        int y = b[i].left * gain * 9 / (8 * 256);
+#else
         int gain = (int)(start + rise * (i + 1) / PCM_BLOCK);
         int y = (b[i].left * gain / 256) * 3 / 2 * 12;
+#endif
         if (y > LIVE_PEAK || y < -LIVE_PEAK)
             return monitor_live_mute(s, b, LIVE_BOUND);
         unsigned edge = s->elapsed < LIVE_MS / 2 ? s->elapsed * PCM_BLOCK + i

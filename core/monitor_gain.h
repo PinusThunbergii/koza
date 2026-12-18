@@ -3,14 +3,14 @@
 #include <stdint.h>
 
 // One gain per window. Leave low-level background alone.
-// Target RMS 128 before tapers with a peak ceiling of 384.
-// Input is at most 12,000 samples with magnitudes below 1024.
-// This keeps both sides of the squared RMS comparison within uint64_t.
-static inline unsigned monitor_gain_limited_q8(uint64_t energy, unsigned peak, unsigned frames,
-                                               unsigned min_rms, unsigned max_q8) {
+// PCM16 windows have at most 12,000 magnitudes below 1024. The Q4
+// monitor uses at most 48 magnitudes below 16384 with gain at most 12.
+// Both squared RMS comparisons fit in uint64_t.
+static inline unsigned monitor_gain_bound_q8(uint64_t energy, unsigned peak, unsigned frames,
+                                             unsigned min_rms, unsigned max_q8, unsigned rms) {
     if (!peak)
-        return 256;
-    unsigned hi = 384u * 256 / peak;
+        return min_rms ? 256 : max_q8;
+    unsigned hi = 3 * rms * 256 / peak;
     if (hi > max_q8)
         hi = max_q8;
     if (energy < min_rms * min_rms * frames)
@@ -18,12 +18,17 @@ static inline unsigned monitor_gain_limited_q8(uint64_t energy, unsigned peak, u
     unsigned lo = 0;
     while (lo < hi) {
         unsigned mid = (lo + hi + 1) / 2;
-        if (energy * mid * mid <= UINT64_C(128) * 128 * frames * 256 * 256)
+        if (energy * mid * mid <= (uint64_t)rms * rms * frames * 256 * 256)
             lo = mid;
         else
             hi = mid - 1;
     }
     return lo;
+}
+
+static inline unsigned monitor_gain_limited_q8(uint64_t energy, unsigned peak, unsigned frames,
+                                               unsigned min_rms, unsigned max_q8) {
+    return monitor_gain_bound_q8(energy, peak, frames, min_rms, max_q8, 128);
 }
 
 // Keep the delayed echo independent of the live monitor profile.
