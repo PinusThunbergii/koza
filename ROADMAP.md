@@ -15,7 +15,7 @@
 
 ## Order of work
 
-1. **Hardware sidetone.** A related codec in the SDK has an ADC → DAC path inside the codec with gain from −24 to +36 dB. Check whether BES3005 has it, pick the volume and measure the latency. If the path exists, transparency is a register, and the software monitor is removed ([ADR 0003](docs/adr/0003-hardware-scope.md)).
+1. **Hardware sidetone.** Works on T1: your own voice is heard through the codec, without the processor ([journal](docs/journal/codec.md#codec-sidetone-on-t1--2026-12-18)). Remaining: default volume around +12…+18 dB and steps from the key, digital microphone gain 0 dB instead of −20 dB, measure the latency and check whether the codec filter modes reduce it. The software monitor is being removed ([ADR 0003](docs/adr/0003-hardware-scope.md)).
 2. **One `koza-headset` image in the repository.** The firmware run on T1 is built in koza with CMake: USB duplex, DAC, microphone, EQ, sidetone. No `sed` patches and no sources from the bench. The bench only loads the finished image.
 3. **Analog output.** Power on and off without clicks, mute, volume, power-up order.
 4. **0.1 acceptance.** 30 minutes of duplex each on Linux and Pixel 7a without dropouts or buffer drift. Repeat with the PipeWire monitor and find the earlier 1024-frame jumps.
@@ -55,7 +55,7 @@
 ### Processing and transparency
 - [x] EQ with presets and smooth switching.
 - [x] The software microphone monitor (Smooth Half) works on T1, but latency and hiss are audible. Stopped until sidetone is checked. Code in `core/monitor*.h`, history in the [journal](docs/journal/codec.md#local-monitor-prototype).
-- [ ] Hardware sidetone (item 1).
+- [x] Hardware sidetone is audible on T1 (item 1). Volume and latency are not tuned yet.
 - [ ] Measure transparency latency on T1.
 - [ ] Recording noise suppression.
 

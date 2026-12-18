@@ -1266,3 +1266,48 @@ This isolates gain behavior on a quiet synthetic input. Noise above
 the threshold can prevent the shorter release. It may also reduce
 quiet syllable endings. The T1 listening trial above used standard
 release. Whether this explains the reported rustling is unknown.
+
+## Codec sidetone on T1 — 2026-12-18
+
+The private bench SDK builds BES3005 as a subtype of BES3001. Its codec
+map for 0x80 explains the stock value 0x187f: ADC and both channels on,
+sidetone gain code 15, and the sidetone fed from the left loop ADC, which
+bit 11 sets to ch1. Koza programs only the ch0 gain at 0x84, so ch1
+carries nothing and the sidetone stays silent.
+
+A first trial used the BES3003 map instead (gain at bits 7–12). The
+register accepted every value and the run completed, but the listener
+heard nothing. That map does not apply.
+
+The second trial ran from the bench, outside this repository. It kept the
+stock stream and replaced the CPU monitor with six 2 s steps in the green
+window. Each step started with a 100 ms 1 kHz beep in TX. Step 1 kept
+the sidetone muted and ch0 at −20 dB (409). From step 2 the ch0 gain was
+4096 (0 dB), bit 11 was cleared so the sidetone reads ch0, and the gain
+code went 15, 12, 9, 6, 3 (+6 to +30 dB on the SDK scale). The image
+aborts if the microphone exceeds PCM16 16384 for 50 ms. It restores
+0x187f and 409 at the end of the window and on any exit.
+
+Closed output, no listener (T1, device 61): 56,000 blocks with no fault,
+0x80 read back 0x101f after the last step, and 0x84 held 4096.
+Microphone AC RMS per 500 ms:
+
+| Step | ch0 gain | PCM16 RMS |
+|---|---|---|
+| 1 | −20 dB | 0.75–1.0 |
+| 2–6 | 0 dB | 7.0–14 (25 with a sound in the room) |
+
+The noise rises tenfold with the digital gain, so the floor comes from
+the analog front end, not from rounding.
+
+Audible, listener wearing both earbuds and speaking (T1, device 64):
+56,000 blocks with no fault, the feedback guard never tripped, and the
+headset returned to stock audio. Speech gave about 35 RMS in step 1 and
+80–270 RMS in steps 2–6. The microphone level did not grow with the
+sidetone gain, so no acoustic loop formed.
+
+Listener report, subjective: own voice audible from step 2–3 (+6 to
++12 dB), some delay noticeable, step 6 (+30 dB) "loud, but far from very
+loud". No rustle or rattle was mentioned. The delay has not been
+measured.
+
