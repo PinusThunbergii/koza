@@ -5,7 +5,12 @@
 
 // Local 48 kHz PCM16 monitor. Zero-initialize and leave disabled on startup.
 // Call only on aligned, completed input and writable output blocks.
+#if defined(KOZA_MONITOR_CABLE) || defined(KOZA_MONITOR_FAST)
+// Isolated microphone trials only. Preserve the 128-sample toggle ramp.
+enum { MONITOR_GAIN = 24576, MONITOR_PEAK = 1024, MONITOR_RAMP = 192 };
+#else
 enum { MONITOR_GAIN = 2048, MONITOR_PEAK = 1024, MONITOR_RAMP = 16 };
+#endif
 
 struct transparency {
     int32_t mean_q8;

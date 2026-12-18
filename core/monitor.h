@@ -7,7 +7,12 @@
 // monotonically numbered RX completions and the current TX block, modulo 2^32.
 // The caller owns four writable staging slots, cleared or filled with fresh
 // playback before reuse. Publish a slot to DMA only after a successful mix.
-enum { MONITOR_DELAY_BLOCKS = 3, MONITOR_SLOTS = 4 };
+enum { MONITOR_SLOTS = 4 };
+#ifdef KOZA_MONITOR_FAST
+enum { MONITOR_DELAY_BLOCKS = 2 };
+#else
+enum { MONITOR_DELAY_BLOCKS = 3 };
+#endif
 struct monitor {
     struct transparency mixer;
     uint32_t next;
@@ -23,7 +28,7 @@ static inline bool monitor_render(struct monitor *state, uint32_t rx_completed, 
     // Never overwrite the active slot or accumulate delayed microphone audio.
     // On a missed deadline the board must drop pending monitor contributions
     // and resynchronize both cursors before resetting the state to zero.
-    if (state->fault || !mic || ahead < 1 || ahead > 2 ||
+    if (state->fault || !mic || ahead < 1 || ahead >= MONITOR_DELAY_BLOCKS ||
         (state->tracking && rx_completed != state->next)) {
         *state = (struct monitor){.fault = true};
         return false;

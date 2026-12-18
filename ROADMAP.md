@@ -125,7 +125,10 @@ Stage numbers group tasks. The current order of work for the T1 is as follows.
 - [x] Check [eight seconds of local mixing](docs/codec.md#reusing-buffers-over-eight-seconds) on T1 with buffer reuse and the output closed.
 - [x] Check on T1 [a delayed 48 kHz echo at three levels](docs/codec.md#comparing-three-replay-levels) without sending voice over USB.
 - [x] Check [level computation over 1 ms blocks on T1](docs/codec.md#closed-output-monitor-level-trials-on-t1) with the output closed and zero TX.
-- [ ] Add local transparency and measure the end-to-end latency. The target is up to 5 ms.
+- [x] Check [live transparency on T1](docs/codec.md#microphone-at-normal-cable-distance) with the microphone on the cable. At normal distance the volume is not yet sufficient.
+- [x] Compare [two transparency profiles](docs/codec.md#faster-response-to-quiet-speech) on a quiet signal and check the stop on a missed block in simulation.
+- [ ] Check on T1 the time margin with a two-block offset and assess speech volume from normal distance.
+- [ ] Measure end-to-end transparency latency. Target: up to 5 ms.
 - [ ] Implement noise suppression in the speech recording branch.
 - [ ] Separately study ANC for the listener. Measure the lead time and the correlation between the mic signal and the noise at each ear. Decide on feasibility based on the results.
 
