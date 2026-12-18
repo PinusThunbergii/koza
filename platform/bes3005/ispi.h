@@ -1,0 +1,20 @@
+#ifndef KOZA_ISPI_H
+#define KOZA_ISPI_H
+// Internal SPI to the PMU, analog codec and USB PHY register files.
+// Facts: docs/codec-interface.md section 1. Polling only, bounded waits.
+#include <stdbool.h>
+#include <stdint.h>
+
+enum ispi_device { ISPI_PMU = 0x20a, ISPI_ANALOG = 0x28a, ISPI_PHY = 0x30a };
+
+// Check the loader state, drain the stale response and verify the PHY bus.
+bool ispi_begin(void);
+// Select a device. The loader expects ISPI_PHY on return.
+bool ispi_select(enum ispi_device device);
+bool ispi_read(uint8_t reg, uint16_t *value);
+bool ispi_write(uint8_t reg, uint16_t value);
+// Discard stale responses. Required before a device or page change.
+bool ispi_drain(void);
+// Read the two PHY identity registers on ISPI_PHY.
+bool ispi_phy_check(void);
+#endif

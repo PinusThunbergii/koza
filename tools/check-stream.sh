@@ -10,6 +10,7 @@ fi
 work=$(mktemp -d build/stream.XXXXXXXX)
 trap 'rm -rf -- "$work"' EXIT
 "$python" -B sim/bridge.py
+"$python" -B sim/analog.py
 "$python" -B sim/tone_dma.py
 "$python" -B sim/stream.py "$@"
 "$python" -B sim/continuity.py
