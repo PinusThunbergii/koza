@@ -720,3 +720,24 @@ With normalization enabled, a second T1 run completed all eight rounds
 and returned to stock audio. Peak reached 383 against a ceiling of 384.
 The highest round RMS was 98.407. The two runs used different live
 inputs, so the ratio of their maxima does not measure applied gain.
+
+The listener could distinguish a reasonably clean sustained vowel at
+48 kHz with normalization. It was still very quiet, subjectively two to
+four times quieter than the earlier music trial. The comparison does
+not isolate the cause of the previous rattle or demonstrate live
+transparency.
+
+### Comparing three replay levels
+
+In `ECHO48_COMPARE` the first copy uses the same normalization and
+tapers as above. The second and third scale those exact samples by 1.5
+and 2, rounding toward zero. The three digital peaks cannot exceed 384,
+576 and 768. This changes only the diagnostic replay. The DAC setting
+stays fixed and the microphone cannot feed the output during capture.
+
+Read the energy at the end of each 250 ms copy before the next one
+resets it. For the comparison report, multiply each reported value by
+16,384, divide by 12,000 and take the square root to estimate RMS in
+PCM16 units. The final copy has four times the first copy's energy
+before reporting precision is reduced. After truncation its reported
+value can exceed four times the first by up to three units.
