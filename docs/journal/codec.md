@@ -1439,3 +1439,19 @@ once, with the same edits the script build made. The warnings found one sign
 conversion in the TX trim. `tools/check-usb.sh` builds the target and copies
 the images to build/usb for the bench. Device 64, the CMake dry image, 20 s:
 no fault, volume -30 dB as 0xffff8, no false tap.
+
+## Listening to volume and transparency levels — device 68, 2026-12-18
+
+In ears, `headset_out` built by CMake, host volume -24 dB (DAC word 0xffff0,
+about the level of the earlier tone runs), 4 s of 1 kHz, then speech and four
+key taps: +12 -> +18 -> off -> +6 -> +12 dB.
+
+Digital: all four taps counted, level back at +12 dB, no howl, no engine
+fault, one TX underrun in the session (earlier runs had none).
+
+Subjective (the owner): the tone was "тихо-нормально"; each tap changed what
+was heard; +6 and +12 dB were preferred; the delay at +6 dB is "терпимо, но
+хочется меньше"; no click or gap noticed.
+
+Decision: +18 dB is dropped; the key steps off, +6, +12 dB, starting at +12.
+The single underrun is open.

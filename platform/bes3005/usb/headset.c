@@ -99,11 +99,12 @@ const uint16_t *headset_string(void) {
 // DAC digital gain: signed 20-bit, 4096 = 0 dB by the SDK, written negated as
 // the stock firmware does. 0xfffef (-17) is about -48 dB; the latency build
 // uses 0xffe00 (-512, -18 dB) so that played noise reaches the microphone.
-// Transparency: a key tap steps the codec sidetone through off, +6, +12 and
-// +18 dB (ADC config codes 31, 15, 12, 9 from channel 0); the RGB LED shows
-// the level: off, blue, green, red. The session starts at +12 dB, the level
-// heard comfortably on T1. The key and LEDs need the pads from t1_begin.
-static const uint16_t transparency[] = {0x10ff, 0x107f, 0x1067, 0x104f};
+// Transparency: a key tap steps the codec sidetone through off, +6 and +12 dB
+// (ADC config codes 31, 15, 12 from channel 0); the RGB LED shows the level:
+// off, blue, green. The session starts at +12 dB. In the T1 listening run
+// +6 and +12 dB were preferred and +18 dB was dropped. The key and LEDs need
+// the pads from t1_begin.
+static const uint16_t transparency[] = {0x10ff, 0x107f, 0x1067};
 enum { LEVELS = sizeof transparency / sizeof transparency[0], START_LEVEL = 2, NO_PADS = 0xff };
 static const struct t1_ports ports = {(volatile uint32_t *)0x40001000u,
                                       (volatile uint32_t *)0x4000d000u};
@@ -111,7 +112,7 @@ static struct button key;
 static struct gesture_state gestures;
 
 static void show_level(void) {
-    static const uint8_t colours[LEVELS] = {0, 1, 2, 4};
+    static const uint8_t colours[LEVELS] = {0, 1, 2};
     board_rgb(colours[koza_report.level]);
 }
 
