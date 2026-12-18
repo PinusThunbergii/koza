@@ -866,3 +866,30 @@ monitored voice. The microphone hung in its usual cable position,
 whereas earlier speech trials were close to the microphone. The
 measurements cannot isolate the effect of gain from that change.
 No separate acoustic coupling measurement was made.
+
+### Microphone at normal cable distance
+
+With the analog output closed and TX carrying zeros, T1 compared two
+digital gains on the same DC-filtered samples. Both branches used the
+same block gain rules and output scale as the live trial. Over the
+12-second speech window including pauses, filtered input RMS was about
+8.53 PCM16 units. Results combine four equal three-second bins, each
+truncated to one eighth of a PCM16 unit.
+
+| Before level control | Original | Higher sensitivity |
+|---|---:|---:|
+| Mixer gain | 3/32 | 3/4 |
+| Smallest input magnitude producing a nonzero sample | 11 | 2 |
+| Blocks reaching the RMS 8 threshold out of 12,000 | 0 | 1,771 |
+| Estimated output RMS | 9.81 | 406.48 |
+
+The original gain rounded 73.9% of nonzero filtered input samples to
+zero. This fraction includes pauses. The higher gain acted before
+rounding and let more blocks trigger automatic gain. Its output RMS
+estimate rose by about 41× on this input. This ratio does not measure
+perceived loudness. No candidate input clipping was reported during
+the 24-second measurement. Stock audio returned.
+
+The higher-sensitivity live image passed 12 ARM simulation scenarios
+with the same output bounds and stop conditions. Its live sound and
+feedback behavior have yet to be tested on T1.
