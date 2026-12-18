@@ -230,6 +230,8 @@ if(CMAKE_CROSSCOMPILING AND KOZA_TINYUSB_DIR)
     # Diagnostic: codec register access over HID report 4, five silent minutes.
     headset_image(headset_peek_dry 300000 KOZA_HEADSET_OUTPUT KOZA_HEADSET_PEEK
         KOZA_GATE_MS=1000000000u)
+    # The same with the output open, for listening to codec filter tests.
+    headset_image(headset_peek 300000 KOZA_HEADSET_OUTPUT KOZA_HEADSET_PEEK)
     headset_image(headset_memtest_dry 20000 KOZA_HEADSET_OUTPUT KOZA_HEADSET_MEMTEST
         KOZA_GATE_MS=1000000u)
     # Diagnostics: the sidetone delay measurement and the listening A/B.
