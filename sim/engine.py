@@ -1,0 +1,260 @@
+"""Run the continuous codec duplex engine on a synthetic Cortex-M4 and DMA.
+
+The model follows docs/codec-interface.md sections 3 and 4: RX on DMA
+channel 0 with 1920-word nodes, TX on channel 1 with 1 ms nodes, linked
+lists that end in a terminal node, and the codec status words the start
+sequence checks. Model time advances with TIMER0 reads, so the engine's own
+waits move the DMA. The USB clock runs 0.2 percent fast to exercise rate
+tracking. No T1 is involved.
+"""
+from pathlib import Path
+import struct
+import subprocess
+import tempfile
+
+from unicorn import (UC_ARCH_ARM, UC_HOOK_MEM_READ, UC_HOOK_MEM_WRITE, UC_MODE_MCLASS,
+                     UC_MODE_THUMB, Uc)
+from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1,
+                               UC_ARM_REG_SP, UC_CPU_ARM_CORTEX_M4)
+
+ROOT = Path(__file__).resolve().parents[1]
+RAM = 0x20000000
+STOP = RAM + 0x1F000
+BUFFER = RAM + 0x18000
+STATS = RAM + 0x1E000
+CODEC = 0x40300000
+DMA = 0x40130000
+CLOCK = 0x40000000
+TIMER = 0x40004004
+RX_SLOTS = 0x20010000
+FIFO = CODEC + 0x1c
+OFF = 0x150200
+TC, ERROR, ENABLED = (DMA + 4*i for i in (5, 6, 7))
+CH = (DMA + 0x100, DMA + 0x120)
+
+
+def reg(word):
+    return CODEC + 4*word
+
+
+CONFIG, FLUSH, TX_STATUS, MODE, RESET, ADC, ADC0, DAC = (reg(w) for w in (0, 1, 6, 12, 18, 32, 33, 35))
+RSPL, TX_STEP, RX_STEP = reg(57), reg(58), reg(59)
+
+
+def build():
+    with tempfile.TemporaryDirectory() as tmp:
+        elf = Path(tmp) / "engine.elf"
+        subprocess.run(["arm-none-eabi-gcc", "-std=c17", "-Os", "-mcpu=cortex-m4", "-mthumb",
+                        "-mfloat-abi=soft", "-ffreestanding", "-nostdlib", "-Wall", "-Wextra",
+                        "-Werror", "-Iplatform/bes3005", "-Wl,-Ttext=0x20000000,-e,sim_start",
+                        "sim/engine_entry.c", "platform/bes3005/engine.c", "-lgcc", "-o", elf],
+                       cwd=ROOT, check=True)
+        binary = Path(tmp) / "engine.bin"
+        subprocess.run(["arm-none-eabi-objcopy", "-O", "binary", elf, binary], check=True)
+        symbols = {}
+        for line in subprocess.check_output(["arm-none-eabi-nm", elf], text=True).splitlines():
+            fields = line.split()
+            if len(fields) == 3:
+                symbols[fields[2]] = int(fields[0], 16)
+        assert symbols["__bss_end__"] < RX_SLOTS
+        return binary.read_bytes(), symbols
+
+
+class Board:
+    def __init__(self, image):
+        code, self.symbols = image
+        cpu = self.cpu = Uc(UC_ARCH_ARM, UC_MODE_MCLASS | UC_MODE_THUMB)
+        cpu.ctl_set_cpu_model(UC_CPU_ARM_CORTEX_M4)
+        cpu.mem_map(RAM, 0x20000)
+        cpu.mem_write(RAM, code)
+        for base in (CODEC, DMA, CLOCK):
+            cpu.mem_map(base, 4096)
+        cpu.mem_map(TIMER & ~4095, 4096)
+        baseline = {reg(2): 0x44, TX_STATUS: 0x10, MODE: 1, RESET: 63, ADC: 0x87c, ADC0: 8,
+                    DAC: OFF, ENABLED: 0xc0, DMA + 48: 0xff1, CLOCK + 0xa4: 0x202,
+                    CLOCK + 0xac: 0x0a418820, TIMER: 1000}
+        for address, value in baseline.items():
+            self.put(address, value)
+        self.ticks = 0
+        self.ms = 0
+        self.tx_owed = 0.0
+        self.tx = []        # halfwords delivered to the codec FIFO
+        self.rx_word = 0    # next word the ADC produces
+        self.halt = False
+        cpu.hook_add(UC_HOOK_MEM_WRITE, self.on_write, begin=CODEC, end=CODEC + 4095)
+        cpu.hook_add(UC_HOOK_MEM_WRITE, self.on_dma, begin=DMA, end=DMA + 4095)
+        cpu.hook_add(UC_HOOK_MEM_READ, self.on_timer, begin=TIMER, end=TIMER + 3)
+
+    def get(self, address):
+        return int.from_bytes(self.cpu.mem_read(address, 4), "little")
+
+    def put(self, address, value):
+        self.cpu.mem_write(address, struct.pack("<I", value & 0xffffffff))
+
+    # Codec side effects seen on T1 (docs/codec-interface.md sections 3 and 4).
+    def on_write(self, cpu, access, address, size, value, data):
+        if address == CONFIG:
+            if value == 5:
+                self.put(TX_STATUS, 0x20)
+            elif value == 0x37:
+                assert self.get(ENABLED) == 0xc3
+                self.consume(1, 4)
+                self.put(TX_STATUS, 0x24)
+        elif address == FLUSH and value == 2:
+            self.put(TX_STATUS, 0x20)
+
+    def on_dma(self, cpu, access, address, size, value, data):
+        if address in (CH[0] + 16, CH[1] + 16):
+            n = CH.index(address - 16)
+            assert value in (0, (0x1001, 0x841)[n]), hex(value)
+            enabled = self.get(ENABLED)
+            self.put(ENABLED, enabled | (1 << n) if value else enabled & ~(1 << n))
+        elif address == DMA + 8:
+            self.put(TC, self.get(TC) & ~value)
+        elif address == DMA + 16:
+            self.put(ERROR, self.get(ERROR) & ~value)
+
+    def on_timer(self, cpu, access, address, size, value, data):
+        self.advance(1)
+
+    def advance(self, ticks):
+        self.put(TIMER, self.get(TIMER) - ticks)
+        self.ticks += ticks
+        while self.ticks >= 16:
+            self.ticks -= 16
+            self.ms += 1
+            running = self.get(CONFIG) == 0x3f
+            if running and not self.halt:
+                # The TX resampler step scales consumption; nominal is 48 frames per ms.
+                step = self.get(TX_STEP) or 0x4189374c
+                self.tx_owed += 96 * step / 0x4189374c
+                units = int(self.tx_owed) & ~1
+                self.tx_owed -= units
+                self.consume(1, units)
+                self.consume(0, 48)   # 48 mono words per ms
+
+    def consume(self, n, units):
+        base = CH[n]
+        if not self.get(ENABLED) & (1 << n):
+            return
+        while units:
+            control = self.get(base + 12)
+            count = control & 0xfff
+            take = min(units, count)
+            if n:
+                src = self.get(base)
+                assert self.get(base + 4) == FIFO and control & (1 << 26)
+                self.tx += struct.unpack(f"<{take}h", self.cpu.mem_read(src, 2*take))
+                self.put(base, src + 2*take)
+            else:
+                dst = self.get(base + 4)
+                assert self.get(base) == FIFO and control & (1 << 27)
+                words = [(self.rx_word + i) & 0xfffff for i in range(take)]
+                self.cpu.mem_write(dst, struct.pack(f"<{take}I", *words))
+                self.rx_word += take
+                self.put(base + 4, dst + 4*take)
+            units -= take
+            count -= take
+            self.put(base + 12, (control & ~0xfff) | count)
+            if count:
+                continue
+            link = self.get(base + 8)
+            if not link:
+                self.put(ENABLED, self.get(ENABLED) & ~(1 << n))
+                self.put(TC, self.get(TC) | (1 << n))
+                return
+            node = struct.unpack("<4I", self.cpu.mem_read(link, 16))
+            for i, value in enumerate(node):
+                self.put(base + 4*i, value)
+
+    def call(self, name, *args):
+        cpu = self.cpu
+        cpu.reg_write(UC_ARM_REG_SP, STOP)
+        cpu.reg_write(UC_ARM_REG_LR, STOP | 1)
+        for r, value in zip((UC_ARM_REG_R0, UC_ARM_REG_R1), args):
+            cpu.reg_write(r, value)
+        cpu.emu_start(self.symbols["sim_" + name] | 1, STOP, count=20_000_000)
+        assert cpu.reg_read(UC_ARM_REG_PC) == STOP
+        return cpu.reg_read(UC_ARM_REG_R0)
+
+    def stats(self):
+        self.call("stats", STATS)
+        keys = ("rx_blocks", "tx_blocks", "underruns", "dropped", "rate_updates", "fifo")
+        return dict(zip(keys, struct.unpack("<6I", self.cpu.mem_read(STATS, 24))))
+
+    def play(self, frames):
+        data = b"".join(struct.pack("<hh", left, right) for left, right in frames)
+        self.cpu.mem_write(BUFFER, data)
+        self.call("play", BUFFER, len(frames))
+
+    def baseline(self):
+        assert self.get(CONFIG) == 0 and self.get(MODE) == 1 and self.get(ADC) == 0x87c
+        assert self.get(ADC0) == 8 and self.get(DAC) == OFF and self.get(RSPL) == 0
+        assert self.get(TX_STEP) == 0 and self.get(RX_STEP) == 0
+        assert self.get(ENABLED) == 0xc0 and not self.get(TC) and not self.get(ERROR)
+        for base in CH:
+            assert not any(self.get(base + 4*i) for i in range(5))
+
+
+def ramp(start, count):
+    return [((start + i) & 0x7fff, -((start + i) & 0x7fff)) for i in range(count)]
+
+
+def main():
+    image = build()
+    board = Board(image)
+    assert board.call("start", 0) == 0
+    played = 0
+    owed = 0.0
+    fed = board.ms
+    while board.ms < 6000:
+        board.advance(16)
+        # USB delivers 0.2 percent more than nominal, by model time.
+        while fed < board.ms:
+            fed += 1
+            if 200 <= fed < 5600:
+                owed += 48 * 1.002
+        n = int(owed)
+        owed -= n
+        if n:
+            board.play(ramp(played, n))
+            played += n
+        assert board.call("poll") == 0, board.ms
+    stats = board.stats()
+    assert board.call("stop") == 0
+    board.baseline()
+    left = board.tx[0::2]
+    right = board.tx[1::2]
+    assert all(-l == r for l, r in zip(left, right))
+    first = next(i for i, v in enumerate(left) if v)
+    audio = left[first - 1:]
+    # Contiguous ramp: each frame follows the previous one unless TX underran.
+    gaps = sum(1 for a, b in zip(audio, audio[1:]) if b and b != (a + 1) & 0x7fff)
+    assert stats["rx_blocks"] >= 140 and stats["tx_blocks"] >= 5800, stats
+    assert stats["rate_updates"] > 0 and stats["dropped"] == 0, stats
+    assert gaps <= stats["underruns"] and stats["underruns"] <= 1, (gaps, stats)
+    # RX words arrive in order in the last completed slots.
+    last = board.rx_word // 1920  # the drain after stop keeps RX running
+    assert board.rx_word % 1920 == 0 and last >= stats["rx_blocks"]
+    for block in range(last - 4, last):
+        words = struct.unpack("<1920I", board.cpu.mem_read(RX_SLOTS + (block % 4) * 7680, 7680))
+        assert all(((block * 1920 + i) & 0xfffff) == w for i, w in enumerate(words)), block
+    print("PASS engine 6 s duplex at +0.2 % USB clock", stats, "gaps", gaps)
+
+    board = Board(image)
+    board.halt = True  # DMA stops moving: the chain must not run past its end
+    assert board.call("start", 0) == 0
+    status = 0
+    for ms in range(40):
+        board.advance(16)
+        status = board.call("poll")
+        if status:
+            break
+    assert status == 67, status
+    assert board.call("stop") == 67  # the first fault is kept
+    board.baseline()
+    print("PASS engine reports a stalled DMA within", ms, "ms")
+
+
+if __name__ == "__main__":
+    main()
