@@ -27,7 +27,11 @@ and [hardware.md](hardware.md); they are not repeated here.
    | 0x2000a000–0x2000ffff | Remaining code, constants and all state. Zero values of variables are part of the image itself: there is no C runtime, nobody clears BSS. In the working build about 150 bytes are free |
    | 0x20010000 | Four ADC recording slots of 40 ms each (outside the image) |
 
-4. There are no interrupts. Everything runs by polling in one loop.
+4. Koza does not use interrupts; everything works by polling in one loop.
+   The only interrupt is the bench watchdog SysTick every 100 ms: it
+   decrements a counter and reboots the T1 when the counter reaches zero.
+   The watchdog in `extended_guard.bin` sets 550 ticks (55 s). For long
+   sessions the bench writes a deadline based on session length into the same counter.
 5. When done, the image returns control to the download loader. The bench asks
    the download loader to reboot, and after about 6 s the T1 enumerates again as
    the stock `be57:0238`.
@@ -283,6 +287,7 @@ CMake builds all images, target `headset_images`. It is run by
 | `headset` | Output closed (M1) |
 | `headset_out` | Working build: output open, transparency, volume, key, media |
 | `headset_out_dry` | Same, but the output does not open. For quiet checks on the T1 |
+| `headset_long_dry` | Like `headset_out_dry`, but with a 5-minute session |
 | `headset_latency`, `_dry` | Diagnostics: a schedule of filter modes for measuring latency on the desk |
 | `headset_ab`, `_dry` | Diagnostics: A/B listening to filters |
 

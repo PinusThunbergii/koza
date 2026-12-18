@@ -44,6 +44,8 @@ bool engine_dac_gain(uint32_t word);
 bool engine_sidetone(uint32_t adc_cfg);
 
 struct engine_stats {
+    // An underrun is an empty playback queue followed by more playback data;
+    // a host that stops sending without closing the stream is not one.
     uint32_t rx_blocks, tx_blocks, underruns, dropped, rate_updates;
     uint32_t fifo;          // mean playback queue depth over the last period, frames
     uint32_t step;          // current TX resampler step, Q30

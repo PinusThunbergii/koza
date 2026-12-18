@@ -1516,3 +1516,22 @@ on the host; it is sent on the same path as Play/Pause. After the return
 the stock firmware enumerated twice (device numbers 5, 7, after the bus
 numbering wrapped from 127) and the bench client flagged it; the Koza
 report was clean.
+
+## Five-minute session and the stream-end underrun — 2026-12-18
+
+The bench guard is a 100 ms SysTick counter (550 ticks in
+`extended_guard.bin`); for long modes the bench writes the session plus one
+minute into it. `headset_long_dry` runs 300 s; the host client plays and
+records for 290 s.
+
+Device 8: 300 s, no fault, 299,887 TX and 7,489 RX blocks, nothing dropped,
+no capture gap over 290 s, the TX step steady after the first seconds (336
+rate updates, most during settling). One underrun, at TX block 291,354: the
+moment the client stopped sending after its 290 s, before it closed the
+stream. That confirms the stream-end race behind the single underrun of
+device 68.
+
+The engine now counts an empty queue as an underrun only when playback data
+arrives again; `engine_flush` (the host closing the stream) drops it. The
+simulation checks both: no underrun when the host stops 400 ms early, one
+for a 30 ms pause mid-stream.
