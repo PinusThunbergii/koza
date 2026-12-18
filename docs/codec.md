@@ -618,3 +618,23 @@ The ARM model verified every mixed block against a synthetic reference.
 The board returned aggregate counters only. No controlled speech stimulus
 was used. The three-block scheduling offset still needs an independent
 end-to-end measurement.
+
+### First local listening trials
+
+The T1 completed one four-second and two 24-second monitor windows
+with the drivers on the table. Each window included a 128-frame
+gain ramp, with output opening and closing during digital silence.
+The firmware stopped the trial on reaching the microphone contribution
+limit of 1,024 PCM16 units or detecting a DMA fault in the ARM model.
+The limit does not bound analog switching transients.
+
+| Monitor window | Relative amplitude setting | Microphone mix peak before DAC gain | DMA blocks completed |
+|---|---:|---:|---:|
+| 4 s | 1× | 44 | 8,000 |
+| 24 s | 1× | 255 | 28,000 |
+| 24 s | 6× | 375 | 28,000 |
+
+The listener could not hear the monitored voice in either 24-second trial.
+The 6× setting combined 1.5× digital mixing gain and a 4× DAC coefficient.
+These amplitude ratios do not measure perceived loudness. The microphone
+stimulus varied between trials. All three runs returned to stock USB mode.
