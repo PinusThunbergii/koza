@@ -41,10 +41,12 @@ enum { REPORT_MS = 2500, GATE_MS = KOZA_GATE_MS };
 
 struct headset_report koza_report;
 
-// Playback gain at full USB volume, 4096 = 0 dB. 258 is -24 dB, 24 dB above
-// the fixed -48 dB of the earlier builds; raise it only after a listening run.
+// Playback gain at full USB volume, 4096 = 0 dB. 852 (-13.6 dB) matches the
+// -25.5 dB cap written into this T1's stock firmware, in the stock table's
+// own scale, where 0 dB is a magnitude of about 16,100 (docs/hardware.md).
+// At the earlier 258 the listener found full volume too quiet.
 #ifndef KOZA_DAC_CEILING
-#define KOZA_DAC_CEILING 258u
+#define KOZA_DAC_CEILING 852u
 #endif
 #ifdef KOZA_USB_MIXER
 static uint32_t dac_word; // muted until the host sets the volume

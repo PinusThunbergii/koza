@@ -216,7 +216,7 @@ def main():
           " double press sends Play/Pause and hold Next Track")
 
     # USB volume: muted until the host sets it, then the DAC gain follows,
-    # capped at the -24 dB ceiling.
+    # capped at the stock-cap ceiling (852, -13.6 dB).
     board = Board(build("-DKOZA_HEADSET_OUTPUT", "-DKOZA_USB_MIXER"))
     board.put(board.symbols["sim_volume_at"], 500)
     board.put(board.symbols["sim_volume_q15"], 32768)
@@ -227,10 +227,10 @@ def main():
     board.session()
     report = [board.word("koza_report", i) for i in range(20)]
     assert report[1:4] == [0, 0, 0] and report[19] == DONE, report
-    assert gains == [0, 0xffefe, 0], [hex(v) for v in gains]
+    assert gains == [0, 0xffcac, 0], [hex(v) for v in gains]
     board.baseline()
     board.analog.loader_state(0)
-    print("PASS headset volume: muted at start, full volume gives the -24 dB ceiling 0xffefe")
+    print("PASS headset volume: muted at start, full volume gives the stock-cap ceiling 0xffcac")
 
     # Latency and listening builds: every step is applied in order, none faults.
     for flag, count in (("-DKOZA_HEADSET_LATENCY", 7), ("-DKOZA_HEADSET_AB", 9)):

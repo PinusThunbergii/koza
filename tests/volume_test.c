@@ -7,6 +7,7 @@ int main(void) {
     assert(volume_dac_word(32768, 17) == 0xfffefu);
     assert(volume_dac_word(32768, 4096) == 0xff000u); // 0 dB
     assert(volume_dac_word(32768, 258) == 0xffefeu);  // -24 dB ceiling
+    assert(volume_dac_word(32768, 852) == 0xffcacu);  // the stock cap
     assert(volume_dac_word(16423, 258) == 0xfff7fu);  // 6 dB below it
     assert(volume_dac_word(0, 258) == 0);             // mute
     assert(volume_dac_word(33, 258) == 0);            // -60 dB rounds to silence
