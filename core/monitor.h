@@ -2,6 +2,7 @@
 #define KOZA_MONITOR_H
 
 #include "transparency.h"
+#include "monitor_timing.h"
 
 #ifdef KOZA_MONITOR_SMOOTH
 #include "monitor_smooth.h"
@@ -10,7 +11,7 @@ typedef int32_t monitor_sample;
 typedef int16_t monitor_sample;
 #endif
 
-// A common 48 kHz timeline, 48 frames per logical block. The board supplies
+// A common 48 kHz timeline, MONITOR_FRAMES per logical block. The board supplies
 // monotonically numbered RX completions and the current TX block, modulo 2^32.
 // The caller owns four writable staging slots, cleared or filled with fresh
 // playback before reuse. Publish a slot to DMA only after a successful mix.
@@ -28,8 +29,9 @@ struct monitor {
 };
 
 static inline bool monitor_render(struct monitor *state, uint32_t rx_completed, uint32_t tx_active,
-                                  const monitor_sample mic[PCM_BLOCK],
-                                  struct stereo staging[MONITOR_SLOTS][PCM_BLOCK], bool enabled) {
+                                  const monitor_sample mic[MONITOR_FRAMES],
+                                  struct stereo staging[MONITOR_SLOTS][MONITOR_FRAMES],
+                                  bool enabled) {
     uint32_t target = rx_completed + MONITOR_DELAY_BLOCKS;
     uint32_t ahead = target - tx_active;
     // Never overwrite the active slot or accumulate delayed microphone audio.

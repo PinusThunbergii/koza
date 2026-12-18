@@ -129,6 +129,8 @@ Stage numbers group tasks. The current order of work for the T1 is as follows.
 - [x] Compare [two transparency profiles](docs/codec.md#faster-response-to-quiet-speech) on a quiet signal and check the stop on a missed block in simulation.
 - [x] Check on T1 the time margin with a two-block offset. Fast completed the run; latency and jitter are audible, the volume is not sufficient.
 - [x] Check [keeping 20 bits and gain changes on a quiet and a strong tone](docs/codec.md#preserving-weak-signals-through-the-live-monitor) in the model.
+- [x] Check in the model [24-sample blocks](docs/codec.md#half-millisecond-monitor-blocks), the 1 ms offset, the stop on lateness and the guard durations.
+- [ ] Measure the DMA time margin on T1 with 24-sample blocks, the output closed and zero TX.
 - [ ] Assess on T1 the clarity and volume of Smooth with the microphone in its normal position.
 - [ ] Measure end-to-end transparency latency. Target: up to 5 ms.
 - [ ] Implement noise suppression in the speech recording branch.
