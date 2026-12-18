@@ -1648,3 +1648,11 @@ The stalls seen in the third music session came after the serial changes
 forced re-enumerations on a link that kept failing; they did not appear with
 a clean reset. Whether a host reset during a PipeWire stream now goes
 unnoticed is not yet heard.
+
+## Fourth music session, held serial — 2026-12-19
+
+Same hub port. Device 64: 600 s, no fault, no underrun, nothing dropped, 323
+rate updates, no host reset in the kernel log. Six key taps, ending at +18 dB;
+the howl guard muted the sidetone once (most consecutive loud blocks 7) and
+playback went on. Listener: fine; asked for a mains hum filter on the
+microphone and a host control for the transparency level.
