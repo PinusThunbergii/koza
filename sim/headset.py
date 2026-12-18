@@ -233,6 +233,27 @@ def main():
     board.analog.loader_state(0)
     print("PASS headset volume: muted at start, full volume gives the ceiling 0xff958")
 
+    # Host transparency request (HID feature report 3): +18 dB, LED red.
+    board = Board(build("-DKOZA_HEADSET_OUTPUT"))
+    board.put(board.symbols["sim_level_at"], 500)
+    board.put(board.symbols["sim_level"], 3)
+    adc = []
+    board.cpu.hook_add(UC_HOOK_MEM_WRITE, lambda *a: adc.append(a[4]) if a[2] == engine.ADC else None,
+                       begin=engine.ADC, end=engine.ADC + 3)
+    leds = []
+    board.cpu.hook_add(UC_HOOK_MEM_WRITE, lambda *a: leds.append(a[4] & 0xe) if a[2] == GPIO else None,
+                       begin=GPIO, end=GPIO + 3)
+    board.session()
+    report = [board.word("koza_report", i) for i in range(20)]
+    assert report[1:4] == [0, 0, 0] and report[16:19] == [0, 0, 3] and report[19] == DONE, report
+    levels = [v for v in adc if v in (0x10ff, 0x107f, 0x1067, 0x104f)]
+    assert levels == [0x1067, 0x104f], [hex(v) for v in adc]
+    changes = [v for i, v in enumerate(leds) if i == 0 or v != leds[i - 1]]
+    assert changes == [4, 8, 0], leds
+    board.baseline()
+    board.analog.loader_state(0)
+    print("PASS headset host transparency request sets +18 dB and the LED")
+
     # Latency and listening builds: every step is applied in order, none faults.
     for flag, count in (("-DKOZA_HEADSET_LATENCY", 7), ("-DKOZA_HEADSET_AB", 9)):
         board = Board(build("-DKOZA_HEADSET_OUTPUT", flag, "-DKOZA_STEP_SCALE=50u", session=1500))

@@ -16,9 +16,10 @@ enum { FEATURE_BYTES = 0, SPEAKER_SOURCE = 5 };
 enum { IN_EP = 0x81, OUT_EP = 2, MONO = 96, STEREO = 192, FRAMES = 48, CLOCK_ID = 4 };
 #ifdef KOZA_USB_HEADSET
 // HID on interface 3. EP2 IN uses the fixed TX2 FIFO. Report 1: consumer-
-// control media keys, IN. Report 2: the equalizer preset, a one-byte
-// vendor feature the host reads and writes over EP0.
-enum { MEDIA_ID = 1, EQ_ID = 2 };
+// control media keys, IN. Reports 2 and 3: the equalizer preset and the
+// transparency level, one-byte vendor features the host reads and writes
+// over EP0.
+enum { MEDIA_ID = 1, EQ_ID = 2, LEVEL_ID = 3 };
 static const uint8_t media_report[] = {TUD_HID_REPORT_DESC_CONSUMER(HID_REPORT_ID(MEDIA_ID)),
                                        HID_USAGE_PAGE_N(HID_USAGE_PAGE_VENDOR, 2),
                                        HID_USAGE(1),
@@ -26,6 +27,12 @@ static const uint8_t media_report[] = {TUD_HID_REPORT_DESC_CONSUMER(HID_REPORT_I
                                        HID_REPORT_ID(EQ_ID) HID_USAGE(2),
                                        HID_LOGICAL_MIN(0),
                                        HID_LOGICAL_MAX(EQ_COUNT - 1),
+                                       HID_REPORT_SIZE(8),
+                                       HID_REPORT_COUNT(1),
+                                       HID_FEATURE(HID_DATA | HID_VARIABLE | HID_ABSOLUTE),
+                                       HID_REPORT_ID(LEVEL_ID) HID_USAGE(3),
+                                       HID_LOGICAL_MIN(0),
+                                       HID_LOGICAL_MAX_N(0xff, 2),
                                        HID_REPORT_SIZE(8),
                                        HID_REPORT_COUNT(1),
                                        HID_FEATURE(HID_DATA | HID_VARIABLE | HID_ABSOLUTE),
@@ -105,17 +112,20 @@ const uint8_t *tud_hid_descriptor_report_cb(uint8_t instance) {
 }
 uint16_t tud_hid_get_report_cb(uint8_t instance, uint8_t id, hid_report_type_t type, uint8_t *buf,
                                uint16_t length) {
-    if (instance || id != EQ_ID || type != HID_REPORT_TYPE_FEATURE || !length)
+    if (instance || (id != EQ_ID && id != LEVEL_ID) || type != HID_REPORT_TYPE_FEATURE || !length)
         return 0;
-    buf[0] = (uint8_t)eq.preset;
+    buf[0] = (uint8_t)(id == EQ_ID ? eq.preset : headset_transparency());
     return 1;
 }
 void tud_hid_set_report_cb(uint8_t instance, uint8_t id, hid_report_type_t type, const uint8_t *buf,
                            uint16_t length) {
     // The change slews over 20 ms in eq_render.
-    if (!instance && id == EQ_ID && type == HID_REPORT_TYPE_FEATURE && length == 1 &&
-        buf[0] < EQ_COUNT)
+    if (instance || type != HID_REPORT_TYPE_FEATURE || length != 1)
+        return;
+    if (id == EQ_ID && buf[0] < EQ_COUNT)
         eq.preset = (enum preset)buf[0];
+    if (id == LEVEL_ID)
+        headset_set_transparency(buf[0]);
 }
 bool headset_media_send(uint16_t usage) {
     return tud_hid_ready() && tud_hid_report(MEDIA_ID, &usage, sizeof usage);

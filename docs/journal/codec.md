@@ -1656,3 +1656,23 @@ rate updates, no host reset in the kernel log. Six key taps, ending at +18 dB;
 the howl guard muted the sidetone once (most consecutive loud blocks 7) and
 playback went on. Listener: fine; asked for a mains hum filter on the
 microphone and a host control for the transparency level.
+
+## Transparency level from the host — 2026-12-19
+
+HID feature report 3 carries the transparency level (0 off, 1 +6, 2 +12,
+3 +18 dB); the device applies a request on its next poll, as a key tap, and
+the key steps on from there. `tools/koza_ctl.py` replaces `koza_eq.py` and
+sets both settings. Device on T1, `headset_out_dry`, gate closed: the tool
+read level 12 at start, then set 18, off and 6, each read back, and set the
+clear preset. The final report showed level 1 (+6 dB) and preset 2, no fault.
+Not heard.
+
+## Mains hum in the microphone
+
+The listener hears hum in transparency. Every T1 capture on the bench shows a
+50 Hz line about 30 dB above the 20–400 Hz floor (PCM16, microphone gain
+-20 dB), some also 150 Hz; nothing at 60 Hz. The transparency path runs
+inside the codec, so a CPU filter cannot reach it. The codec's IIR (0xe0,
+ADC IIR routed by 0x84 bit 30, sidetone through it by 0x80 bit 9) could, but
+the SDK gives no coefficient address for this chip; its only coefficient
+loader is in prebuilt BES2300 libraries with a different codec.

@@ -5,8 +5,9 @@
 
 static uint32_t start;
 uint32_t sim_connects, sim_disconnects, sim_tasks, sim_blocks;
-// A host volume request: at task sim_volume_at, set sim_volume_q15.
-uint32_t sim_volume_at, sim_volume_q15;
+// A host volume request: at task sim_volume_at, set sim_volume_q15. A host
+// transparency request: at task sim_level_at, set sim_level.
+uint32_t sim_volume_at, sim_volume_q15, sim_level_at, sim_level;
 
 static uint32_t ticks(void) {
     return *(volatile const uint32_t *)0x40004004u;
@@ -34,6 +35,8 @@ bool port_start(void) {
 void port_task(void) {
     if (++sim_tasks == sim_volume_at)
         headset_volume(sim_volume_q15);
+    if (sim_tasks == sim_level_at)
+        headset_set_transparency(sim_level);
 }
 
 void port_connect(bool on) {

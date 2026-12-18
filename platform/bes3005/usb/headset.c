@@ -117,6 +117,8 @@ const uint16_t *headset_string(bool live) {
 // reads off. The key and LEDs need the pads from t1_begin.
 static const uint16_t transparency[] = {0x10ff, 0x107f, 0x1067, 0x104f};
 enum { LEVELS = sizeof transparency / sizeof transparency[0], START_LEVEL = 2, NO_PADS = 0xff };
+_Static_assert((unsigned)LEVELS == (unsigned)HEADSET_LEVELS, "transparency levels");
+static uint8_t level_request = NO_PADS; // from the host, NO_PADS if none
 static const struct t1_ports ports = {(volatile uint32_t *)0x40001000u,
                                       (volatile uint32_t *)0x4000d000u};
 static struct button key;
@@ -142,12 +144,32 @@ static void show_level(void) {
     board_rgb(colours[koza_report.level]);
 }
 
+static void set_level(uint32_t level) {
+    if (!OUTPUT || engine_sidetone(transparency[level])) {
+        koza_report.level = level;
+        show_level();
+    }
+}
+
+void headset_set_transparency(uint32_t level) {
+    if (level < LEVELS)
+        level_request = (uint8_t)level;
+}
+
+uint32_t headset_transparency(void) {
+    return koza_report.level;
+}
+
 static void keys(void) {
     if (koza_report.level == NO_PADS || MUTED_START)
         return;
     if (OUTPUT && koza_report.level && engine_adc_cfg() != transparency[koza_report.level]) {
         koza_report.level = 0; // the howl guard muted the sidetone
         show_level();
+    }
+    if (level_request != NO_PADS) {
+        set_level(level_request);
+        level_request = NO_PADS;
     }
     const uint32_t now = port_ms();
     (void)button_sample(&key, board_pressed(), now);
@@ -159,11 +181,7 @@ static void keys(void) {
     if (gesture != GESTURE_TAP)
         return;
     ++koza_report.taps;
-    const uint32_t next = (koza_report.level + 1) % LEVELS;
-    if (!OUTPUT || engine_sidetone(transparency[next])) {
-        koza_report.level = next;
-        show_level();
-    }
+    set_level((koza_report.level + 1) % LEVELS);
 }
 
 static struct engine_config config(void) {
