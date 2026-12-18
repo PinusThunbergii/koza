@@ -3,6 +3,7 @@
 #include "device/dcd.h"
 #include "dwc2_common.h"
 #ifdef KOZA_USB_HEADSET
+#include "equalizer.h"
 #include "headset.h"
 #endif
 
@@ -14,8 +15,22 @@ enum { FEATURE_BYTES = 0, SPEAKER_SOURCE = 5 };
 #endif
 enum { IN_EP = 0x81, OUT_EP = 2, MONO = 96, STEREO = 192, FRAMES = 48, CLOCK_ID = 4 };
 #ifdef KOZA_USB_HEADSET
-// Consumer-control media keys on interface 3. EP2 IN uses the fixed TX2 FIFO.
-static const uint8_t media_report[] = {TUD_HID_REPORT_DESC_CONSUMER()};
+// HID on interface 3. EP2 IN uses the fixed TX2 FIFO. Report 1: consumer-
+// control media keys, IN. Report 2: the equalizer preset, a one-byte
+// vendor feature the host reads and writes over EP0.
+enum { MEDIA_ID = 1, EQ_ID = 2 };
+static const uint8_t media_report[] = {TUD_HID_REPORT_DESC_CONSUMER(HID_REPORT_ID(MEDIA_ID)),
+                                       HID_USAGE_PAGE_N(HID_USAGE_PAGE_VENDOR, 2),
+                                       HID_USAGE(1),
+                                       HID_COLLECTION(HID_COLLECTION_APPLICATION),
+                                       HID_REPORT_ID(EQ_ID) HID_USAGE(2),
+                                       HID_LOGICAL_MIN(0),
+                                       HID_LOGICAL_MAX(EQ_COUNT - 1),
+                                       HID_REPORT_SIZE(8),
+                                       HID_REPORT_COUNT(1),
+                                       HID_FEATURE(HID_DATA | HID_VARIABLE | HID_ABSOLUTE),
+                                       HID_COLLECTION_END};
+static struct equalizer eq; // flat until the host selects a preset
 enum { MEDIA_EP = 0x82, INTERFACES = 4, HID_BYTES = TUD_HID_DESC_LEN };
 #else
 enum { INTERFACES = 3, HID_BYTES = 0 };
@@ -90,15 +105,23 @@ const uint8_t *tud_hid_descriptor_report_cb(uint8_t instance) {
 }
 uint16_t tud_hid_get_report_cb(uint8_t instance, uint8_t id, hid_report_type_t type, uint8_t *buf,
                                uint16_t length) {
-    (void)instance, (void)id, (void)type, (void)buf, (void)length;
-    return 0;
+    if (instance || id != EQ_ID || type != HID_REPORT_TYPE_FEATURE || !length)
+        return 0;
+    buf[0] = (uint8_t)eq.preset;
+    return 1;
 }
 void tud_hid_set_report_cb(uint8_t instance, uint8_t id, hid_report_type_t type, const uint8_t *buf,
                            uint16_t length) {
-    (void)instance, (void)id, (void)type, (void)buf, (void)length;
+    // The change slews over 20 ms in eq_render.
+    if (!instance && id == EQ_ID && type == HID_REPORT_TYPE_FEATURE && length == 1 &&
+        buf[0] < EQ_COUNT)
+        eq.preset = (enum preset)buf[0];
 }
 bool headset_media_send(uint16_t usage) {
-    return tud_hid_ready() && tud_hid_report(0, &usage, sizeof usage);
+    return tud_hid_ready() && tud_hid_report(MEDIA_ID, &usage, sizeof usage);
+}
+uint32_t headset_eq(void) {
+    return eq.preset;
 }
 #endif
 
@@ -243,8 +266,10 @@ bool tud_audio_set_itf_cb(uint8_t port, const tusb_control_request_t *r) {
 #else
 #ifdef KOZA_USB_CAPTURE
 #ifdef KOZA_USB_HEADSET
-    if (r->wIndex == 2)
+    if (r->wIndex == 2) {
         engine_flush();
+        eq_start(&eq); // a new stream starts from clean filter history
+    }
 #endif
     if (r->wIndex != 1)
         return true;
@@ -303,7 +328,9 @@ bool tud_audio_rx_done_isr(uint8_t port, uint16_t bytes, uint8_t function, uint8
 #ifdef KOZA_USB_BRIDGE
     bridge_packet(stereo);
 #elif defined(KOZA_USB_HEADSET)
-    _Static_assert(sizeof(struct stereo) == 4, "PCM16 stereo frame");
+    _Static_assert(sizeof(struct stereo) == 4 && (unsigned)FRAMES == (unsigned)PCM_BLOCK,
+                   "PCM16 stereo packet");
+    eq_render(&eq, (struct stereo *)(void *)stereo);
     engine_play((const struct stereo *)(const void *)stereo, FRAMES);
 #elif !defined(KOZA_USB_CAPTURE)
     if (!sending || count == 3)

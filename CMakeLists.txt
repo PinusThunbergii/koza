@@ -196,7 +196,7 @@ if(CMAKE_CROSSCOMPILING AND KOZA_TINYUSB_DIR)
     function(headset_image name session)
         add_executable(${name}.elf ${usb}/headset.c ${usb}/port.c ${usb}/duplex.c
             ${usb}/capture_pcm.c ${usb}/speaker.c ${usb}/audio_clock.c
-            core/volume.c core/button.c core/gesture.c
+            core/volume.c core/button.c core/gesture.c core/equalizer.c
             boards/kz-t1/pads.c boards/kz-t1/io.c boards/kz-t1/analog.c boards/kz-t1/dre.c
             boards/kz-t1/calibration.c platform/bes3005/engine.c platform/bes3005/ispi.c
             ${tusb_sources})

@@ -1481,3 +1481,19 @@ and only with the expected FIFO layout.
 Device 105, `headset_out_dry`, 20 s: four interfaces, HID class on
 interface 3, EP 0x82 IN; Linux created an input device and a hidraw node;
 no fault, no underrun. No key was pressed, so no report was sent on T1.
+
+## Equalizer presets from the host — 2026-12-18
+
+koza-headset runs `eq_render` (core/equalizer.c: flat, warm, clear) on each
+48-frame USB packet before the playback queue. The host selects the preset
+through HID feature report 2 (one byte); media keys moved to report 1. The
+preset is in serial word 11 << 16. `tools/koza_eq.py` reads and writes it
+through hidraw.
+
+The image RAM is nearly full: the HID class and the equalizer overflowed it
+by 72 bytes. HID buffers went to 8 bytes and the pad and USB start code to
+the start region; about 150 bytes remain.
+
+Device 109, `headset_out_dry`, 20 s: no fault, no underrun. hidraw for
+cafe:4b5c is root-only on the bench host (no udev rule), so no preset was
+set on T1 yet.

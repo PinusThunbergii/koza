@@ -27,11 +27,14 @@ void headset_volume(uint32_t q15);
 // interface. False while the previous report is still pending or the
 // interface is not configured.
 bool headset_media_send(uint16_t usage);
+// The equalizer preset the host selected (core/equalizer.h), 0 = flat.
+uint32_t headset_eq(void);
 // USB string descriptor HEADSET_STRING, readable while the session runs:
 // engine fault, analog fault, RX blocks, TX blocks, underruns (count, capped
 // at 255, | TX block of the last one << 8), dropped
 // frames, TX rate updates, mean playback queue depth, TX step, howl blocks,
-// filter variant, loop count, DAC gain word, and double presses << 24 | holds
+// filter variant | equalizer preset << 16, loop count, DAC gain word, and double presses << 24 |
+// holds
 // << 16 | key taps << 8 | transparency level, in hex.
 enum { HEADSET_STRING = 4 };
 const uint16_t *headset_string(void);

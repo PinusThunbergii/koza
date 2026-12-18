@@ -24,7 +24,7 @@ and [hardware.md](hardware.md); they are not repeated here.
    | Address | Contents |
    |---|---|
    | 0x20006400–0x200077ff | Entry and the code that runs only at start and stop: analog part, DRE, ISPI, engine start and stop |
-   | 0x2000a000–0x2000ffff | The rest of the code, constants and all state. Variable zeros are part of the image itself: there is no C runtime, nothing clears BSS |
+   | 0x2000a000–0x2000ffff | Remaining code, constants and all state. Zero values of variables are part of the image itself: there is no C runtime, nobody clears BSS. In the working build about 150 bytes are free |
    | 0x20010000 | Four ADC recording slots of 40 ms each (outside the image) |
 
 4. There are no interrupts. Everything runs by polling in one loop.
@@ -120,6 +120,21 @@ Host → USB OUT 0x02 → 512-frame queue → 48-frame blocks → DMA channel 1
   - until the first volume command from the host the sound is muted;
   - −24 dB on the host gives a total of about −48 dB: this is the level that
     was used in all listening sessions.
+- **Equalizer.** Each USB packet (48 frames) passes through
+  `eq_render` (`core/equalizer.c`) and only then enters the queue. Three
+  presets, none exceeding PCM16 full scale:
+
+  | Preset | Output | Sound |
+  |---|---|---|
+  | 0 flat | x | unchanged |
+  | 1 warm | (x + L) / 2 | highs 6 dB quieter |
+  | 2 clear | (2x − L) / 3 | lows quieter |
+
+  Here L is the low frequencies (one-pole filter, about 243 Hz).
+  - Preset changes are smooth, over 20 ms.
+  - A new stream starts with a clean filter history.
+  - At startup: flat.
+  - The host selects the preset (see "Media keys and HID").
 - **DAC filters** are the default ones: bypassing the half-band filters shortened the path by
   0.4–0.7 ms, but changed nothing by ear.
 
@@ -166,7 +181,7 @@ Microphone → bias and gain (analog) → ADC → RX resampler → DMA channel 0
   Bypassing the filters did not reduce it by ear. We found no other latency settings in this
   codec.
 
-## Media keys
+## Media keys and HID
 
 - **Gestures** are recognized by `core/gesture.c`:
   - double press: a second press within 0.3 s after releasing the
@@ -184,7 +199,14 @@ Microphone → bias and gain (analog) → ADC → RX resampler → DMA channel 0
   would reallocate the FIFO, so `tools/tinyusb.sh` renames
   it. In its place `dcd_edpt_open` from `ep0_status.inc` runs: it
   opens only 0x82 and only with the expected layout.
+- **The equalizer preset** is HID feature report 2: one byte, 0–2.
+  The host reads and writes it over EP0. Media keys go in
+  report 1. `tools/koza_eq.py` reads and selects the preset via hidraw:
+  `tools/koza_eq.py warm`.
 - **Linux** detects the interface as the input device "Koza Duplex".
+  By default the hidraw node is accessible only to root. `koza_eq.py` needs
+  a udev rule:
+  `KERNEL=="hidraw*", ATTRS{idVendor}=="cafe", ATTRS{idProduct}=="4b5c", TAG+="uaccess"`.
 
 ## Protections
 
@@ -242,7 +264,7 @@ end of the session:
 | 8 | Average queue depth over the last period |
 | 9 | Current TX step, Q30 |
 | 10 | Longest run of capture blocks near full scale (howl) |
-| 11 | Schedule step number (diagnostic builds) |
+| 11 | Schedule step number (diagnostic builds) \| equalizer preset << 16 |
 | 12 | Loop passes |
 | 13 | DAC gain word |
 | 14 | Double presses << 24 \| holds << 16 \| presses << 8 \| transparency level (0xff: no pads) |
@@ -297,7 +319,8 @@ Builds differ by macros: `KOZA_HEADSET_OUTPUT`, `KOZA_GATE_MS`,
 | `boards/kz-t1/analog.c` | board | Power, output stage, mic, output 0x86 |
 | `boards/kz-t1/dre.c`, `calibration.c` | board | DRE words of this unit, calibration check by CRC |
 | `boards/kz-t1/pads.c`, `io.c` | board | Pads, key, LED |
-| `core/volume.c`, `button.c`, `gesture.c`, `rx_rate.h`, `tx_rate.h` | core | Pure logic without registers, with host tests |
+| `core/volume.c`, `button.c`, `gesture.c`, `equalizer.c`, `rx_rate.h`, `tx_rate.h` | core | Pure logic without registers, with host tests |
+| `tools/koza_eq.py` | host | Reading and selecting the equalizer preset via hidraw |
 
 ## Not yet done
 
@@ -305,8 +328,12 @@ Builds differ by macros: `KOZA_HEADSET_OUTPUT`, `KOZA_GATE_MS`,
   flash. The session is limited to 20 seconds.
 - **Other T1 units.** The output opens only on the headset whose
   calibration the image knows.
-- **44.1 kHz and the equalizer.** Media keys have not yet been tested with live
-  presses.
+- **44.1 kHz.**
+- **Free memory.** The image RAM is almost full. To
+  add anything, the buffers (queue, TX slots) must shrink or
+  code must move to the start region.
+- **Checks on the T1** with live presses (media keys) and by ear
+  (equalizer).
 - **A noise level report** for the mic and the output. The source of the rustle with
   the output open has not been found.
 - **The cause of a single queue underrun** in the 2026-12-18 session: in eight
