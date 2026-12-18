@@ -710,3 +710,8 @@ target is 128 PCM16 units, with a maximum gain of six and a peak cap
 of 384. Clips below RMS 8 receive no boost. These are experimental
 digital thresholds. Neither the normalization nor the delay applies
 to live transparency.
+
+On T1 the first unity replay run completed eight rounds and returned
+to stock audio. Peak was 84 and the highest round RMS was 21.153,
+about one twelfth of the reference tone RMS. The listener found the
+replay too quiet to judge whether the metallic sound persisted.
