@@ -1225,3 +1225,44 @@ Run `ctest --test-dir build/host -V -R '^(sweep_|tone_fit|tone_noise)'`
 after the standard check. In separate ARM simulation, both images
 stopped a noisy rising tone after 25 ms. The closed build passed 18
 scenarios including zero TX. The listening build passed 17 scenarios.
+
+**T1 results.** Both 28 s trials completed 56,000 blocks with no
+reported faults. Each included a 12 s monitor window, followed by
+shutdown and a return to stock audio. The two inputs were different.
+
+| Trial | Peak | Output RMS | Minimum TX words before / after publication |
+|---|---:|---:|---:|
+| Closed, predicted output | 4,721 | 960.15 | 26 / 24 |
+| Live | 4,675 | 668.87 | 32 / 28 |
+
+In the closed trial the original detector saw at most 14 consecutive
+hits. The revised detector saw at most 17 hits within 28 ms. In the
+live trial, 7,444 of 24,000 half blocks reached the gain threshold.
+Full gain would have exceeded a ceiling on 1,114 half blocks. The
+listener reported rustling distortion and audible delay. A clean DMA
+report and a peak below the limit do not establish acoustic quality.
+End-to-end latency has not been measured.
+
+### Background after a quiet sound
+
+The gain hold also amplifies background after a sound ends. The
+optional `KOZA_MONITOR_SHORT_RELEASE` profile looks for 2 ms below
+one PCM16 count RMS at the mixer. It then cancels the hold and returns
+toward unity by two gain units per millisecond while the input stays
+quiet. The usual rise, peak limits and TX schedule remain unchanged.
+
+**Host measurement.** The pause test uses the same pseudorandom
+background in both passes. The second pass adds a 100 ms burst at
+200 Hz with a 5 ms taper. The table gives digital RMS after the burst.
+
+| Time from end | Background only | Standard release | Short release |
+|---|---:|---:|---:|
+| 0–5 ms | 7.15 | 91.44 | 65.23 |
+| 5–10 ms | 7.42 | 91.16 | 9.56 |
+| 10–30 ms | 7.59 | 52.07 | 7.60 |
+| 30–100 ms | 7.47 | 7.47 | 7.47 |
+
+This isolates gain behavior on a quiet synthetic input. Noise above
+the threshold can prevent the shorter release. It may also reduce
+quiet syllable endings. The T1 listening trial above used standard
+release. Whether this explains the reported rustling is unknown.
