@@ -715,3 +715,8 @@ On T1 the first unity replay run completed eight rounds and returned
 to stock audio. Peak was 84 and the highest round RMS was 21.153,
 about one twelfth of the reference tone RMS. The listener found the
 replay too quiet to judge whether the metallic sound persisted.
+
+With normalization enabled, a second T1 run completed all eight rounds
+and returned to stock audio. Peak reached 383 against a ceiling of 384.
+The highest round RMS was 98.407. The two runs used different live
+inputs, so the ratio of their maxima does not measure applied gain.
