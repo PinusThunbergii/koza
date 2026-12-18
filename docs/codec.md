@@ -826,3 +826,34 @@ schedule. The one-second windows include pauses and use different
 speech from the echo trial. Their RMS values cannot calibrate perceived
 loudness. Before increasing live gain, measure how much playback reaches
 the microphone with the return path disabled.
+
+### Bounded live monitor trial
+
+The live bench profile skips the separate acoustic coupling measurement.
+It uses the isolated microphone path at 48 kHz and the same block gain
+calculation as the closed trial. Its output is half the digital amplitude
+of the prediction at the same input, with 20 ms fades at both edges.
+The per-sample peak limit is 6,912 and each 1 ms block has an RMS
+ceiling of 2,304 in PCM16 units. These limits do not establish acoustic
+volume or a stable loop gain. Keep the drivers off the ears and away
+from the microphone during the trial.
+
+The board opens the analog gate on silence at 7.5 s. Blue at 5 s gives
+three seconds of warning. Green marks the 12 s microphone window from
+8 to 20 s. The last live block reaches TX three blocks later, before
+the gate closes at 20.5 s. The remaining DMA blocks carry zeros.
+The board sends only aggregate counters after shutdown.
+
+The guard in `core/monitor_live.h` latches a stop on malformed input,
+a level violation, 50 consecutive blocks at or above RMS 2,000 or 24
+consecutive tone-like blocks at or above RMS 500. The tone check fits
+a single sine to each block using adjacent samples. It can stop on
+external sounds and miss feedback that changes frequency or level.
+It must not restart automatically.
+
+Host tests covered the time limit, fades, gain, invalid input and
+shutdown on sustained tones and high levels. ARM simulation matched
+the independent reference at every TX block in the normal and silent
+runs. The simulated gate closed on DMA failure, input saturation and
+both sustained signal cases. The tone and high-level injections
+triggered after 24 and 50 blocks respectively.
