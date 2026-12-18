@@ -138,11 +138,13 @@ The loader baseline is checked in [dma_silence.c](../platform/bes3005/dma_silenc
 | At normal cable distance the signal is weak. Speech averaged about 8.5 PCM16 RMS after DC removal ([journal](journal/codec.md#microphone-at-normal-cable-distance)) | **T1** |
 | The microphone also picks up the headset's own drivers ([journal](journal/usb.md#stereo-melody-with-live-microphone-pcm-on-t1)) | **T1** |
 
-A CPU local monitor (`core/monitor*.h`, `core/transparency.h`) mixed the
-microphone into TX on T1. Listeners noticed latency, rattle and rustle, and
-had trouble hearing their own voice at normal cable distance
-([journal](journal/codec.md#faster-response-to-quiet-speech)). This approach is
-being re-evaluated ([ROADMAP](../ROADMAP.md)). The tuning history stays in the journal.
+The speech level above was measured with the ch0 gain at −20 dB. At 0 dB it is
+ten times higher ([journal](journal/codec.md#codec-sidetone-on-t1--2026-12-18)).
+
+A CPU local monitor mixed the microphone into TX on T1. Listeners noticed
+latency, rattle and rustle ([journal](journal/codec.md#faster-response-to-quiet-speech)).
+The codec sidetone replaced it, and its code was removed after tag
+`lab-2026-12-18`. The tuning history stays in the journal.
 
 ## Limits and open questions
 

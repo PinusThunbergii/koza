@@ -18,7 +18,8 @@ path inside the codec with −24…+36 dB gain in 2 dB steps
 - Transparency means hearing one's own voice. Its implementation is the
   codec sidetone if T1 confirms the path, with gain under user control.
 - Freeze the CPU monitor. Delete it once sidetone is confirmed. Revive it
-  only if the hardware path is absent or unusable.
+  only if the hardware path is absent or unusable. Done: deleted after the
+  T1 confirmation; tag `lab-2026-12-18` keeps the code.
 - Remove listener ANC from the plan. It needs a microphone at each ear.
 - Noise suppression targets the uplink: microphone to USB, for the
   remote listener.

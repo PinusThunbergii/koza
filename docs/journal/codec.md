@@ -1308,6 +1308,7 @@ sidetone gain, so no acoustic loop formed.
 
 Listener report, subjective: own voice audible from step 2–3 (+6 to
 +12 dB), some delay noticeable, step 6 (+30 dB) "loud, but far from very
-loud". No rustle or rattle was mentioned. The delay has not been
+loud". No rustle or rattle was mentioned. Asked afterwards, the listener
+said the delay is smaller than with the CPU monitor. It has not been
 measured.
 
