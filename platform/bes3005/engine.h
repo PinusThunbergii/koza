@@ -31,10 +31,16 @@ void engine_flush(void);
 // True while the last rendered TX block held only zeros.
 bool engine_tx_silent(void);
 
+// Diagnostic: change the codec filter path while running. dac_bits are the
+// DAC half-band bypass bits 11-13 of 0x8c, adc_cfg replaces 0x80, and shift
+// divides the TX step by 2^shift for the bypassed stages. Fault 69 on failure.
+bool engine_variant(uint32_t dac_bits, uint32_t adc_cfg, unsigned shift);
+
 struct engine_stats {
     uint32_t rx_blocks, tx_blocks, underruns, dropped, rate_updates;
     uint32_t fifo; // mean playback queue depth over the last period, frames
     uint32_t step; // current TX resampler step, Q30
+    uint32_t howl; // most consecutive RX blocks with a near-full-scale sample
 };
 void engine_stats(struct engine_stats *stats);
 #endif

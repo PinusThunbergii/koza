@@ -27,18 +27,19 @@ enum { REPORT_MS = 2500, GATE_MS = KOZA_GATE_MS };
 struct headset_report koza_report;
 
 const uint16_t *headset_string(void) {
-    // String descriptor: ten space-separated hex words, see headset.h.
-    static uint16_t text[1 + 10 * 9];
+    // String descriptor: twelve space-separated hex words, see headset.h.
+    static uint16_t text[1 + 12 * 9];
     struct engine_stats st;
     engine_stats(&st);
-    const uint32_t words[10] = {engine_status(), t1_analog_status(), st.rx_blocks,    st.tx_blocks,
-                                st.underruns,    st.dropped,         st.rate_updates, st.fifo,
-                                st.step,         koza_report.loops};
+    const uint32_t words[12] = {
+        engine_status(),     t1_analog_status(), st.rx_blocks, st.tx_blocks, st.underruns,
+        st.dropped,          st.rate_updates,    st.fifo,      st.step,      st.howl,
+        koza_report.variant, koza_report.loops};
     unsigned n = 1;
-    for (unsigned w = 0; w < 10; w++) {
+    for (unsigned w = 0; w < 12; w++) {
         for (int shift = 28; shift >= 0; shift -= 4)
             text[n++] = (uint16_t)"0123456789abcdef"[(words[w] >> shift) & 15u];
-        if (w < 9)
+        if (w < 11)
             text[n++] = ' ';
     }
     text[0] = (uint16_t)(0x0300u | (2u * n));
@@ -50,6 +51,42 @@ const uint16_t *headset_string(void) {
 // 36 - 2 * code dB), heard on T1 from about +6 dB.
 static const struct engine_config config = {
     .adc_cfg = OUTPUT ? 0x1067 : 0x187f, .mic_gain = 4096, .dac_gain = 0xfffef};
+
+#ifdef KOZA_HEADSET_LATENCY
+// Diagnostic schedule: one codec filter variant per VARIANT_MS after the
+// gate opens, for measuring the sidetone delay with an earbud at the mic.
+// Sidetone codes: 31 = mute (0x10ff), 15 = +6 dB (0x107f), 12 = +12 dB (0x1067).
+#ifndef KOZA_VARIANT_MS
+#define KOZA_VARIANT_MS 4000u
+#endif
+enum { VARIANT_START_MS = 1000, VARIANT_MS = KOZA_VARIANT_MS };
+static const struct {
+    uint16_t dac_bits, adc_cfg;
+    uint8_t shift;
+} variants[] = {
+    {0, 0x10ff, 0},      // sidetone muted: the reference without an echo
+    {0, 0x107f, 0},      // +6 dB, default filters
+    {0, 0x14ff, 0},      // ADC_LOOP to the DAC, sidetone muted
+    {0, 0x1067, 0},      // +12 dB, default filters
+    {0x0800, 0x1067, 1}, // DAC HBF3 bypassed
+    {0x1800, 0x1067, 2}, // DAC HBF2 and HBF3 bypassed
+    {0x3800, 0x1067, 3}, // DAC HBF1 to HBF3 bypassed
+    {0, 0x1067, 0},      // +12 dB again, for repeatability
+};
+enum { VARIANTS = sizeof variants / sizeof variants[0] };
+
+static void schedule(uint32_t since_open) {
+    if (since_open < VARIANT_START_MS)
+        return;
+    unsigned n = (since_open - VARIANT_START_MS) / VARIANT_MS;
+    if (n >= VARIANTS)
+        n = VARIANTS - 1;
+    if (n + 1 == koza_report.variant)
+        return;
+    koza_report.variant = n + 1;
+    (void)engine_variant(variants[n].dac_bits, variants[n].adc_cfg, variants[n].shift);
+}
+#endif
 
 static void serve(uint32_t until_ms, bool audio) {
     const uint32_t gate_at = port_ms() + GATE_MS;
@@ -65,6 +102,10 @@ static void serve(uint32_t until_ms, bool audio) {
             }
             if (OUTPUT && !open && port_ms() >= gate_at && !(open = t1_gate(true)))
                 return;
+#ifdef KOZA_HEADSET_LATENCY
+            if (open)
+                schedule(port_ms() - gate_at);
+#endif
         }
         ++koza_report.loops;
     }

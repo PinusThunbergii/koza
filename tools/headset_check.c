@@ -9,7 +9,16 @@
 #include <stdint.h>
 #include <time.h>
 
-enum { RATE = 48000, BLOCK = 480, PRIME = 1920, SECONDS = 12, WINDOW = SECONDS * RATE };
+#ifndef HEADSET_SECONDS
+#define HEADSET_SECONDS 12
+#endif
+enum {
+    RATE = 48000,
+    BLOCK = 480,
+    PRIME = 1920,
+    SECONDS = HEADSET_SECONDS,
+    WINDOW = SECONDS * RATE
+};
 enum { BIN = RATE / 2, SKIP = RATE / 2, AMPLITUDE = 8192 };
 static int16_t tx[2 * (WINDOW + PRIME)], rx[WINDOW];
 
@@ -25,8 +34,19 @@ static bool matches(int card) {
 }
 
 // HEADSET_TONE_S limits the tone to the first seconds, leaving silence after
-// it, for a listener to speak over the sidetone.
+// it, for a listener to speak over the sidetone. HEADSET_CLICK_MS replaces the
+// tone with a 4-sample pulse at -6 dBFS every so many milliseconds.
 static void sine(void) {
+    const char *click = getenv("HEADSET_CLICK_MS");
+    if (click && atoi(click) > 0) {
+        const int period = atoi(click) * RATE / 1000;
+        for (int i = 0; i < WINDOW + PRIME; i++) {
+            int16_t v = i % period < 4 ? 16384 : 0;
+            tx[2 * i] = v;
+            tx[2 * i + 1] = v;
+        }
+        return;
+    }
     const char *limit = getenv("HEADSET_TONE_S");
     const int frames = limit ? atoi(limit) * RATE : WINDOW + PRIME;
     for (int i = 0; i < WINDOW + PRIME; i++) {

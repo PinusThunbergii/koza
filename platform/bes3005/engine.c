@@ -82,8 +82,12 @@ static uint32_t depth_sum, depth_polls;
 // TX rate control: Q30 step per frame of mean depth error, and the integral
 // limit (about 6 percent).
 static const int32_t TX_KP = 100000, TX_KI = 2700, TX_TRIM = 1 << 26;
+// Half of the signed 20-bit ADC range.
+static const int32_t HOWL = 1 << 18;
 static int32_t trim;
 static uint32_t rspl; // codec 0xe4 while both resamplers run
+static unsigned tx_shift, howl_blocks;
+static uint32_t howl_checked;
 static struct engine_stats stats;
 
 static void fail(unsigned code) {
@@ -305,6 +309,8 @@ bool engine_start(const struct engine_config *config) {
     stats = (struct engine_stats){0};
     depth_sum = depth_polls = 0;
     trim = 0;
+    tx_shift = howl_blocks = 0;
+    howl_checked = 0;
     queue_head = queue_count = 0;
     stopping = primed = false;
     silent = true;
@@ -358,6 +364,8 @@ static void adjust_tx(void) {
         step = TX_MIN;
     if (step > TX_MAX)
         step = TX_MAX;
+    // Each bypassed DAC half-band stage doubles the rate the resampler feeds.
+    step >>= tx_shift;
     if ((uint32_t)step != tx_step) {
         tx_step = (uint32_t)step;
         stats.step = tx_step;
@@ -365,6 +373,42 @@ static void adjust_tx(void) {
             fail(61);
         stats.rate_updates++;
     }
+}
+
+// Feedback guard: two consecutive 40 ms RX blocks with a sample above half
+// of the 20-bit range end the session, which closes the output gate.
+static bool howl(void) {
+    if (!rx_active || howl_checked == rx_active)
+        return true;
+    howl_checked = rx_active;
+    const volatile uint32_t *block = rx_slots + ((rx_active - 1) % CAPTURE_SLOTS) * CAPTURE_WORDS;
+    bool loud = false;
+    for (unsigned i = 0; i < CAPTURE_WORDS && !loud; i++) {
+        const int32_t sample = (int32_t)(block[i] << 12) >> 12;
+        loud = sample > HOWL || sample < -HOWL;
+    }
+    howl_blocks = loud ? howl_blocks + 1 : 0;
+    stats.howl = howl_blocks > stats.howl ? howl_blocks : stats.howl;
+    if (howl_blocks >= 2) {
+        fail(68);
+        return false;
+    }
+    return true;
+}
+
+bool engine_variant(uint32_t dac_bits, uint32_t adc_cfg, unsigned shift) {
+    if (!running || stopping || status || (dac_bits & ~0x3800u) || shift > 3 ||
+        (adc_cfg & ~0x1fffu) || (adc_cfg & 7u) != 7u)
+        return false;
+    const uint32_t base = tx_step << tx_shift;
+    tx_shift = shift;
+    tx_step = base >> shift;
+    stats.step = tx_step;
+    if (!set_tx_step(tx_step) || !set(DAC, (DAC_OFF + 7) | dac_bits) || !set(ADC, adc_cfg)) {
+        fail(69);
+        return false;
+    }
+    return true;
 }
 
 static void rx_build(uint32_t seq) {
@@ -406,6 +450,8 @@ void engine_poll(void) {
         return;
     }
     stats.rx_blocks = rx_active;
+    if (!howl())
+        return;
     adjust_tx();
 }
 
