@@ -26,3 +26,12 @@ records what was measured, not what the SDK claims.
   confirms it.
 - The repository remains buildable from a clean checkout with public
   tools.
+
+## Amendment 2026-12-18: bench research
+
+The owner approved the same rule for register facts the bench learned
+by other means, including values that first came from studying the
+factory firmware. Such a fact enters [hardware.md](../hardware.md) as an
+interface note: address, value, order, timing and the T1 run that
+confirmed it, with its origin named. Koza code is then written from the
+note. Bench code, SDK code, listings and dumps are never copied.
