@@ -19,24 +19,45 @@ enum { IN_EP = 0x81, OUT_EP = 2, MONO = 96, STEREO = 192, FRAMES = 48, CLOCK_ID 
 // control media keys, IN. Reports 2 and 3: the equalizer preset and the
 // transparency level, one-byte vendor features the host reads and writes
 // over EP0.
-enum { MEDIA_ID = 1, EQ_ID = 2, LEVEL_ID = 3 };
-static const uint8_t media_report[] = {TUD_HID_REPORT_DESC_CONSUMER(HID_REPORT_ID(MEDIA_ID)),
-                                       HID_USAGE_PAGE_N(HID_USAGE_PAGE_VENDOR, 2),
-                                       HID_USAGE(1),
-                                       HID_COLLECTION(HID_COLLECTION_APPLICATION),
-                                       HID_REPORT_ID(EQ_ID) HID_USAGE(2),
-                                       HID_LOGICAL_MIN(0),
-                                       HID_LOGICAL_MAX(EQ_COUNT - 1),
-                                       HID_REPORT_SIZE(8),
-                                       HID_REPORT_COUNT(1),
-                                       HID_FEATURE(HID_DATA | HID_VARIABLE | HID_ABSOLUTE),
-                                       HID_REPORT_ID(LEVEL_ID) HID_USAGE(3),
-                                       HID_LOGICAL_MIN(0),
-                                       HID_LOGICAL_MAX_N(0xff, 2),
-                                       HID_REPORT_SIZE(8),
-                                       HID_REPORT_COUNT(1),
-                                       HID_FEATURE(HID_DATA | HID_VARIABLE | HID_ABSOLUTE),
-                                       HID_COLLECTION_END};
+enum { MEDIA_ID = 1, EQ_ID = 2, LEVEL_ID = 3, PEEK_ID = 4 };
+static const uint8_t media_report[] = {
+    TUD_HID_REPORT_DESC_CONSUMER(HID_REPORT_ID(MEDIA_ID)),
+    HID_USAGE_PAGE_N(HID_USAGE_PAGE_VENDOR, 2), HID_USAGE(1),
+    HID_COLLECTION(HID_COLLECTION_APPLICATION), HID_REPORT_ID(EQ_ID) HID_USAGE(2),
+    HID_LOGICAL_MIN(0), HID_LOGICAL_MAX(EQ_COUNT - 1), HID_REPORT_SIZE(8), HID_REPORT_COUNT(1),
+    HID_FEATURE(HID_DATA | HID_VARIABLE | HID_ABSOLUTE), HID_REPORT_ID(LEVEL_ID) HID_USAGE(3),
+    HID_LOGICAL_MIN(0), HID_LOGICAL_MAX_N(0xff, 2), HID_REPORT_SIZE(8), HID_REPORT_COUNT(1),
+    HID_FEATURE(HID_DATA | HID_VARIABLE | HID_ABSOLUTE),
+#ifdef KOZA_HEADSET_PEEK
+    // Diagnostic: report 4, eight bytes,
+    // address then value, see peek().
+    HID_REPORT_ID(PEEK_ID) HID_USAGE(4), HID_REPORT_COUNT(8),
+    HID_FEATURE(HID_DATA | HID_VARIABLE | HID_ABSOLUTE),
+#endif
+    HID_COLLECTION_END};
+#ifdef KOZA_HEADSET_PEEK
+// Diagnostic register access for finding the codec's IIR coefficient memory.
+// Setting report 4 to {address, value} (little endian) reads the word, or
+// writes the value first when address bit 0 is set; getting report 4 returns
+// {address, word}. Only the codec block and the first CMU words are reachable.
+static uint32_t peek_at, peek_word;
+static void peek(const uint8_t *buf) {
+    uint32_t at = 0, value = 0;
+    for (unsigned i = 0; i < 4; i++) {
+        at |= (uint32_t)buf[i] << (8 * i);
+        value |= (uint32_t)buf[4 + i] << (8 * i);
+    }
+    const bool write = at & 1u;
+    at &= ~3u;
+    if (!((at >= 0x40300000u && at < 0x40310000u) || (at >= 0x40000000u && at < 0x40000100u)))
+        return;
+    volatile uint32_t *const word = (volatile uint32_t *)at;
+    if (write)
+        *word = value;
+    peek_at = at;
+    peek_word = *word;
+}
+#endif
 static struct equalizer eq; // flat until the host selects a preset
 enum { MEDIA_EP = 0x82, INTERFACES = 4, HID_BYTES = TUD_HID_DESC_LEN };
 #else
@@ -112,6 +133,15 @@ const uint8_t *tud_hid_descriptor_report_cb(uint8_t instance) {
 }
 uint16_t tud_hid_get_report_cb(uint8_t instance, uint8_t id, hid_report_type_t type, uint8_t *buf,
                                uint16_t length) {
+#ifdef KOZA_HEADSET_PEEK
+    if (!instance && id == PEEK_ID && type == HID_REPORT_TYPE_FEATURE && length >= 8) {
+        for (unsigned i = 0; i < 4; i++) {
+            buf[i] = (uint8_t)(peek_at >> (8 * i));
+            buf[4 + i] = (uint8_t)(peek_word >> (8 * i));
+        }
+        return 8;
+    }
+#endif
     if (instance || (id != EQ_ID && id != LEVEL_ID) || type != HID_REPORT_TYPE_FEATURE || !length)
         return 0;
     buf[0] = (uint8_t)(id == EQ_ID ? eq.preset : headset_transparency());
@@ -120,6 +150,12 @@ uint16_t tud_hid_get_report_cb(uint8_t instance, uint8_t id, hid_report_type_t t
 void tud_hid_set_report_cb(uint8_t instance, uint8_t id, hid_report_type_t type, const uint8_t *buf,
                            uint16_t length) {
     // The change slews over 20 ms in eq_render.
+#ifdef KOZA_HEADSET_PEEK
+    if (!instance && id == PEEK_ID && type == HID_REPORT_TYPE_FEATURE && length == 8) {
+        peek(buf);
+        return;
+    }
+#endif
     if (instance || type != HID_REPORT_TYPE_FEATURE || length != 1)
         return;
     if (id == EQ_ID && buf[0] < EQ_COUNT)

@@ -16,8 +16,8 @@
 #define CFG_TUD_AUDIO_FUNC_1_EP_OUT_SW_BUF_SZ 192
 #endif
 #ifdef KOZA_USB_HEADSET
-#define CFG_TUD_HID 1            // media keys from the headset button
-#define CFG_TUD_HID_EP_BUFSIZE 8 // reports are 2-3 bytes
+#define CFG_TUD_HID 1             // media keys from the headset button
+#define CFG_TUD_HID_EP_BUFSIZE 16 // reports are 2-9 bytes with the ID
 #endif
 #else
 #define CFG_TUD_VENDOR 1
