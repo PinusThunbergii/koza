@@ -135,7 +135,9 @@ Stage numbers group tasks. The current order of work for the T1 is as follows.
 - [x] Measure the DMA time margin on T1 with 24-sample blocks and zero TX. In the closed comparison at least 26 of 48 words remained after publishing.
 - [x] Compare [two tone detectors on the same signal](docs/codec.md#distinguishing-a-single-tone-from-several-harmonics) with the output closed on T1. Longest runs 37 and 0 ms at a 24 ms threshold.
 - [x] Check [the detector on noisy and moving tones](docs/codec.md#noisy-and-moving-tones) in the model. Variant 24 of 28 passed 2688 cases.
-- [ ] Assess on T1 the clarity and volume of Smooth with the microphone in its normal position.
+- [x] Check live Smooth Half with the new detector on T1. Both runs completed; hiss and latency are audible.
+- [x] Compare [the background level after a sound](docs/codec.md#background-after-a-quiet-sound) on synthetic input.
+- [ ] Check on T1 the hiss during speech and in pauses, the intelligibility of word endings and the volume with the microphone in its normal position.
 - [x] Check [latency estimation from a short marker](docs/codec.md#estimating-the-codec-and-acoustic-path) on synthetic signals with noise and reflections.
 - [ ] Measure end-to-end transparency latency. Target: up to 5 ms.
 - [ ] Implement noise suppression in the speech recording branch.

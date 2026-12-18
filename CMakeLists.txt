@@ -173,6 +173,15 @@ else()
             add_test(NAME ${part}_${profile} COMMAND ${part}_${profile}_test)
         endforeach()
     endforeach()
+    foreach(profile pause release)
+        add_executable(${profile}_test tests/monitor_pause_test.c)
+        target_compile_definitions(${profile}_test PRIVATE KOZA_MONITOR_SMOOTH KOZA_MONITOR_HALF KOZA_MONITOR_TONE_NOISE)
+        if(profile STREQUAL "release")
+            target_compile_definitions(release_test PRIVATE KOZA_MONITOR_SHORT_RELEASE)
+        endif()
+        target_link_libraries(${profile}_test PRIVATE m)
+        add_test(NAME ${profile} COMMAND ${profile}_test)
+    endforeach()
     foreach(profile original fit noise)
         add_executable(sweep_${profile}_test tests/tone_noise_test.c)
         target_compile_definitions(sweep_${profile}_test PRIVATE KOZA_MONITOR_SMOOTH KOZA_MONITOR_HALF)
@@ -221,7 +230,7 @@ else()
     target_include_directories(calibration_check PRIVATE boards/kz-t1)
     target_include_directories(calibration_test PRIVATE boards/kz-t1)
     foreach(test_target
-        sweep_original_test sweep_fit_test sweep_noise_test tone_noise_test
+        pause_test release_test sweep_original_test sweep_fit_test sweep_noise_test tone_noise_test
         tone_fit_test quality_fast_test quality_smooth_test quality_half_test
         monitor_delay_test timing_smooth_test timing_half_test stress_smooth_test stress_half_test
         monitor_half_test monitor_smooth_test monitor_cable_test monitor_fast_test monitor_live_test

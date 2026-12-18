@@ -45,6 +45,9 @@ enum {
 struct monitor_smooth_level {
     unsigned gain_q8;
     unsigned hold_blocks;
+#ifdef KOZA_MONITOR_SHORT_RELEASE
+    unsigned quiet_blocks;
+#endif
     unsigned next;
     uint16_t limits[SMOOTH_WINDOW_BLOCKS];
 #ifndef KOZA_MONITOR_HALF
@@ -96,13 +99,27 @@ static inline bool monitor_smooth_prepare(struct monitor_smooth_level *s,
         s->hold_blocks = 10 * MONITOR_BLOCKS_PER_MS;
     else if (s->hold_blocks)
         s->hold_blocks--;
+    unsigned decay = 128 / MONITOR_BLOCKS_PER_MS;
+#ifdef KOZA_MONITOR_SHORT_RELEASE
+    // Keep the hold across zero crossings. A sustained drop below one
+    // PCM16 count RMS allows an earlier return to unity without gating.
+    if (energy < 16u * 16 * MONITOR_FRAMES) {
+        if (s->quiet_blocks < 2 * MONITOR_BLOCKS_PER_MS)
+            s->quiet_blocks++;
+        if (s->quiet_blocks == 2 * MONITOR_BLOCKS_PER_MS) {
+            s->hold_blocks = 0;
+            decay = 512 / MONITOR_BLOCKS_PER_MS;
+        }
+    } else {
+        s->quiet_blocks = 0;
+    }
+#endif
     unsigned target = s->hold_blocks ? SMOOTH_MAX_Q8 : 256;
     *start = s->gain_q8;
     if (limit < s->gain_q8) {
         *start = s->gain_q8 = limit;
     } else if (target < s->gain_q8) {
         unsigned drop = s->gain_q8 - target;
-        unsigned decay = 128 / MONITOR_BLOCKS_PER_MS;
         s->gain_q8 -= drop < decay ? drop : decay;
     } else {
         if (target > limit)
