@@ -1,0 +1,148 @@
+"""Run the linked koza-headset session on one synthetic board.
+
+The image is built from platform/bes3005/usb/headset.c with headset.ld, the
+real engine, ISPI and analog drivers and the capture path, and USB stand-ins
+from sim/headset_port.c. The board combines the ISPI model of sim/analog.py
+with the codec and DMA model of sim/engine.py. It checks a 1.5 s session end
+to end: start order, RX blocks reaching the capture path, the final
+reconnect, and the loader state afterwards. No T1 and no USB host.
+"""
+from pathlib import Path
+import struct
+import subprocess
+import tempfile
+
+from unicorn import UC_HOOK_MEM_READ, UC_HOOK_MEM_WRITE
+from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_SP
+
+import analog
+import engine
+
+ROOT = Path(__file__).resolve().parents[1]
+ENTRY = 0x20006400
+STACK = 0x2000a000
+DONE = 0x444f4e45
+
+
+def build():
+    with tempfile.TemporaryDirectory() as tmp:
+        elf = Path(tmp) / "headset.elf"
+        usb = "platform/bes3005/usb"
+        subprocess.run(["arm-none-eabi-gcc", "-std=c17", "-Os", "-mcpu=cortex-m4", "-mthumb",
+                        "-mfloat-abi=soft", "-ffreestanding", "-nostdlib", "-Wall", "-Wextra",
+                        "-Werror", "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections",
+                        "-DKOZA_USB_CAPTURE_HW_RATE", "-DKOZA_SESSION_MS=1500u", f"-I{usb}",
+                        "-Iboards/kz-t1", "-Icore", f"-T{usb}/headset.ld",
+                        f"{usb}/headset.c", f"{usb}/capture_pcm.c", "sim/headset_port.c",
+                        "platform/bes3005/engine.c", "platform/bes3005/ispi.c",
+                        "boards/kz-t1/analog.c", "-lc", "-lgcc", "-o", elf],
+                       cwd=ROOT, check=True)
+        sections = subprocess.check_output(["arm-none-eabi-objdump", "-h", elf], text=True)
+        assert ".entry" in sections
+        binary = Path(tmp) / "headset.bin"
+        subprocess.run(["arm-none-eabi-objcopy", "-O", "binary", elf, binary], check=True)
+        symbols = {}
+        for line in subprocess.check_output(["arm-none-eabi-nm", elf], text=True).splitlines():
+            fields = line.split()
+            if len(fields) == 3:
+                symbols[fields[2]] = int(fields[0], 16)
+        return binary.read_bytes(), symbols
+
+
+class Board(engine.Board):
+    def __init__(self, image):
+        code, symbols = image
+        super().__init__((b"", symbols))
+        cpu = self.cpu
+        cpu.mem_write(ENTRY, code)
+        cpu.mem_map(analog.ISPI, 4096)
+        # The analog model shares this CPU; only its ISPI hooks are installed.
+        a = self.analog = analog.Board.__new__(analog.Board)
+        a.cpu = cpu
+        for address, value in {analog.CR0: 0x180300, analog.CR1: analog.PHY, analog.SR: 7,
+                               analog.CPSR: 2, analog.RIS: 0xa}.items():
+            a.put(address, value)
+        a.pmu = {0x29: 0x016e, 0x2a: 0x0164}
+        a.pages = [dict(analog.PAGE0), dict(analog.PAGE1)]
+        a.page = 0
+        a.writes = []
+        a.stuck = None
+        a.full = False
+        a.noop = False
+        a.pending = 0x1234
+        cpu.hook_add(UC_HOOK_MEM_WRITE, a.on_write, begin=analog.ISPI, end=analog.ISPI + 4095)
+        cpu.hook_add(UC_HOOK_MEM_READ, self.on_ispi_read, begin=analog.ISPI,
+                     end=analog.ISPI + 4095)
+
+    def on_ispi_read(self, cpu, access, address, size, value, data):
+        if address == analog.DR:
+            self.analog.on_read(cpu, access, address, size, value, data)
+
+    halt_after = None
+
+    def advance(self, ticks):
+        if self.halt_after is not None and self.ms >= self.halt_after:
+            self.halt = True
+        super().advance(ticks)
+
+    def word(self, name, index=0):
+        return self.get(self.symbols[name] + 4*index)
+
+    def session(self):
+        cpu = self.cpu
+        cpu.reg_write(UC_ARM_REG_SP, STACK)
+        cpu.reg_write(UC_ARM_REG_LR, engine.STOP | 1)
+        cpu.emu_start(ENTRY | 1, engine.STOP, count=400_000_000)
+        assert cpu.reg_read(UC_ARM_REG_PC) == engine.STOP
+
+
+def main():
+    board = Board(build())
+    board.session()
+    report = [board.word("koza_report", i) for i in range(13)]
+    magic, fault, afault, usb, ms, loops, rx, tx, under, dropped, rates, fifo, done = report
+    assert magic == 0x4b5a4853 and done == DONE, report
+    assert (fault, afault, usb) == (0, 0, 0), report
+    assert 1500 <= ms < 1600 and loops > 1000, report
+    assert rx >= 35 and tx >= 1450 and dropped == 0, report
+    # Each 40 ms RX block becomes 40 USB packets of 48 samples.
+    blocks = board.word("sim_blocks")
+    assert blocks >= 40 * (rx - 3), (blocks, rx)
+    assert (board.word("sim_connects"), board.word("sim_disconnects")) == (1, 2)
+    board.baseline()
+    board.analog.loader_state(0)
+    writes = [w for w in board.analog.writes if w[2] == 0x86]
+    assert all(value == 0x8c00 for *_, value in writes), writes
+    expected = [w for w in analog.EXPECTED if w[2:] not in ((0x86, 0x8c10),)]
+    gate_closes = [i for i, w in enumerate(expected) if w[2:] == (0x86, 0x8c00)]
+    # The gate never opened, so t1_gate(false) writes nothing in t1_analog_end.
+    del expected[gate_closes[1]]
+    assert board.analog.writes == expected, board.analog.writes
+    print(f"PASS headset session {ms} ms: rx {rx} blocks, tx {tx} blocks, "
+          f"{blocks} capture packets, gate closed, loader state restored")
+
+
+    # A failed analog start: no audio, the fault is served, nothing is left on.
+    board = Board(build())
+    board.analog.pmu = {0x29: 0x0000, 0x2a: 0x0164}
+    board.session()
+    report = [board.word("koza_report", i) for i in range(13)]
+    assert report[1:4] == [0, 32, 0] and report[6] == 0 and report[12] == DONE, report
+    assert board.word("sim_blocks") == 0
+    assert (board.word("sim_connects"), board.word("sim_disconnects")) == (1, 2)
+    board.baseline()
+    print("PASS headset reports an analog start fault (32) and leaves the codec idle")
+
+    # DMA stops moving mid-session: the engine faults, the session ends early.
+    board = Board(build())
+    board.halt_after = 500
+    board.session()
+    report = [board.word("koza_report", i) for i in range(13)]
+    assert report[1:4] == [67, 0, 0] and report[4] < 1000 and report[12] == DONE, report
+    board.baseline()
+    board.analog.loader_state(0)
+    print(f"PASS headset ends at {report[4]} ms on a stalled DMA (67), loader state restored")
+
+
+if __name__ == "__main__":
+    main()

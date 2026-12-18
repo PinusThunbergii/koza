@@ -46,10 +46,10 @@ enum {
     TX_CTRL = 0x04240000u + 2 * PCM_BLOCK,
     RX_NODES = 8,
     RX_AHEAD = 6,
-    TX_NODES = 24,
-    TX_AHEAD = 16,
+    TX_NODES = 16,
+    TX_AHEAD = 8,
     GUARD = 4, // never relink a node this close to the active one
-    QUEUE = 1024,
+    QUEUE = 512,
     QUEUE_TARGET = 288,
     // One frame of queue error moves the TX step by about 20 ppm.
     TX_GAIN = 21475,
@@ -426,16 +426,18 @@ static void teardown(void) {
     if ((d[RSPL] & ~0xcfu) || d[CONFIG])
         ok = false;
     ok = set(RSPL, 0) && set(TX_STEP, 0) && set(RX_STEP, 0) && ok;
-    ok = set(ADC, ADC_ACTIVE) && set(RESET, 63) && set(ADC, ADC_ACTIVE & ~1u) &&
-         set(ADC, ADC_IDLE) && ok;
+    // Section 5d step 4: the ADC goes back through 0x187e to idle.
+    ok = set(RESET, 63) && set(ADC, ADC_ACTIVE & ~1u) && set(ADC, ADC_IDLE) && ok;
     ok = set(FLUSH, 1) && set(FLUSH, 0) && ok;
-    if (!(set(ADC0, 8) && set(ADC0, 0x88) && set(ADC0, 8)))
-        ok = set(ADC0, 8) && set(ADC0, 0x88) && set(ADC0, 8) && ok;
+    // Section 5b step 6: mode 1 only once channel 0 is off and TX is clear.
     if (dma[DMA_ENABLED] == 0xc0 && d[DAC] == DAC_OFF)
         ok = set(MODE, 1) && ok;
     else
         ok = false;
     ok = set(FLUSH, 2) && set(FLUSH, 0) && ok;
+    // Section 5d step 6: microphone gain back to the loader value.
+    if (!(set(ADC0, 8) && set(ADC0, 0x88) && set(ADC0, 8)))
+        ok = set(ADC0, 8) && set(ADC0, 0x88) && set(ADC0, 8) && ok;
     if (d[TX_STATUS] != 0x20)
         ok = false;
     if (!ok)
