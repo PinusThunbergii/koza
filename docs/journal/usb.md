@@ -2,7 +2,7 @@
 
 ## Reproduce
 
-Run `./tools/check-usb.sh` on Linux with the normal [Koza toolchain](../CONTRIBUTING.md), curl and GNU coreutils. For an offline run place the [TinyUSB 0.21.0 archive](https://codeload.github.com/hathach/tinyusb/tar.gz/refs/tags/0.21.0) at `build/tinyusb-0.21.0.tar.gz`. The script verifies SHA256 before extraction. It adds one board include branch in a temporary copy of [dwc2_common.h](https://github.com/hathach/tinyusb/blob/0.21.0/src/portable/synopsys/dwc2/dwc2_common.h). The source archive stays intact. See the [upstream license](https://github.com/hathach/tinyusb/blob/0.21.0/LICENSE).
+Run `./tools/check-usb.sh` on Linux with the normal [Koza toolchain](../../CONTRIBUTING.md), curl and GNU coreutils. For an offline run place the [TinyUSB 0.21.0 archive](https://codeload.github.com/hathach/tinyusb/tar.gz/refs/tags/0.21.0) at `build/tinyusb-0.21.0.tar.gz`. The script verifies SHA256 before extraction. It adds one board include branch in a temporary copy of [dwc2_common.h](https://github.com/hathach/tinyusb/blob/0.21.0/src/portable/synopsys/dwc2/dwc2_common.h). The source archive stays intact. See the [upstream license](https://github.com/hathach/tinyusb/blob/0.21.0/LICENSE).
 
 The check builds the device core, FIFO, Audio, HID and Synopsys DWC2 drivers for Cortex-M4 with soft-float ABI, no RTOS and no BES SDK. The output is a relocatable object in `build/usb/tinyusb.o`. It has no startup or linked hardware hooks. Never send it to the headset. See `defined.txt`, `unresolved.txt` and `size.txt` in that directory. On local ARM GCC 16.2.0 with -Os the object contained 15,462 bytes of text, 29 bytes of initialized data and 1,548 bytes of BSS before final linking. These sizes exclude the application, descriptors, stack and unresolved dependencies.
 
@@ -40,7 +40,7 @@ The caller supplies an aligned stack above 0x20009800, masks external interrupts
 keeps SysTick available and guarantees reset on return, fault or timeout.
 This binary requires that fixture. Never flash it or run it by itself.
 
-[Warm init](../platform/bes3005/usb/enum.c) checks the live USB-03 profile,
+[Warm init](../../platform/bes3005/usb/enum.c) checks the live USB-03 profile,
 disables global USB interrupt delivery and detaches for 4,000 TIMER0 ticks.
 The FS build renames the cold initialization function in a temporary DCD copy
 and skips FIFO allocation on bus reset. The standard DCD flushes FIFOs and
@@ -101,7 +101,7 @@ changes and periodic samples. A host can miss brief edges between polls.
 Use the count to detect accepted presses during those gaps. The client stops
 at 200 reads or 4,750 device milliseconds to leave time before detachment.
 
-The optional [udev rule](../tools/70-koza-ram.rules) grants access to the
+The optional [udev rule](../../tools/70-koza-ram.rules) grants access to the
 active local seat on systems with uaccess. Install it in /etc/udev/rules.d/
 and reload rules before the next RAM launch. This rule only matches the
 temporary Koza identity. The build never installs system files.
@@ -153,7 +153,7 @@ A direct color change leaves the map intact. All state is volatile.
 | 4–5 | Packed map, little endian |
 | 6–7 | Recognized gesture count, little endian, including ignored gestures |
 
-The [gesture detector](../core/gesture.c) uses debounced transitions. A tap
+The [gesture detector](../../core/gesture.c) uses debounced transitions. A tap
 fires 300 ms after release unless the next press starts earlier. A double
 fires on the second short release. A hold fires once at 650 ms and consumes
 any pending tap. Releasing a hold never triggers another action. Polling
@@ -201,7 +201,7 @@ gestures. Both images require the same external reset fixture.
 
 ## Koza Tone
 
-The separate [tone image](../platform/bes3005/usb/tone.c) inherits the loader
+The separate [tone image](../../platform/bes3005/usb/tone.c) inherits the loader
 PHY and uses the same bounded RAM fixture as the EP0 experiments. It has
 a dedicated lab identity `cafe:4b5b`, product Koza Tone. The USB Audio 2.0
 capture interface has idle alternate 0 and active alternate 1. The source
@@ -250,7 +250,7 @@ A new physical capture matched all 48,000 frames in 1.0028 seconds.
 
 ## Koza Duplex
 
-The [full-duplex RAM experiment](../platform/bes3005/usb/duplex.c) exposes
+The [full-duplex RAM experiment](../../platform/bes3005/usb/duplex.c) exposes
 one UAC2 function with a fixed clock at 48 kHz. It requires the same warm
 loader handoff and timed return fixture as Tone. The dedicated lab ID is
 `cafe:4b5c`. Never flash `build/usb/duplex.bin`. There is no analog path.
@@ -301,7 +301,7 @@ reset. This loopback did not exercise the codec.
 
 ## USB OUT to digital TX
 
-The [bridge](../platform/bes3005/usb/bridge.c) connects the full-speed
+The [bridge](../../platform/bes3005/usb/bridge.c) connects the full-speed
 Koza Duplex playback endpoint to the T1 digital FIFO. It accepts one
 three-second run of **silence only** per loader session. The individual
 output channels stay disabled. Capture returns diagnostic words. Keep
@@ -365,7 +365,7 @@ clock lock or behavior after reopening the stream.
 
 ### Offline ARM test of the digital TX bridge
 
-[sim/bridge.py](../sim/bridge.py) compiles the current bridge and PCM queue
+[sim/bridge.py](../../sim/bridge.py) compiles the current bridge and PCM queue
 for Cortex-M4 in a temporary directory. It runs the ARM functions directly
 in Unicorn with synthetic DMA, FIFO and clock registers. No device or
 firmware archive is needed. Use the ARM GCC and binutils from the regular
@@ -406,10 +406,10 @@ test ELF without the USB stack or the RAM image's link-time optimization.
 
 The simulation runs TinyUSB 0.21.0, Koza's UAC2 callbacks, the PCM queue,
 digital gain and the DMA bridge together. The test controller in
-[tests/usb/tone_test.c](../tests/usb/tone_test.c) delivers reset, address,
+[tests/usb/tone_test.c](../../tests/usb/tone_test.c) delivers reset, address,
 configuration, clock queries and alternate settings to TinyUSB. It supplies
 192 bytes of PCM16 stereo per millisecond to EP2 OUT and checks the status
-signature on EP1 IN. [The CPU model](../sim/stream.py) follows the four DMA
+signature on EP1 IN. [The CPU model](../../sim/stream.py) follows the four DMA
 descriptors and compares both channels of every 48-frame block with an
 independent integer reference.
 
@@ -466,7 +466,7 @@ internal counters separately.
 
 The soak checked 120003 consecutive blocks (5760144 stereo frames), with
 no missing or rejected frames. The three-second reference WAV matched
-after the round trip. The [clock model](../sim/stream_clock.py) also varied
+after the round trip. The [clock model](../../sim/stream_clock.py) also varied
 packet arrival time within ±80 microseconds and applied a proportional TX
 rate model. Each run used 2000 additional USB arrivals after priming.
 
@@ -505,7 +505,7 @@ It leaves playback-only operation, arbitrary player start times and
 long sessions on hardware unverified. The standard RAM bridge in this
 repository still accepts digital silence only.
 
-The [stream simulation](../sim/stream.py) separately checks 8,600 blocks
+The [stream simulation](../../sim/stream.py) separately checks 8,600 blocks
 with only the playback interface active. The mock USB controller omits
 capture activation and IN completions. Each DMA block is checked against
 the reference gain and fade model.
@@ -693,7 +693,7 @@ steady Warm and 147 Clear block peaks matched a separate calculation.
 The analog output stayed closed. The first run sampled the physical
 input but reported no gestures.
 
-The Linux helper [output_only](../tools/koza_profile.py) uses pactl
+The Linux helper [output_only](../../tools/koza_profile.py) uses pactl
 and verifies the ALSA card and profile. Keep the direct diagnostic
 reader inside its context. The helper restores the original profile
 on exit if the card identity still matches.
@@ -709,7 +709,7 @@ insufficient. After accounting for the three advances, 90/90 Warm and
 
 ### Automatic listening comparison
 
-The separate [demo filter](../core/eq_demo.c) counts 240,000 stereo frames
+The separate [demo filter](../../core/eq_demo.c) counts 240,000 stereo frames
 per preset after the first nonzero frame. The fixture repeats one faded
 five-second phrase four times. Flat uses a constant trim, Bass emphasizes
 the low band, Voice emphasizes the midrange and Treble emphasizes the
@@ -729,7 +729,7 @@ Individual presets were not identified in a blind test.
 
 The digital-only mixer fixture accepts one stereo PCM16 stream at 48 kHz.
 Build the bridge with `KOZA_CONTINUITY` and link
-[continuity.c](../core/continuity.c). A complete run starts with fresh RAM.
+[continuity.c](../../core/continuity.c). A complete run starts with fresh RAM.
 Counters accumulate across interface changes so that reopening cannot hide a
 previous failure. Ordinary playback builds omit both observation points.
 
@@ -761,7 +761,7 @@ sample codes use observed index `0xffffffff`. The tracker resynchronizes
 after a jump so a single loss produces a single event.
 
 Run `./tools/check-usb.sh` and `./tools/check-stream.sh` with Unicorn installed
-to reproduce the [model tests](../sim/continuity.py). A simulated 1,024-frame
+to reproduce the [model tests](../../sim/continuity.py). A simulated 1,024-frame
 source skip affects both trackers. Zeroing one frame in a populated slot
 only affects the second tracker. The clean case requires exact counts.
 Use `python3 tools/continuity_trace.py TRACE` to verify a full hardware STAT
@@ -809,7 +809,7 @@ a recording. On 17 December 2026 an initial implicit start returned EIO.
 Explicit start on the next T1 run delivered 96,000 consecutive samples
 with no leading zeros or mismatches.
 
-The [PCM producer](../platform/bes3005/usb/capture_pcm.c) instead expects
+The [PCM producer](../../platform/bes3005/usb/capture_pcm.c) instead expects
 a board adapter exposing four slots of 1,920 words and a monotonic active
 block index. The adapter is separate from the counter image. The producer
 skips the partial block on open, waits for two complete blocks, then
@@ -860,8 +860,8 @@ Source overruns, skipped source time in 48-word units, failed position
 checks, retries during copying and USB write rejections are tracked
 separately. A sequence gap seen by the host is a separate transport issue.
 
-With `KOZA_USB_CAPTURE_TRACK` the [producer](../platform/bes3005/usb/capture_pcm.c)
-still emits 48 PCM16 frames per USB packet. A [fractional source cursor](../platform/bes3005/usb/capture_rate.h)
+With `KOZA_USB_CAPTURE_TRACK` the [producer](../../platform/bes3005/usb/capture_pcm.c)
+still emits 48 PCM16 frames per USB packet. A [fractional source cursor](../../platform/bes3005/usb/capture_rate.h)
 starts at 125 input samples per 128 output samples. At each new DMA block
 the producer compares buffered data with a target of 3,840 input words.
 Each excess word adds one Q15 unit to the nominal step of 32,000. The
