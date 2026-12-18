@@ -279,3 +279,25 @@ During the run:
 | Do not run stock self-calibration. With an invalid calibration record, keep the output off. Never write flash | stock |
 | Writing 0x00 = 5 (selecting RX) changes the empty FIFO reading to 0x20 until reboot. Every later check must accept 0x20 | T1 |
 | The trio digital gain is 0xfffef (−59.5 dB stock step). 0xfffbc (+12 dB) was heard as normal. Louder gains have not been tried | T1 |
+
+## 7. SDK facts not yet exercised on T1 (2026-12-18)
+
+Read from the BES3001 SDK (`platform/hal/best3001`, `platform/drivers/ana/best3001`,
+`scripts/link`); the SDK has no board target for this chip. Nothing in this
+section has been tried on T1 unless a row says so. Public sources:
+the Bestechnic BES3001-SP brief datasheet (Cortex-M4F, 128 KB SRAM, boot ROM,
+integrated serial flash, UART and USB download, "hardware DSP").
+
+| Fact | Tag |
+|---|---|
+| SRAM on BEST3005: 160 KB at 0x20000000 in five 32 KB banks (0x20000000, 0x20008000, 0x20010000, 0x20018000, 0x20020000), code alias at 0x00200000. Plain BES3001 has 128 KB. Koza already uses 0x20006000–0x20017800; which parts the resident loader owns is still unknown | SDK |
+| ROM 128 KB at 0; flash on BEST3005 cached at 0x3c000000, uncached 0x38000000, execute alias 0x0c000000 (the calibration record read at 0x3c07d000 agrees) | SDK; flash base T1 |
+| Flash image header: 16 bytes at the flash start, magic 0xBE57EC1C written by the programmer, then the boot code. The SDK puts its factory section (magic 0xBA80, version 1–2) in the last 4 KB of flash; the T1 record at 0x7d000 (header 0x0020ba80, version 3) matches no SDK layout | SDK |
+| Clocks: one PLL (PLLUSB) on the USB PHY, 24 MHz crystal. The codec runs from 24 MHz in every SDK rate row; 44.1 and 48 kHz differ only in the resampler steps 0xe8/0xec. CMU at 0x40000000: SYS_CLK_ENABLE 0x60, CODEC_CLK 0xa4 (resampler and IIR clock dividers and sources), SYS_DIV 0xa8 (bits 7:6 select the USB clock: full speed from OSC×2, high speed from PLL 60 MHz) | SDK |
+| Codec hardware IIR: IIR_CFG 0xe0 (DAC IIR enable bit 0, per-channel bypass and stage counts, ADC IIR from bit 11, two swappable coefficient banks). DAC_CFG 0x8c bits 28/29 route DAC L/R through it. Up to 8 biquads per the SDK header; the coefficient memory address is not in the SDK, and the SDK never programs it. A FIR engine sits at 0xf0–0x114 with the same gap | SDK |
+| 0x80 bit 9 `SIDETONE_IIR_EN` ("sidetone for IIR EQ"), never set by the SDK | SDK |
+| DAC DRE: 0xd0/0xd8 CFG0 (bit 0 enable, step mode, threshold offset, initial analog gain bits 7–10: 0 = 0 dB, 0xf ≈ −11 dB, delay, gain offset), 0xd4/0xdc CFG1 (amplitude high, window). ADC DRE at 0xc0–0xcc; gain-step tables at 0x120–0x17c | SDK |
+| DAC DC offset: 0x9c (L bits 0–14, R bits 15–29), latched with 0x98 bits 3/4. The SDK's per-unit values come from eFuse pages 9/10 through the PMU | SDK |
+| Analog page 0 meanings: 0x62 PGA channel select, LPF VCM, RX config; 0x65 output PA enables with a direct-register bit each (LPPA 0/1, S1PA 2/3, S2PA 4/5, S3PA 6/7, DAC LDO 8/9, VTOI 10/11, tree 14); 0x66 PGA reset and gains; 0x68 earpiece bias, PA gain bits 4–5, over-current bit 9, soft start bits 10–15; 0x69 output select, TX LDO and VCM buffer voltages. 0x86, 0x88, 0x89 and page 1 0x79, 0x82, 0x83 are not in the SDK; page 1 0x73 is a read-only DCO debug word there | SDK |
+| The T1 start value 0x65 = 0x00f9 sets LPPA, S2PA and S3PA with their direct bits and only the direct bit of S1PA. The SDK's anti-pop order is different: LPPA, DAC LDO and VTOI first, then S1PA after 1 ms, S2PA after 2 ms, S3PA never; off in reverse | SDK; T1 value |
+| USB: DWC2 at 0x40180000, USB interface block at 0x401c0000. High speed needs PLL 60 MHz, the USB LDO and PHY writes on ISPI CS2; the SDK's USB audio is a prebuilt library without a feedback endpoint, matching rate on the device by tuning the codec resampler | SDK |
