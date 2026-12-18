@@ -741,3 +741,9 @@ resets it. For the comparison report, multiply each reported value by
 PCM16 units. The final copy has four times the first copy's energy
 before reporting precision is reduced. After truncation its reported
 value can exceed four times the first by up to three units.
+
+The first T1 comparison completed eight rounds. All 24 energy reports
+matched the expected scaling within integer rounding. The loudest set
+had RMS values of 117.726, 176.397 and 235.461 with a maximum peak of
+768. The listener found even the last replay quiet. Rounds five and
+eight were below the reporting resolution. Stock audio returned.
