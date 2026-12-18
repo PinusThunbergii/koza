@@ -208,7 +208,7 @@ renode=${RENODE:-"$PWD/build/tools/renode/renode"}
 cmake -G Ninja -S . -B build/headset -DCMAKE_TOOLCHAIN_FILE="$PWD/cmake/arm.cmake" \
     -DRENODE:FILEPATH="$renode" -DKOZA_TINYUSB_DIR="$tinyusb" > /dev/null
 cmake --build build/headset --target headset_images
-for name in headset headset_out headset_out_dry headset_long_dry headset_latency \
+for name in headset headset_out headset_out_dry headset_long_dry headset_soak_dry headset_latency \
     headset_latency_dry headset_ab headset_ab_dry; do
     cp build/headset/"$name".{elf,bin} "$out/"
     arm-none-eabi-size "$out/$name.elf"
@@ -224,8 +224,10 @@ clang -std=c17 -Wall -Wextra -Werror -DHEADSET_SECONDS=44 tools/headset_check.c 
     -o "$out/headset_check44"
 clang -std=c17 -Wall -Wextra -Werror -DHEADSET_SECONDS=24 tools/headset_check.c -lasound -lm \
     -o "$out/headset_check24"
-clang -std=c17 -Wall -Wextra -Werror -DHEADSET_SECONDS=290 tools/headset_check.c -lasound -lm \
-    -o "$out/headset_check290"
+for seconds in 290 1790; do
+    clang -std=c17 -Wall -Wextra -Werror -DHEADSET_SECONDS=$seconds tools/headset_check.c -lasound \
+        -lm -o "$out/headset_check$seconds"
+done
 if python3 -c 'import numpy' 2>/dev/null; then
     python3 -B tools/echo_delay.py --self-test
 else
