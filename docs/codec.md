@@ -959,12 +959,12 @@ The 3/4 mixer rounds to nearest. The gain ceiling for a block is the
 minimum allowed over the last 12 ms including the current block. For
 48-frame blocks, it also checks the energy across the previous 24
 frames and the first 24 frames of this block. This catches a crest
-on a block boundary without waiting for future samples. Quiet speech can receive up to 12× automatic
-gain. After a pause the gain rises from unity to maximum in four
-milliseconds under a sustained request. After speech ends, a brief hold
-and gradual decay avoid a sudden drop to unity. The DAC setting, peak
-and RMS ceilings and latched stops are unchanged. Extra gain on quiet
-sounds can also amplify noise and feedback.
+on a block boundary without waiting for future samples. Quiet speech
+can receive up to 12× automatic gain. After a pause the gain rises
+from unity to maximum in four milliseconds under a sustained request.
+After speech ends, a brief hold and gradual decay avoid a sudden drop to
+unity. The DAC setting, peak and RMS ceilings and latched stops are
+unchanged. Extra gain on quiet sounds can also amplify noise and feedback.
 
 **Host experiment.** Fit a 180 Hz sine with free phase and DC offset
 over the last 400 ms of a 500 ms tone, 72 complete cycles. The residual
@@ -1071,6 +1071,35 @@ The durations describe the amount of input. Each window starts with
 fresh monitor state. These tests provide no evidence about sustained
 hardware timing, heat or continuous acoustic feedback.
 
+### Dependence on the four lowest ADC bits
+
+The host quality test also models a quiet onset after a 100 ms pause.
+The 200 ms burst combines 200, 400 and 800 Hz at amplitudes 168, 84
+and 42 in ADC counts. Its AC component is about 8.5 RMS in PCM16 units.
+This is a synthetic signal near the level of the earlier cable trial.
+The trial included pauses and no microphone samples were retained.
+
+Only the low four bits change between cases. They either follow the
+signal, stay at zero or contain pseudorandom values from 0 to 15.
+Each pair below gives PCM16 output RMS in the first 20 ms and the
+remaining 180 ms. Fast discards the four bits before filtering.
+
+| Low bits | Fast | Smooth | Smooth with half blocks |
+|---|---:|---:|---:|
+| Signal | 802.9 / 882.4 | 1,245.7 / 1,336.3 | 1,247.8 / 1,336.3 |
+| Zero | 802.9 / 882.4 | 1,245.1 / 1,333.8 | 1,247.3 / 1,333.8 |
+| Random | 802.9 / 882.4 | 1,247.4 / 1,334.2 | 1,249.6 / 1,334.2 |
+
+Both Smooth variants retained the level increase in all three cases.
+With random low bits the last 20 ms of a 100 ms pause measured 3.5 RMS
+for Smooth and zero for Fast. All three returned to unity gain.
+
+The separate 180 Hz test at peak 192 shows how much the residual
+depends on those bits. Fast measured 9.917% in all cases. Both Smooth
+variants measured 0.388% with signal, 3.728% with zeros and 5.175%
+with random values. The residual includes input noise. A changing
+low-bit mask on T1 cannot identify which model is closest to the device.
+
 ### Estimating the codec and acoustic path
 
 The impulse test starts at the input to the digital monitor. A separate
@@ -1107,3 +1136,12 @@ simulation a 141-frame delay followed by two low-pass sections gave
 141, 142, 143 and 144 frames for poles at 12, 8, 4 and 2 kHz. A 1 kHz
 pole pair yielded no estimate with the same injected noise. No marker
 has been emitted on T1.
+
+A separate ARM simulation checked the marker through the DMA ring.
+Three markers used one TX channel. The other stayed silent and an
+unrelated microphone impulse never appeared on either output.
+Injected delays of 141, 142 and 140 frames yielded 141. An inverted
+return at 95 frames yielded 95. Zero delay, silence, a strong echo,
+clipping and inconsistent delays produced no estimate. Two DMA faults,
+a damaged buffer guard and an out-of-range marker each aborted the
+run. All 11 cases checked that the capture windows were cleared.
