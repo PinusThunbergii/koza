@@ -1604,3 +1604,24 @@ Changes, at the listener's request:
 Device 33, `headset_out_dry` at host 0 dB with the gate closed: DAC word
 0xff958 as intended, capture without gaps from the moved slots (longest zero
 run 3 frames), no fault. Not yet heard.
+
+## Third music session: host resets drop the card — 2026-12-19
+
+Ceiling 1704, levels up to +18 dB. Listener: volume now normal. Device 39.
+At 77 s the host reset the device ("reset full-speed USB device", kernel
+log); it re-read the serial number, found the live counters changed and
+reported "device firmware changed", so it dropped and re-enumerated Koza
+Duplex (device 40) and the sound card went away. Playback came back. From
+77 s to 308 s: 23 key taps, the howl guard muted the sidetone 7 times (most
+consecutive loud blocks 13), 30 underruns, the last at TX block 307,687, and
+the TX step drifted to 0x40b163bc. At 308 s another reset, then the same
+change of serial, then descriptor reads stalled (-32) on devices 42 and 43,
+the hub power-cycled the port, device 44 stalled GET_CUR sampling frequency
+and SET_INTERFACE on interface 2 (-32), and Koza Duplex left the bus at 319 s.
+No engine or analog fault was reported up to 314 s. The stock firmware came
+back at 339 s; the final report was not read. The listener reports a bad USB
+connection.
+
+Change: the serial number (string 4) is now built at the host's first read
+after each connect and held, so a bus reset finds it unchanged; string 5
+serves the live counters on request. Not yet tried on T1.

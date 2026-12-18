@@ -1,6 +1,7 @@
 #ifndef KOZA_USB_HEADSET_H
 #define KOZA_USB_HEADSET_H
 #include "../engine.h"
+#include <stdbool.h>
 #include <stdint.h>
 
 // Read by the bench after the call returns. Locate it by its ELF symbol.
@@ -37,6 +38,11 @@ uint32_t headset_eq(void);
 // filter variant | equalizer preset << 16, loop count, DAC gain word, and double presses << 24 |
 // holds
 // << 16 | key taps << 8 | transparency level, in hex.
-enum { HEADSET_STRING = 4 };
-const uint16_t *headset_string(void);
+// HEADSET_STRING is the serial number: the counters as of the host's first
+// read after each connect, then held, because a host bus reset re-reads the
+// serial and treats any change as new firmware, dropping the sound card.
+// HEADSET_LIVE (not referenced by any descriptor) always reads the current
+// counters.
+enum { HEADSET_STRING = 4, HEADSET_LIVE = 5 };
+const uint16_t *headset_string(bool live);
 #endif
