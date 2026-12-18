@@ -169,21 +169,22 @@ def main():
           "sidetone +12 dB, loader state restored")
 
 
-    # Latency build: every filter variant is applied in order, none faults.
-    board = Board(build("-DKOZA_HEADSET_OUTPUT", "-DKOZA_HEADSET_LATENCY",
-                        "-DKOZA_VARIANT_MS=100u", session=2500))
-    dac = []
-    board.cpu.hook_add(UC_HOOK_MEM_WRITE, lambda *a: dac.append(a[4]) if a[2] == engine.DAC else None,
-                       begin=engine.DAC, end=engine.DAC + 3)
-    board.session()
-    report = [board.word("koza_report", i) for i in range(16)]
-    assert report[1:4] == [0, 0, 0] and report[6] == 8 and report[15] == DONE, report
-    on = 0x150200 + 7
-    assert [v for v in dac if v & 0x3800] == [on | 0x800, on | 0x1800], [hex(v) for v in dac]
-    board.baseline()
-    board.analog.loader_state(0)
-    print("PASS headset latency build applies 8 filter variants and restores the loader state")
-
+    # Latency and listening builds: every step is applied in order, none faults.
+    for flag, count in (("-DKOZA_HEADSET_LATENCY", 7), ("-DKOZA_HEADSET_AB", 9)):
+        board = Board(build("-DKOZA_HEADSET_OUTPUT", flag, "-DKOZA_STEP_SCALE=50u", session=1500))
+        dac = []
+        board.cpu.hook_add(UC_HOOK_MEM_WRITE,
+                           lambda *a, dac=dac: dac.append(a[4]) if a[2] == engine.DAC else None,
+                           begin=engine.DAC, end=engine.DAC + 3)
+        board.session()
+        report = [board.word("koza_report", i) for i in range(16)]
+        assert report[1:4] == [0, 0, 0] and report[6] == count and report[15] == DONE, report
+        on = 0x150200 + 7
+        bypass = [v for v in dac if v & 0x3800]
+        assert bypass == [on | 0x800, on | 0x800, on | 0x1800, on | 0x1800], [hex(v) for v in dac]
+        board.baseline()
+        board.analog.loader_state(0)
+        print(f"PASS headset {flag[15:].lower()} build applies {count} steps and restores the loader state")
 
 if __name__ == "__main__":
     main()

@@ -220,9 +220,13 @@ build_headset() {
 build_headset headset
 build_headset headset_out -DKOZA_HEADSET_OUTPUT
 build_headset headset_out_dry -DKOZA_HEADSET_OUTPUT -DKOZA_GATE_MS=1000000u
-# Diagnostic: eight codec filter variants, 4 s each, for the sidetone delay.
-KOZA_SESSION_MS=36000 build_headset headset_latency -DKOZA_HEADSET_OUTPUT -DKOZA_HEADSET_LATENCY
-KOZA_SESSION_MS=36000 build_headset headset_latency_dry -DKOZA_HEADSET_OUTPUT -DKOZA_HEADSET_LATENCY \
+# Diagnostic: 8 s to settle, then six sidetone variants of 5 s each.
+KOZA_SESSION_MS=46000 build_headset headset_latency -DKOZA_HEADSET_OUTPUT -DKOZA_HEADSET_LATENCY
+# Listening comparison of the sidetone with and without DAC half-band bypass.
+KOZA_SESSION_MS=26000 build_headset headset_ab -DKOZA_HEADSET_OUTPUT -DKOZA_HEADSET_AB
+KOZA_SESSION_MS=26000 build_headset headset_ab_dry -DKOZA_HEADSET_OUTPUT -DKOZA_HEADSET_AB \
+    -DKOZA_GATE_MS=1000000u
+KOZA_SESSION_MS=46000 build_headset headset_latency_dry -DKOZA_HEADSET_OUTPUT -DKOZA_HEADSET_LATENCY \
     -DKOZA_GATE_MS=1000000u
 # headset.ld's RAM region ends at 0x20010000, where the RX slots start.
 arm-none-eabi-nm "$out/headset.elf" | grep ' D koza_report$'
@@ -232,8 +236,10 @@ sha256sum "$out/headset.bin"
 clang-format --dry-run --Werror tools/headset_check.c
 clang -std=c17 -Wall -Wextra -Werror tools/headset_check.c -lasound -lm -o "$out/headset_check"
 "$out/headset_check" --self-test
-clang -std=c17 -Wall -Wextra -Werror -DHEADSET_SECONDS=35 tools/headset_check.c -lasound -lm \
-    -o "$out/headset_check35"
+clang -std=c17 -Wall -Wextra -Werror -DHEADSET_SECONDS=44 tools/headset_check.c -lasound -lm \
+    -o "$out/headset_check44"
+clang -std=c17 -Wall -Wextra -Werror -DHEADSET_SECONDS=24 tools/headset_check.c -lasound -lm \
+    -o "$out/headset_check24"
 if python3 -c 'import numpy' 2>/dev/null; then
     python3 -B tools/echo_delay.py --self-test
 else

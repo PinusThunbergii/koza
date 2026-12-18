@@ -1355,3 +1355,35 @@ against a floor near 50), so the recording cannot show whether it played.
 Listener: the tone was heard; no click was heard at gate open or close;
 their own voice was heard through the +12 dB sidetone, but the delay was
 unpleasant. Latency was not measured.
+
+## Sidetone delay measurement on the table — 2026-12-18
+
+Nine table runs (devices 107–30), nothing in the ears. The owner approved
+table runs without a question each time. The `headset_latency` image steps
+through codec configurations while the host plays a stimulus, and
+`tools/echo_delay.py` looks for the sidetone echo behind the direct path.
+
+- Clicks every 250 ms at 2-3 cm: 140 averaged clicks gave a response of
+  about 10 PCM16 counts over a noise of 3. Not usable.
+- White noise: the played signal hardly reached the microphone. The DAC
+  digital gain 0xfffef is -17 / 4096 by the SDK scale, about -48 dB. With
+  0xffe00 (-18 dB) and the earbud taped to the microphone, coherence reached
+  0.9.
+- After start the TX step strays by up to about 550 ppm and settles in
+  about 9 s (direct-path lag 147.5 -> 142.8 ms). The latency image now
+  waits 8 s with the sidetone muted.
+- DAC half-band bypass shortens the playback path: 0x800 with the TX step
+  halved by 0.42-0.44 ms, 0x1800 with it quartered by 0.61-0.71 ms, in three
+  runs, with no drops. With 0x3800 the played noise reached the microphone
+  with 25-40 dB more energy above 12 kHz; that setting is dropped.
+- With the earbud at the microphone the sidetone howls at 5.6-5.75 kHz:
+  from -12 dB taped, from -6 dB at 2-3 cm. The guard (fault 68) ended
+  each howl.
+- The sidetone echo itself was not found. At -18 and -24 dB its effect on
+  the played-noise response stayed within the variation between reference
+  segments, which comes from sub-sample drift of the TX path. Without a
+  reference microphone this bench cannot give the absolute sidetone delay.
+
+Next: a listening comparison of the sidetone with and without the DAC
+half-band bypass (`headset_ab`). Its dry build ran on T1 (device 34) without
+a fault.

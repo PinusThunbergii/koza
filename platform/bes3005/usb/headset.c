@@ -19,9 +19,14 @@ enum { OUTPUT = 1 };
 enum { OUTPUT = 0 };
 #endif
 #ifdef KOZA_HEADSET_LATENCY
-enum { LATENCY = 1 }; // starts with the sidetone muted
+enum { LATENCY = 1 }; // louder playback for an acoustic measurement on the table
 #else
 enum { LATENCY = 0 };
+#endif
+#if defined(KOZA_HEADSET_LATENCY) || defined(KOZA_HEADSET_AB)
+enum { MUTED_START = 1 }; // the schedule sets the sidetone
+#else
+enum { MUTED_START = 0 };
 #endif
 // A dry run sets KOZA_GATE_MS beyond the session so the gate never opens.
 #ifndef KOZA_GATE_MS
@@ -54,51 +59,74 @@ const uint16_t *headset_string(void) {
 // 0x187f takes the sidetone from the unused ADC channel 1: no sidetone.
 // 0x1067 takes it from channel 0 with gain code 12, +12 dB (bits 3-7,
 // 36 - 2 * code dB), heard on T1 from about +6 dB.
-static const struct engine_config config = {.adc_cfg = LATENCY  ? 0x10ff
-                                                       : OUTPUT ? 0x1067
-                                                                : 0x187f,
+// DAC digital gain: signed 20-bit, 4096 = 0 dB by the SDK, written negated as
+// the stock firmware does. 0xfffef (-17) is about -48 dB; the latency build
+// uses 0xffe00 (-512, -18 dB) so that played noise reaches the microphone.
+static const struct engine_config config = {.adc_cfg = MUTED_START ? 0x10ff
+                                                       : OUTPUT    ? 0x1067
+                                                                   : 0x187f,
                                             .mic_gain = 4096,
-                                            .dac_gain = 0xfffef};
+                                            .dac_gain = LATENCY ? 0xffe00 : 0xfffef};
 
-#ifdef KOZA_HEADSET_LATENCY
-// Diagnostic schedule: one codec filter variant per VARIANT_MS after the
-// gate opens, for measuring the sidetone delay with an earbud at the mic.
-// Sidetone codes: 31 = mute (0x10ff), 30 = -24 dB (0x10f7), 27 = -18 dB (0x10df),
-// 24 = -12 dB (0x10c7).
-// An earbud pressed to the microphone howled at +12 dB, and at -6 dB from
-// 2-3 cm away (T1). With the gate closed every variant ran without a fault.
-// With every DAC half-band bypassed, played noise reached the microphone with
-// far more energy above 12 kHz, so that variant is left out.
-#ifndef KOZA_VARIANT_MS
-#define KOZA_VARIANT_MS 4000u
-#endif
-// The first variant starts 1.2 s after audio starts, 1 s after the gate opens.
-enum { VARIANT_START_MS = 1200, VARIANT_MS = KOZA_VARIANT_MS };
-static const struct {
+#if defined(KOZA_HEADSET_LATENCY) || defined(KOZA_HEADSET_AB)
+#define KOZA_HEADSET_SCHEDULE
+// A diagnostic schedule of codec configurations, each held for its own time
+// from the start of audio: DAC half-band bypass bits, the ADC config with the
+// sidetone gain, and the matching TX step divider. Sidetone codes (bits 3-7,
+// 36 - 2 * code dB): 31 = mute (0x10ff), 27 = -18 dB (0x10df), 12 = +12 dB
+// (0x1067). The bypass settings match the SDK's low-latency 96 and 192 kHz
+// DAC rows; on T1 they shorten the playback path by 0.43 and 0.63 ms.
+struct step {
     uint16_t dac_bits, adc_cfg;
     uint8_t shift;
-} variants[] = {
-    {0, 0x10ff, 0},      // sidetone muted: the reference without an echo
-    {0, 0x10f7, 0},      // -24 dB, default filters
-    {0x0800, 0x10f7, 1}, // -24 dB, DAC HBF3 bypassed (SDK low-latency 96 kHz)
-    {0x1800, 0x10f7, 2}, // -24 dB, DAC HBF2 and HBF3 bypassed (192 kHz)
-    {0, 0x10f7, 0},      // -24 dB again, for repeatability
-    {0, 0x10df, 0},      // -18 dB
-    {0, 0x10c7, 0},      // -12 dB; late, as it may howl
-    {0, 0x14ff, 0},      // ADC_LOOP, sidetone muted; last, its gain is unknown
+    uint16_t ms;
 };
-enum { VARIANTS = sizeof variants / sizeof variants[0] };
+#ifdef KOZA_HEADSET_LATENCY
+// Earbud fixed to the microphone, played white noise: the sidetone stays
+// muted for 8 s while the TX rate control settles (before that the TX step
+// strays by hundreds of ppm), then sidetone and muted pairs follow in each
+// filter configuration. -12 dB howled there (T1).
+static const struct step steps[] = {
+    {0, 0x10ff, 0, 8000},      // settle
+    {0, 0x10df, 0, 5000},      // -18 dB, default filters
+    {0, 0x10ff, 0, 5000},      // muted, default filters
+    {0x0800, 0x10ff, 1, 5000}, // muted, DAC HBF3 bypassed (96 kHz)
+    {0x0800, 0x10df, 1, 5000}, // -18 dB, DAC HBF3 bypassed
+    {0x1800, 0x10df, 2, 5000}, // -18 dB, DAC HBF2 and HBF3 bypassed (192 kHz)
+    {0x1800, 0x10ff, 2, 5000}, // muted, DAC HBF2 and HBF3 bypassed
+};
+#else
+// Listening comparison in the ears, host silent: the sidetone at +12 dB with
+// default filters (A), DAC HBF3 bypassed (B), HBF2 and HBF3 bypassed (C), and
+// A again, each for 5 s. A 0.7 s muted gap marks each change and hides the
+// filter switch.
+static const struct step steps[] = {
+    {0, 0x10ff, 0, 1200},      // gate opens at 200 ms
+    {0, 0x1067, 0, 5000},      // A
+    {0x0800, 0x10ff, 1, 700},  // gap
+    {0x0800, 0x1067, 1, 5000}, // B
+    {0x1800, 0x10ff, 2, 700},  // gap
+    {0x1800, 0x1067, 2, 5000}, // C
+    {0, 0x10ff, 0, 700},       // gap
+    {0, 0x1067, 0, 5000},      // A again
+    {0, 0x10ff, 0, 1000},      // muted to the end
+};
+#endif
+enum { STEPS = sizeof steps / sizeof steps[0] };
 
-static void schedule(uint32_t since_open) {
-    if (since_open < VARIANT_START_MS)
-        return;
-    unsigned n = (since_open - VARIANT_START_MS) / VARIANT_MS;
-    if (n >= VARIANTS)
-        n = VARIANTS - 1;
+#ifndef KOZA_STEP_SCALE
+#define KOZA_STEP_SCALE 1u // the simulation shortens the schedule
+#endif
+
+static void schedule(uint32_t since_start) {
+    unsigned n = 0;
+    for (uint32_t end = steps[0].ms / KOZA_STEP_SCALE; n + 1 < STEPS && since_start >= end;
+         end += steps[n].ms / KOZA_STEP_SCALE)
+        n++;
     if (n + 1 == koza_report.variant)
         return;
     koza_report.variant = n + 1;
-    (void)engine_variant(variants[n].dac_bits, variants[n].adc_cfg, variants[n].shift);
+    (void)engine_variant(steps[n].dac_bits, steps[n].adc_cfg, steps[n].shift);
 }
 #endif
 
@@ -116,7 +144,7 @@ static void serve(uint32_t until_ms, bool audio) {
             }
             if (OUTPUT && !open && port_ms() >= gate_at && !(open = t1_gate(true)))
                 return;
-#ifdef KOZA_HEADSET_LATENCY
+#ifdef KOZA_HEADSET_SCHEDULE
             // Timed from the start of audio, so a dry run steps too.
             schedule(port_ms() - began);
 #endif
