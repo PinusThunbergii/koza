@@ -755,8 +755,18 @@ buffer, including the new output scaling. Peak reached 9,192 against
 a cap of 9,216. All 24 reports passed and stock audio returned. The
 listener found 4× acceptable and expressed a preference for trying 6×.
 
-The separate 4× → 6× → 4× comparison passed ARM simulation only.
-The first and last copies matched sample for sample. The middle copy
-adds about 3.5 dB with a digital peak cap of 13,824. None of these
-bench levels has been qualified for live monitoring or listening
-with the earphones worn.
+### Preferred delayed replay level
+
+In the 4× → 6× → 4× comparison the first and last copies matched
+sample for sample in ARM simulation. The middle copy adds about 3.5 dB.
+The board applies factors of 24, 24 and 12 to the three tapered copies
+after energy measurement. Apply those factors to the RMS estimates
+above. Truncation can make the two outer estimates differ slightly.
+
+T1 completed eight rounds and returned to stock audio. The loudest
+round measured 2,386 → 3,575 → 2,386 PCM16 RMS. The overall digital
+peak was 13,776 against a cap of 13,824. All 24 energy reports passed.
+The listener preferred the 6× middle copy and described it as clean.
+This preference applies to delayed playback with the drivers on the
+desk. The test separates capture and playback, so it cannot assess
+feedback in live monitoring or establish a level for earphone use.
