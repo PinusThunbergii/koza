@@ -1676,3 +1676,17 @@ inside the codec, so a CPU filter cannot reach it. The codec's IIR (0xe0,
 ADC IIR routed by 0x84 bit 30, sidetone through it by 0x80 bit 9) could, but
 the SDK gives no coefficient address for this chip; its only coefficient
 loader is in prebuilt BES2300 libraries with a different codec.
+
+## Finding the IIR coefficient memory — 2026-12-19
+
+Eight silent `headset_peek_dry` sessions (devices 73–98), facts in
+codec-interface.md section 8. Order of events: a dump of +0x2000 showed the
+stock DAC equalizer; writes to +0x2140 did not hold, and routing the
+microphone through IIR_A sent the capture to full scale (fault 68, twice);
+a write test mapped the 80-word banks at +0x2000/+0x2200; gains in those
+banks changed nothing; switching the IIR clock source hung T1 until the
+guard reset it; a coarse write scan of the codec window found the banks at
++0x3000/+0x3200; zeroing b0 there silenced the capture for exactly 4.0 s,
+and a 50 Hz notch stage lowered the 50 Hz line by about 14 dB (from +8.4
+and +9.9 dB in the pass phases to -4.9 dB, other lines unchanged). The stock
+coefficients read at +0x2000 stay on the bench only.

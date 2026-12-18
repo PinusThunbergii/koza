@@ -301,3 +301,20 @@ integrated serial flash, UART and USB download, "hardware DSP").
 | Analog page 0 meanings: 0x62 PGA channel select, LPF VCM, RX config; 0x65 output PA enables with a direct-register bit each (LPPA 0/1, S1PA 2/3, S2PA 4/5, S3PA 6/7, DAC LDO 8/9, VTOI 10/11, tree 14); 0x66 PGA reset and gains; 0x68 earpiece bias, PA gain bits 4–5, over-current bit 9, soft start bits 10–15; 0x69 output select, TX LDO and VCM buffer voltages. 0x86, 0x88, 0x89 and page 1 0x79, 0x82, 0x83 are not in the SDK; page 1 0x73 is a read-only DCO debug word there | SDK |
 | The T1 start value 0x65 = 0x00f9 sets LPPA, S2PA and S3PA with their direct bits and only the direct bit of S1PA. The SDK's anti-pop order is different: LPPA, DAC LDO and VTOI first, then S1PA after 1 ms, S2PA after 2 ms, S3PA never; off in reverse | SDK; T1 value |
 | USB: DWC2 at 0x40180000, USB interface block at 0x401c0000. High speed needs PLL 60 MHz, the USB LDO and PHY writes on ISPI CS2; the SDK's USB audio is a prebuilt library without a feedback endpoint, matching rate on the device by tuning the codec resampler | SDK |
+
+## 8. Codec IIR coefficient memory (T1, 2026-12-19)
+
+Found with the diagnostic image `headset_peek_dry` (HID report 4 reads and
+writes codec words, `tools/koza_peek.py`), gate closed. Lead: the SDK's
+prebuilt BES2300P IIR loader writes Q27 words to codec +0x2000 in 0xa0
+blocks; this chip has no loader in the SDK.
+
+| Fact | Tag |
+|---|---|
+| Codec +0x2000 and +0x2200 are two RAM banks of 80 words (+0x000–0x13c of each 0x200 block), repeated every 0x400 to +0x2fff; the other words in the window are not memory. After the stock firmware and the loader, +0x2000 and +0x20a0 held the same four biquads and garbage after them: the stock DAC equalizer, both channels | T1 |
+| Codec +0x3000 and +0x3200 are two more such banks (repeated to +0x3fff). ADC channel 0's IIR (IIR_A) reads its stages from +0x3000: with the route on, zeroing word +0x10 gave exact digital silence for exactly as long as it stayed zero | T1 |
+| Stage layout: five Q27 words (1.0 = 0x08000000) in the order −a1, −a2, b1, b2, b0, coefficients normalized by a0; 40 words (8 stages) per channel, channel 1 at +0xa0. The order comes from the stock DAC stages (b1 = a1 in each peaking stage, b0 + b2 ≈ 1 + a2) and was confirmed on the ADC: a 50 Hz notch (Q 5, designed for 48 kHz) lowered the 50 Hz line in the capture by about 14 dB and left 100 Hz, 150 Hz and 1 kHz unchanged | T1 |
+| Routing: IIR_CFG 0xe0 = 0x8800 (IIR_A enable bit 11, channel 0 one stage, bits 15–18) and ADC0_CFG 0x84 bit 30 send the microphone through the stage. With garbage coefficients in +0x3000 the capture went to full scale within about a second (the engine's howl guard then ended the session, fault 68); with all channels bypassed (0xe0 = 0x7800) the route passed audio unchanged for a whole 5-minute session | T1 |
+| Not useful: the swap bit 28 did not change the read-back status bit 30; switching the IIR clock source in CMU 0xa4 to OSC×2 (0x222) on the fly hung the bus until the bench guard reset T1; 0x48 bit 7 (SDK: IIR soft reset) does not stick. The IIR worked with the loader's 0xa4 = 0x202 and 0x48 = 0x3f | T1 |
+| Not yet known: whether the codec sidetone takes the microphone before or after IIR_A, and what 0x80 bit 9 (SDK: SIDETONE_IIR_EN) changes. That needs listening | open |
+

@@ -227,6 +227,9 @@ if(CMAKE_CROSSCOMPILING AND KOZA_TINYUSB_DIR)
     # Listening with the host's own player: ten minutes, output open.
     headset_image(headset_music 600000 KOZA_HEADSET_OUTPUT)
     # Diagnostic: SRAM test outside the image, then a silent session.
+    # Diagnostic: codec register access over HID report 4, five silent minutes.
+    headset_image(headset_peek_dry 300000 KOZA_HEADSET_OUTPUT KOZA_HEADSET_PEEK
+        KOZA_GATE_MS=1000000000u)
     headset_image(headset_memtest_dry 20000 KOZA_HEADSET_OUTPUT KOZA_HEADSET_MEMTEST
         KOZA_GATE_MS=1000000u)
     # Diagnostics: the sidetone delay measurement and the listening A/B.
