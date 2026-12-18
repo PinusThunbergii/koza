@@ -24,6 +24,12 @@ struct monitor_live {
     unsigned first_energy;
 #endif
     unsigned elapsed; // Completed DMA blocks
+#ifdef KOZA_MONITOR_TONE_TRIAL
+#ifndef KOZA_MONITOR_HALF
+#error Tone comparison requires the isolated half-block profile
+#endif
+    unsigned original_ms;
+#endif
     unsigned tonal_ms;
     unsigned loud_ms;
     enum live_stop stop;
@@ -41,17 +47,18 @@ static inline bool monitor_live_mute(struct monitor_live *s, struct stereo b[MON
 // Fit the coefficient by least squares. This heuristic can also trip on
 // external tones and cannot identify every form of acoustic feedback.
 // Call only after both per-sample and block-energy bounds have passed.
-static inline bool monitor_live_tone(const struct stereo b[PCM_BLOCK]) {
+static inline bool monitor_tone_fit(const struct stereo b[PCM_BLOCK], unsigned lag) {
     int32_t xx = 0, xy = 0, yy = 0;
-    for (unsigned i = 1; i + 1 < PCM_BLOCK; i++) {
+    for (unsigned i = lag; i + lag < PCM_BLOCK; i++) {
         int x = b[i].left;
-        int y = b[i - 1].left + b[i + 1].left;
+        int y = b[i - lag].left + b[i + lag].left;
         xx += x * x;
         xy += x * y;
         yy += y * y;
     }
-    // Skip near-DC fits. Allow residual energy up to 2% of center energy.
-    if (!xx || (int64_t)xy * 100 >= 198 * (int64_t)xx)
+    // Skip near-DC fits only at lag one. Later lags can span a full period.
+    // Allow residual energy up to 2% of center energy.
+    if (!xx || (lag == 1 && (int64_t)xy * 100 >= 198 * (int64_t)xx))
         return false;
     return (int64_t)xx * yy - (int64_t)xy * xy <= (int64_t)xx * xx / 50;
 }
@@ -108,7 +115,13 @@ static inline bool monitor_live_process(struct monitor_live *s, struct stereo b[
     energy += s->first_energy;
     window = s->window;
 #endif
-    bool tonal = energy >= 500u * 500 * PCM_BLOCK && monitor_live_tone(window);
+    bool tonal = energy >= 500u * 500 * PCM_BLOCK && monitor_tone_fit(window, 1);
+#ifdef KOZA_MONITOR_TONE_TRIAL
+    // Closed-output comparison only. Several low harmonics can have very
+    // similar adjacent samples. Check the same window at a wider spacing.
+    s->original_ms = tonal ? s->original_ms + 1 : 0;
+    tonal = tonal && monitor_tone_fit(window, 6);
+#endif
     s->tonal_ms = tonal ? s->tonal_ms + 1 : 0;
     s->loud_ms = energy >= 2000u * 2000 * PCM_BLOCK ? s->loud_ms + 1 : 0;
     if (s->tonal_ms >= 24)

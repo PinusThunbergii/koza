@@ -1145,3 +1145,44 @@ return at 95 frames yielded 95. Zero delay, silence, a strong echo,
 clipping and inconsistent delays produced no estimate. Two DMA faults,
 a damaged buffer guard and an out-of-range marker each aborted the
 run. All 11 cases checked that the capture windows were cleared.
+
+### Distinguishing a single tone from several harmonics
+
+**First closed half-block run on T1.** The listener reported ordinary
+speech. The analog gate stayed closed and TX carried zeros. After
+27,445 published blocks, about 5.72 s into the green interval, the
+24 ms tone detector latched a stop. RX and TX both reported block
+27,446. At least 30 of 48 TX words remained at the pre-publication
+check (minimum required 24). The predicted peak was 6,911. Shutdown
+completed and stock audio returned. This partial run cannot establish
+the full 28 s timing margin. The counters do not identify the sound.
+
+**Reproduction on the host.** Several low harmonics can satisfy the
+single-tone recurrence when adjacent samples differ very little.
+The test combines 200, 600, 1,200, 1,800 and 2,400 Hz at equal input
+amplitudes, sweeping the phase of the 1,800 Hz component. The original
+detector classified at least 24 consecutive milliseconds as tonal
+for all 20 phases.
+
+The closed-output trial checks the same 48 frames again with neighbors
+six samples away. Both fits must pass in the same millisecond. The
+second fit allows a full period between neighbors. It needs no future
+block. In the host test it rejected all 20 mixtures and stopped on
+140 single tones (seven frequencies, 20 phases each) within 24–28 ms.
+The simulated ARM run measured a 99 ms streak on the mixture with the
+original fit and zero with both fits. A 4 kHz tone still stopped the run
+at 24 ms. Noisy or changing feedback may evade the additional check.
+The listening image keeps the original detector.
+
+**Closed comparison on T1.** Both fits examined the same 12 s input
+within a 28 s run. The longest streak was 37 ms for the original fit
+and 0 ms for the combined test. The original 24 ms rule would have
+stopped the session. All 56,000 DMA blocks completed, including 55,992
+processed blocks. The minimum remaining count was 28 of 48 TX words
+before publication and 26 afterwards. No missed deadline was reported.
+
+All 16 low-bit values occurred. Predicted output RMS was about 937
+with peak 6,910. The gate stayed closed, TX carried zeros and stock
+audio returned. These results establish timing for this run only.
+They cannot predict how the combined detector reacts to acoustic
+feedback with the output open.
