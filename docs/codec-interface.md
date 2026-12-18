@@ -1,0 +1,281 @@
+# T1 codec, analog and DMA interface
+
+Interface notes for USB duplex audio on the KZ T1 (BES3005; the vendor SDK
+builds it as `CHIP=best3001 CHIP_SUBTYPE=best3005`). They are the input for
+Koza's own codec code, written under [ADR 0002](adr/0002-sdk-on-the-bench.md):
+facts only, no code, origin named. This page adds to
+[hardware.md](hardware.md) and does not repeat it.
+
+Citations of the form `NN-name` refer to the private bench notes
+(`usbval/docs/NN-*.md`), which hold the run records. They stay outside this
+repository.
+
+Tags:
+
+- **T1**: read back or heard on one T1 through the loader. The citation names
+  the private bench note `usbval/docs/NN-*.md` (section) that reports the run.
+- **SDK**: meaning taken only from the BES3001 SDK headers or drivers. Nothing
+  on T1 confirms it.
+- **open**: not established.
+- **stock**: the bench took the value from a model of the stock firmware. This
+  is its origin only. A T1 tag on the same row says what the board later
+  confirmed.
+
+Ticks are TIMER0 ticks (about 16 per ms, see hardware.md). "Settle" means a
+data barrier followed by about 500 no-op cycles. The bench issues one after
+every digital codec write unless the row says otherwise.
+
+The reference sequence is the bench image `trio` (48 and 44.1 kHz duplex, USB
+PCM to the DAC, microphone powered, output opened per phrase). Where it is
+built from earlier probes, those probes are cited.
+
+## 1. ISPI: analog register access
+
+| Fact | Tag |
+|---|---|
+| ISPI controller at 0x40008000, laid out as a PL022-style SSP: +0x00 CR0, +0x04 CR1, +0x08 DR, +0x0c SR, +0x10 CPSR, +0x14 IMSC, +0x18 RIS, +0x1c MIS, +0x24 DMACR | SDK |
+| Loader state the bench requires at entry: CR0 = 0x180300, CR1 = 0x30a, CPSR = 2, IMSC = 0, MIS = 0, DMACR = 0. SR reads 7 (one stale word in the RX FIFO) or 3. Before the first frame RIS reads 0xa; after the stale word is drained, SR reads 3 and RIS reads 8 (20-ispi) | T1 |
+| CR0 = 0x180300 gives a data size field of 0x18 (25-bit frames) and SCR = 3. The SDK configures ISPI for 25-bit frames at 6.5 MHz | SDK; clock open |
+| SR bits: 0 TFE, 1 TNF, 2 RNE, 3 RFF, 4 BSY. "Idle" means (SR & 0x13) == 3 | SDK; T1 |
+| Device select is CR1, written whole: 0x20a = PMU (SDK CS 0), 0x28a = analog/codec (CS 1), 0x30a = USB PHY (CS 2). The CS field is CR1 bits 7–8. Wait for idle before writing CR1 and read it back | T1 (values); SDK (field) |
+| The loader leaves CR1 at 0x30a (PHY). The bench restores 0x30a before returning | T1 |
+| Read frame word: `(1 << 24) | (reg << 16)`. Write frame word: `(reg << 16) | value16`. These are the SDK's `ANA_READ_CMD` and `ANA_WRITE_CMD`. Write the word to DR | SDK; T1 |
+| Every frame returns one word, writes included. The bench waits for SR == 7, then reads DR. For reads that word is the value: the upper 16 bits read 0, because the bench compares all 32 bits. For writes the bench stores the word and does not check it | T1 |
+| Before each frame the bench requires CR0 == 0x180300, CR1 == the selected device, DMACR == 0 and SR == 3. After it reads the response it requires idle and SR == 3 | T1 |
+| Drain: wait for idle, read DR while RNE is set (at most 8 reads), then require SR == 3. The bench drains before every page select and before every PMU write | T1 |
+| Waits are bounded loops. Idle: 4096 polls. Response: 4096 polls | T1 |
+| Bus check: on device 0x30a, read PHY register 0x01 → 0x58f9 and 0x07 → 0x0088. The bench runs it at entry, before the analog phase and at exit | T1 (20-ispi) |
+| One read frame completes within one TIMER0 tick (27-ispi-immediate) | T1 |
+| Analog pages: register 0x60 of device 0x28a selects the page. 0xa000 is page 0 and 0xa010 is page 1. The bench writes it as frame 0x60a000 or 0x60a010. The SDK writes the same values. The SDK's PMU page register is 0x00, which the bench never uses | T1; SDK |
+| Page check after page 0: 0x62 == 0x10ea and 0x69 == 0x0100. After page 1: 0x62 == 0x70fd, 0x65 == 0x02a5 and 0x68 == 0xa600. Page 0 register 0x82 reads 0x0000 and page 1 0x82 reads 0x0000 at baseline, so 0x82 alone cannot tell the pages apart (21-ispi-page) | T1 |
+| SDK address notation: 0x1PRR = device 1, page P, register RR. Bench and usbval notes use the same notation: 0x1086 is page 0 register 0x86, and 0x1182 is page 1 register 0x82. PMU registers are written 0x0029 and 0x002a | SDK; T1 |
+| After a page 1 access the bench always returns to page 0 and repeats the page 0 check. The output-gate writes made during streaming (frames 0x868c10 and 0x868c00) select no page. They rely on page 0 having been left selected | T1 |
+| Page 1 0x66 drifts between sessions (0x304a–0x3056; 24-ispi-retention, 25-ispi-edge, 35-mute). The bench checks only (value & 0xf001) == 0x3000, then compares the whole word before and after a run. SDK REG166 has DCO_FINE_TUN_CODE in bits 1–11 and FINE_TUN_SEL in bits 12–14, which fits the drift | T1; SDK (medium confidence) |
+
+## 2. Analog and PMU registers touched
+
+"Loader" is the value read in the loader after stock firmware ran. Page 0
+and page 1 registers are on device 0x28a; 0x29 and 0x2a are on device 0x20a.
+
+| Register | Loader | Bench writes (phase) | Readback and notes | SDK meaning (confidence) |
+|---|---|---|---|---|
+| PMU 0x29 | 0x016e | 0x3154 (mic on), 0x0014 (mic off) | Reads 0x3154, then 0x0014 twice after off. The loader value comes back only after the stock firmware runs again; the bench never writes 0x016e (53-mic-supply). Origin of both written values: stock | `PMU_REG_MIC_BIAS_A`: bit 13 BIASA_EN, bit 12 ENLPF, bits 10–11 LPFSEL, bits 5–9 VSEL, bits 1–4 MIC_LDO_RES (high) |
+| PMU 0x2a | 0x0164 | 0x0010 (mic on), 0x0000 (mic off) | Reads 0x0010, then 0x0000. Same restore note as 0x29 | `PMU_REG_MIC_BIAS_B`: bit 4 MIC_LDO_EN, bit 3 LDO_PULLDOWN, bit 13 BIASB_EN (high). The SDK enum also gives 0x2A a second name, USB_PIN_CFG |
+| p0 0x62 | 0x10ea | 0x10ea (start step 9, same value) | Used as the page 0 marker | REG62 (low). Stock model: bit 12 set at calibration, bits 1–2 depend on sample rate (17-stock-transitions) |
+| p0 0x65 | 0x0009 | 0x00f9 (start), 0x0009 (stop) | T1 readback 0x00f9 (24-ispi-retention). In the stock model the channel mask selects bits 4–7: mask 1 gives 0x0059, mask 2 0x00a9, mask 3 0x00f9 (26-ispi-delay). Only mask 3 ran on T1 in full cycles | REG65 TX PA enables (low): the SDK names bits 4–7 S2PA, S2PA_DR, S3PA, S3PA_DR, which does not match the per-channel split |
+| p0 0x66 | 0x0094 | 0x0094 (start step 4), 0x0194 (start step 7), 0x0094 (stop, twice) | Reads 0x0194 32 ticks after step 7 (28-ispi-masks, 29-ispi-full) | REG66 (low): bit 8 is the LSB of PGA1A_GAIN, which is implausible for an output step |
+| p0 0x68 | 0x1900 | 0x1d00 (start step 1), 0x1900 (last stop step) | Reads 0x1d00 after 16 ticks (23-ispi-step). Stock model: the low 10 bits of 0x68 and 0x69 hold calibration (256 on this unit) | REG068 (low): bit 10 falls in TX_EAR_SOFTSTART (bits 10–15), but the SDK's low bits do not hold calibration |
+| p0 0x69 | 0x0100 | none | Page 0 marker | REG069 (low) |
+| p0 0x82 | 0x0000 | none | Must read 0 at entry and exit | none |
+| p0 0x86 | 0x8c00 | 0x8c00 (start step 8, same value); 0x8c10 opens the output; 0x8c00 closes it and is stop step 4 | Bit 4 is the output gate. Closed is 0x8c00 and open is 0x8c10. The bench checks 0x8c00 before every start write, before the mic and DMA phases, before opening and after closing. Origin of bit 4: stock (15-output, 35-mute, 43-stock-usb-gate). Audible on T1 (41-meter, 44-dpair, 74-clock-switch) | none in SDK |
+| p0 0x88 | 0x078f | 0x078f (start step 10, same value) | Confirmed by readback | none |
+| p0 0x89 | 0x8000 | 0x8000 (start step 5, same value) | Stock model: bits 4–11 hold signed calibration, zero on this unit (16-stock-output, 20-ispi) | none |
+| p1 0x82 | 0x0000 or 0x8000 | 0x8001 (start step 2), 0x80c1 (start step 6), then stop writes (bit 15 of the pre-stop read) \| 0x0001, then that bit \| 0x0000 | Bit 15 reads differently from what was written, and it flips on every full cycle (§5e). Low bits read 0x0001 after step 2 and 0x00c1 after step 6. Stock model: mask 1 writes 0x8041, mask 2 0x8081 (26-ispi-delay) | none (SDK page 1 definitions stop at 0x75) |
+| p1 0x73 | 0x0c78 | 0x0c79 (mic analog on), 0x0c78 (off) | Origin: stock model (52-mic-baseline). T1 readback (54-mic-capture) | SDK REG173 is a read-only DCO debug register. That contradicts a writable bit 0, so the SDK name does not apply |
+| p1 0x79 | 0x00a0 | 0x08a0 (mic analog on), 0x00a0 (off) | Origin: stock. T1 readback (54-mic-capture) | none |
+| p1 0x83 | 0x1c00 | none (checked before and after) | Stock model leaves it at 0x1c00 (52-mic-baseline) | none |
+
+Page 1 0x62 (0x70fd), 0x65 (0x02a5) and 0x68 (0xa600) are read only, as page
+markers.
+
+## 3. Digital codec registers (base 0x40300000) beyond hardware.md
+
+SDK names come from `reg_codec_best3001.h`. The SDK has no CHIP_BEST3005
+branch for the codec, so every SDK reading is unverified for BES3005.
+
+| Offset | SDK name | Bench values and order | What T1 shows / SDK meaning | Tag |
+|---|---|---|---|---|
+| 0x00 | CONFIG | RX alone: 0x05 → 0x17. Duplex: 0x17 → 0x37 (TX prefill) → 0x3f (both running) → 0. hardware.md lists the TX-only values 0x21 and 0x29 | The SDK header names bit 0 IF_EN, 1 ADC_EN, 2 ADC_CH0, 3 ADC_CH1, 4 DAC_EN, 5 DMACTRL_RX and 6 DMACTRL_TX. T1 behaviour fits that list moved down one place above bit 2, with no ADC_CH1: 3 = DAC enable (0x21 → 0x29 runs TX), 4 = RX DMA request (0x13 moved nothing; with bit 2, 0x17 moved data), 5 = TX DMA request (0x21 prefills). The SDK start order is the same: flush, DMA request, short delay, DAC enable. The bench adds bit 0 because the stock init sets it (38-rx-dma) | SDK header contradicted; mapping open |
+| 0x04 | FIFO_FLUSH | 0x01 then 0 flushes RX (before and after RX selection, and at stop). 0x02 then 0 flushes TX at stop. 0x03 then 0 was tried in a variant | The SDK puts TX at bit 2 and RX ch0/ch1 at bits 0/1. T1 matches the one-place shift: 0x02 flushes TX, 0x04 does not (hardware.md) | T1; SDK contradicted |
+| 0x08 | FIFO_THRESHOLD | not written | Loader 0x44: TX field bits 4–7 = 4, RX field bits 0–3 = 4 | SDK |
+| 0x14 | FIFO_RX_COUNT | read only | 0 at baseline; 8 after RX DMA ran (38-rx-dma) | T1; SDK name |
+| 0x18 | FIFO_TX_COUNT | read only | Reads 0x24 after the duplex TX prefill (empty value 0x20 plus 4). The bench requires 0x10 at entry and accepts 0x20 after RX | T1 |
+| 0x30 | DAC_MODE | 5 before either DMA channel starts; 1 at stop, written only when both channels are idle and 0x8c = OFF | SDK: bit 0 DUAL_CHANNEL, bit 1 EXCHANGE_LR, bit 2 16BITS, bit 3 24BITS, bit 4 32BITS, bit 5 USB_24BITS. On T1, 16-bit DMA with 1 left in place gave severe distortion and 5 played cleanly (66-duet). This answers the `MODE` row in hardware.md | T1; SDK |
+| 0x3c, 0x40 | SYNC_CFG, REG32B_040 (CLK_CFG) | not written; must read 0 | Stock model sets 0x20200 and 0x1f, which the bench does not copy (43-stock-usb-gate) | SDK; stock |
+| 0x48 | SOFT_RSTN | Loader 63. In RX start: 61, read back, 63, read back; then after IF = 0x17: 56, read back at once (no settle), 63. At stop: 63 | SDK: bits 0–1 ADC_ANA, 2–4 ADC, 5 DAC, 6 RS, 7 IIR; 0 = held in reset. 61 clears bit 1 and 56 clears bits 0–2. Stock instead pulses bit 3 (0x3f → 0x37 → 0x3f) when the output opens and stops; the bench does not (43-stock-usb-gate) | T1 (readback); SDK |
+| 0x80 | ADC_CFG | 0x87c → 0x87d (before IF = 5) → 0x187f (start, after TX prefill) → 0x187e (stop) → 0x87c | Values and SDK bits are in hardware.md. Origin of 0x187f and 0x187e: stock model (37-adc-window). The sidetone variant writes bits 3–7 and clears bit 11 only inside the window (hardware.md) | T1 |
+| 0x84 | ADC0_CFG | Loader 8. On: 0x19908, read back; 0x19988, read back. Off: 8, 0x88, 8, each read back. The bench requires 8 at entry | SDK: gain bits 8–27 (format 8.12, 4096 = 1.0), bit 7 GAIN_SEL, bits 2–3 DOWN_SEL. 409 = −20 dB in the stock table (55-mic-long). T1: 0x19988 held during capture (56-mic-gain) | T1; stock (409) |
+| 0x8c | DAC_CFG | OFF (0x150200) → OFF + 7 for duplex; OFF at stop | OFF + 7 sets SDK bits 0 DAC_EN, 1 CH1_EN and 2 CH0_EN. Every audible run used OFF + 7; Koza's bridge uses OFF + 1. Stock sets bits 4, 6, 7 one at a time, then waits 80 ticks before opening the gate. The bench writes 7 in one step. SDK decode of OFF: bits 14–16 UP_SEL = 4 (bypass), bits 17–18 OSR_SEL = 2, bits 20–24 SIN1K_STEP = 1, bits 3–9 dither gain 0x40 | T1; SDK |
+| 0x90, 0x94 | DAC0_GAIN_CFG, DAC1_GAIN_CFG | 0xfffef each (trio). Variant `plus12`: 0xfffbc. Both 0 at stop | SDK: 20-bit gain, bit 20 GAIN_SEL (zero-cross). The stock model writes the gain negated, so 0xfffef is −17 and 0xfffbc is −68 as signed 20-bit values; in the stock table they are the −59.5 dB and −47.5 dB steps (16-stock-output, 49-controls). Stock also sets bit 20; the bench does not | T1 (readback, audible); stock (scale) |
+| 0x98 | DAC_GAIN_CFG | Set gains: 0 → write 0x90/0x94 → 1. Reset: 0, then 0x90 = 0x94 = 0, then 1, then 0. Each step read back | SDK bit 0 GAIN_UPDATE: a rising edge applies both channels | T1; SDK |
+| 0xc8, 0xcc | ADC1_DRE_CFG0, ADC1_DRE_CFG1 | 0xf000 → 0x8f514 while active → 0xf000 | Origin: stock model plus this unit's calibration (39-first-burst) | stock; SDK name |
+| 0xd0, 0xd8 | DAC0_DRE_CFG0, DAC1_DRE_CFG0 | 0 → 0x10000808 (calibration step) → bit 0 set on 0xd0 first, checked, then on 0xd8 (0x10000809) → bit 0 cleared after stop → 0 | SDK bit 0 DRE_EN. With bit 0 set, opening and closing the gate gave no audible click in two listening runs (44-dpair). Stock also sets and clears it around the gate (43-stock-usb-gate) | T1; stock |
+| 0xd4, 0xdc | DAC0_DRE_CFG1, DAC1_DRE_CFG1 | 0 → 0x3000 → 0 | SDK: WINDOW bits 11+, AMP_HIGH bits 0–10. Origin: stock | stock |
+| 0xe4 | RSPL_CFG | Start: 0x8e → 0xce (RX) → 0xcf (TX). TX step change: 0xc7, write 0xe8, 0xcf. RX step change: 0x8f, write 0xec, 0xcf. Stop: 0. hardware.md lists Koza's TX-only 14/7/15 | SDK: bit 0 DAC_EN, 1 DAC_L_EN, 2 DAC_R_EN, 3 DAC_PHASE_UPD, 6 ADC_EN, 7 ADC_DUAL_CH, 8 ADC_PHASE_UPD. The TX update toggles bit 3 as the SDK does. The RX update toggles bit 6, the SDK's ADC_EN, and never uses bit 8. Both updates took effect while DMA ran (71-rx-rate, 74-clock-switch) | T1; SDK partly contradicted |
+| 0xe8 | RSPL_DAC_PHASE_INC | TX step, Q2.30. trio: 0x3c361134 at 44.1 kHz and 0x4189374c at 48 kHz, then tracked inside TX_MIN..TX_MAX ([tx_rate.h](../core/tx_rate.h)). 0 at stop | The struct names 0xe8 as DAC and 0xec as ADC; the per-register comments swap them. T1 follows the struct | T1 |
+| 0xec | RSPL_ADC_PHASE_INC | RX step, Q2.30: 0x3e800000 at 48 kHz, 0x4406f74b at 44.1 kHz, then tracked inside ±26 trim steps ([rx_rate.h](../core/rx_rate.h)). Written before the TX step at start; 0 at stop | This is the RX step offset that hardware.md calls missing from public code | T1 |
+| 0x160, 0x188 | DAC_DRE_GAIN_STEP_01 / beyond struct | not written; must read 0x22e4800 both before and during the run | Stock model: the low 14 bits come from the calibration record (16-stock-output) | T1 (readback); stock |
+| 0x17c, 0x1a4 | DAC_DRE_GAIN_STEP_EF / beyond struct | 0x74ddacc → 0x63f5acc → 0x74ddacc | Stock model: bits 14–27 come from the calibration record | stock |
+| 0x1a8, 0x1c8 | beyond struct | 0 → 2444 and 6101 (0x098c, 0x17d5) → 0 | Stock model: low 16 bits from calibration +0x18 and +0x1c | stock |
+| 0x1c4, 0x1e4 | beyond struct | 0 → 1091 << 16 and 8408 << 16 (0x04430000, 0x20d80000) → 0 | Stock model: bits 16–31 from calibration +0x18 and +0x1c | stock |
+| 0x180, 0x184 | beyond struct | not written; must read 0 | Stock clears the low 19 bits | stock |
+
+The calibration-derived words above (0xc8–0xdc, 0x17c, 0x1a4–0x1e4) are this
+unit's values, which the bench hard-codes. It writes them all at once with
+one settle, then checks every one. It restores them only after all shutdown
+checks pass: gate closed, digital path quiet, enabled mask 0xc0, channel 0
+registers zero and the remaining count zero. Stock loads them from the
+40-byte record (hardware.md). With an invalid record, stock runs
+self-calibration, which nobody has tested. The usbval note advises keeping
+the output off in that case (17-stock-transitions).
+
+## 4. DMA
+
+hardware.md already states the PL080-style layout, the four-word link node
+and the TX config 0x841.
+
+| Fact | Tag |
+|---|---|
+| RX request number is 0. RX config is 0x1001: EN, SRCPERIPH 0, TRANSFERTYPE 2 (peripheral to memory). The SDK lists request 0 = codec RX and request 1 = codec TX, both on FIFO 0x4030001c | T1 (data received: 38-rx-dma, 57-mic-voice); SDK |
+| SDK config bits: 0 EN, 1–5 SRCPERIPH, 6–10 DSTPERIPH, 11–13 TRANSFERTYPE, 14 ERR mask, 15 TC mask, 16 LOCK, 17 ACTIVE, 18 HALT. Control bits: 0–11 size, 12–14 SBSIZE, 15–17 DBSIZE, 18–20 SWIDTH, 21–23 DWIDTH (0 byte, 1 halfword, 2 word), 26 SI, 27 DI, 31 TC IRQ | SDK |
+| In duplex, RX uses channel 0 (0x40130100–0x110) and TX uses channel 1 (0x40130120 source, 0x124 destination, 0x128 link, 0x12c control, 0x130 config). The enabled mask reads 0xc1 with RX only and 0xc3 with both. Clear channel 1 TC and error by writing 2 to +0x08 and +0x10 | T1 (60-dual-dma) |
+| RX descriptor: source 0x4030001c, destination a RAM slot, control 0x08480000 + 1920 (32-bit to 32-bit, destination increment, 1920 words = 40 ms at 48 kHz). The last node adds 0x80000000. Words are 20-bit samples in bits 0–19 (hardware.md) | T1 |
+| TX descriptor: destination 0x4030001c. With USB data: source a PCM slot, control 0x04240f00 (16-bit, source increment, 3840 halfwords = 1920 stereo frames). Before data arrives: source a fixed zero word, control 0x00240000 + 2 × 1920 (16-bit, no increment). The last node adds 0x80000000 | T1 |
+| A TC flag is raised only by the terminal node. The bench follows progress through the link register (+0x108 or +0x128) and keeps a 127-node ring extended ahead of the hardware. To extend: write the new terminal node in full (link 0, control with 0x80000000); barrier; replace the previous tail's control with the version without 0x80000000; write its link; barrier. Never touch a node within 4 of the active one | T1 (64-duplex-flow, 72-duplex-rate) |
+| A data slot is rewritten (source and control) only for a node the hardware has not yet fetched, and only if that node still holds the zero source and the zero control | T1 |
+| Readbacks: before enable, the control register may read the programmed word or the word with count 0. After channel 1 is enabled (0x841), config reads 0x841 or 0x20841 (bit 17 ACTIVE). After the TX prefill, control reads the programmed word minus 4. At the end: channel 0 control reads 0x88480000 and link 0; channel 1 config reads 0x840, link 0 and control 0x80000000 \| (TX control without the count). Raw TC reads 3 | T1 |
+| The baseline also requires 0x40130210 == 0 and global config 0xff1 (also checked by [dma_lab.h](../platform/bes3005/dma_lab.h)) | T1 |
+
+### Starting TX and RX together (trio)
+
+1. Build both rings. Set 0x30 = 5 and read it back.
+2. Load channel 0 (RX) source, destination, link and control. Check them, require config 0, then write config 0x1001. Require config 0x1001, enabled mask 0xc1, and no raw TC or error.
+3. Resamplers: 0x0e4, 0x0e8 and 0x0ec must read 0. Write 0xec (RX step), then 0xe8 (TX step), and read both back. Then 0xe4 = 0x8e, then 0xce, each read back.
+4. ADC path: 0x48 = 61, then 63; 0x80 = 0x87d; 0x00 = 5; RX flush (0x04 = 1, then 0) and require 0x04 == 0; 0x00 = 0x17; 0x48 = 56 (read back at once), then 63. Every step is read back.
+5. Require channel 1 all zero, mask 0xc1, 0x8c = OFF and gains 0. Load channel 1 and write config 0x841. Require 0x841 or 0x20841, and mask 0xc3.
+6. 0x00 = 0x37. Require channel 1 control = programmed − 4 and the link unchanged.
+7. 0xe4 = 0xcf (TX resampler on), read back.
+8. 0x8c = OFF + 7. Require 0x00 == 0x37 (55), 0x18 == 0x24 (36), and 0x86 == 0x8c00. Then 0x98 = 0, 0x90 = 0x94 = 0xfffef, 0x98 = 1.
+9. 0x80 = 0x187f, then 0x00 = 0x3f. Require 0x84 to still hold 0x19988.
+
+T1: 72-duplex-rate (48 kHz, 8 s and 60 s, output closed), 73-duplex-441,
+74-clock-switch (trio).
+
+## 5. Ordered sequences
+
+### (a) Output open, up to audible
+
+| # | Action | Wait | Check | T1 |
+|---|---|---|---|---|
+| 0 | Entry checks (§6) | | | |
+| 1 | PMU on: select 0x20a; 0x29 = 0x3154; drain; 0x2a = 0x0010 | 16 | Read 0x29 and 0x2a: 0x3154 and 0x0010; PHY bus check; digital baseline | 53-mic-supply |
+| 2 | Write the calibration-derived digital words (§3) | settle | All read back | 39-first-burst |
+| 3 | Select 0x28a, page 1. Read p1 0x82 (must be 0x0000 or 0x8000; keep it as BASE82). Read p1 0x66 ((v & 0xf001) == 0x3000) | | | 29-ispi-full |
+| 4 | Start writes, each with its page selected and checked, the digital path quiet (0x00 = 0, 0x8c = OFF, gains 0), and, except for p1 0x82, 0x86 == 0x8c00 before writing: p0 0x68 = 0x1d00 (16); p1 0x82 = 0x8001 (16); p0 0x65 = 0x00f9; p0 0x66 = 0x0094; p0 0x89 = 0x8000; p1 0x82 = 0x80c1 (16); p0 0x66 = 0x0194 (32); p0 0x86 = 0x8c00; p0 0x62 = 0x10ea; p0 0x88 = 0x078f (16) | per step, measured ≥ the step's ticks and < 160 | Read back every register after its wait. p1 0x82 must read (word & 0x7fff) \| BASE82 | 29-ispi-full, 30-ispi-muted |
+| 5 | Microphone analog (c), then ADC gain | | | |
+| 6 | 0xd0 bit 0, then 0xd8 bit 0 | settle | 0xd0 = 0x10000809 while 0xd8 = 0x10000808, then both 0x10000809 | 44-dpair |
+| 7 | Duplex digital start (§4) | | | 72-duplex-rate |
+| 8 | Wait until at least 2 full 1920-frame TX blocks of USB PCM have passed the checks, with fewer than 18000 input frames. Require 0x86 == 0x8c00, mode 5, OFF + 7, gains 0xfffef, latch 1 and both DRE words with bit 0 | ≈ 2 blocks | | 74-clock-switch |
+| 9 | Frame 0x868c10 (page 0 already selected) | | p0 0x86 == 0x8c10 | Heard: 66-duet (22 → 25), 73-duplex-441 (58 → 61), 74-clock-switch (listen 73 → 76, trio 84 and 87) |
+
+Stock origin: steps 1–4 and the gate bit. The stock waits come from the
+model. Stock requests the gate 80 ticks after 0x8c bits are set; the bench
+waits for PCM blocks instead.
+
+### (b) Output close
+
+| # | Action | Check | T1 |
+|---|---|---|---|
+| 1 | At block 45 of the phrase, on a stream fault, or when the run ends: drain, frame 0x868c00. Up to 3 tries | p0 0x86 == 0x8c00 | All listening runs; a closed gate gives no audible click (41-meter) |
+| 2 | Leave DMA running on silence until the chain ends. Raw TC == 3 | | 72-duplex-rate |
+| 3 | Gain reset: 0x98 = 0; 0x90 = 0x94 = 0; 0x98 = 1; 0x98 = 0 | all read back as 0 | 34-gain-dma |
+| 4 | TX stop: 0x00 = 0; channel 1 config = 0; 0x8c = OFF | mask bit 1 clear, config 0 | 60-dual-dma |
+| 5 | Clear channel 1 TC and error (write 2); zero channel 1 link, control, destination and source | all zero | |
+| 6 | RX stop (d, steps 1–5). At its end, 0x30 = 1, written only if channel 0 is disabled, the mask is 0xc0, channel 1 is clear and 0x8c = OFF | | 66-duet |
+| 7 | TX flush: 0x04 = 2, then 0 | | |
+| 8 | 0xd0 and 0xd8: clear bit 0. Require 0x00 == 0, 0x8c == OFF, channel 1 clear, 0x110 config 0 and mask 0xc0 | both read 0x10000808 | 44-dpair |
+| 9 | 0x18 must read 0x20 (empty after RX) | | 51-mic-rx |
+
+### (c) Microphone open
+
+| # | Action | Wait | Check | T1 |
+|---|---|---|---|---|
+| 1 | PMU on (a1) | 16 | | 53-mic-supply |
+| 2 | Common analog start (a3–a4) | | | 54-mic-capture |
+| 3 | Page 1: require 0x83 == 0x1c00, 0x73 == 0x0c78, 0x79 == 0x00a0, and the digital baseline | | | 54-mic-capture |
+| 4 | p1 0x73 = 0x0c79 | 16 | read back | 54-mic-capture |
+| 5 | p1 0x79 = 0x08a0; select page 0 | | read back; p0 0x86 == 0x8c00 | 54-mic-capture |
+| 6 | | 160 | | 54-mic-capture |
+| 7 | 0x84: require 8; write 0x19908, then 0x19988 | settle | read back each | 56-mic-gain |
+| 8 | RX DMA and ADC start (§4 steps 2–4 and 9) | | | 57-mic-voice, 60-dual-dma |
+
+Origin: stock, for the PMU and page 1 values (52-mic-baseline). Voice
+response, USB capture and duplex were confirmed on T1 (57-mic-voice,
+58-mic-usb, 72-duplex-rate).
+
+### (d) Microphone close
+
+| # | Action | Check | T1 |
+|---|---|---|---|
+| 1 | 0x00 = 0 | | 57-mic-voice |
+| 2 | Channel 0 config = 0. Clear TC and error bit 0; zero link, control, source and destination | mask bit 0 clear, config 0 | |
+| 3 | Resamplers: require 0x00, channel 0 config and channel 1 config all 0, and 0xe4 & ~0xcf == 0. Write 0xe4 = 0, then 0xe8 = 0xec = 0 | all read back 0 | 72-duplex-rate |
+| 4 | 0x48 = 63; 0x80 = 0x187e, read back; 0x80 = 0x87c | | 54-mic-capture |
+| 5 | RX flush: 0x04 = 1, then 0 | | |
+| 6 | 0x84 = 8, 0x88, 8, each read back; repeat the sequence once if a step fails | 0x84 == 8 | 56-mic-gain |
+| 7 | Page 1, then 0x79 = 0x00a0, then 0x73 = 0x0c78. Each gets up to 2 tries, with the page reselected | read 0x79, 0x73, 0x83; page 0, 0x86 == 0x8c00 | 54-mic-capture |
+| 8 | Common analog stop (e) | | |
+| 9 | PMU off: select 0x20a; drain; 0x29 = 0x0014; drain; 0x2a = 0x0000; wait 16. Two tries | read 0x29 and 0x2a twice each: 0x0014 and 0x0000 | 53-mic-supply |
+
+### (e) Restore before returning to the loader
+
+| # | Action | Check | T1 |
+|---|---|---|---|
+| 1 | Page 1: p1 0x82 low 15 bits must read 0x00c1 | | 29-ispi-full |
+| 2 | Stop writes, each with its page selected: p0 0x66 = 0x0094 (16); p0 0x65 = 0x0009; p0 0x66 = 0x0094; p0 0x86 = 0x8c00; p1 0x82 = BIT15 \| 0x0001 (16); p1 0x82 = BIT15 \| 0x0000 (16); p0 0x68 = 0x1900. BIT15 is bit 15 of the read in step 1. Each step gets one retry. Writes are skipped for start steps that were never reached | read back; the digital path must be quiet after each | 29-ispi-full |
+| 3 | Page 1: p1 0x82 low 15 bits == 0; p1 0x66 equal to the value read before start | | |
+| 4 | Wait 160, then p1 0x82 == BASE82 ^ 0x8000 (bit 15 flips on every full cycle) | | 28-ispi-masks, 29-ispi-full |
+| 5 | Page 0: the eight loader words (0x62, 0x65, 0x66, 0x68, 0x69, 0x86, 0x88, 0x89), p0 0x82 == 0, and the digital path quiet. Up to 2 tries | | |
+| 6 | Restore the calibration-derived codec words (§3), then check all of them | | 39-first-burst, 44-dpair |
+| 7 | PMU off (d9) | | |
+| 8 | Select 0x30a; PHY bus check | CR1 == 0x30a, SR == 3 | |
+
+0x30 = 1 is restored earlier, in (b) step 6.
+
+Never confirmed or not restored:
+
+- PMU 0x29/0x2a stay at 0x0014/0x0000. They do not return to the loader's
+  0x016e/0x0164; only a stock restart restores those.
+- p1 0x82 bit 15 ends flipped after every odd cycle. Its meaning is unknown.
+- 0x18 stays 0x20 after any RX until reboot (hardware.md).
+- 0x48 bit 3 pulse, PMU waits and voltages, and click amplitude: never
+  measured.
+
+## 6. Safety notes
+
+Checks before opening (the bench refuses to start otherwise):
+
+- Digital baseline: 0x00 = 0, 0x04 = 0, 0x08 = 0x44, 0x14 = 0, 0x18 = 0x10,
+  0x30 = 1, 0x3c = 0, 0x40 = 0, 0x48 = 63, 0x80 = 0x87c, 0x84 = 8,
+  0x8c = OFF, 0x90/0x94/0x98 = 0, 0xe4 = 0.
+- DMA: raw TC and error 0, mask 0xc0, global config 0xff1, channels 0 and 1
+  all zero, and 0x40130210 = 0.
+- CMU: 0x400000a4 = 0x202 and 0x400000ac = 0x0a418820.
+- ISPI controller state (§1) and the PHY bus check.
+- All eight page 0 words match the loader, and p0 0x82 = 0.
+- The pre-calibration codec words are present (0x160 and 0x188 = 0x22e4800,
+  0x180 and 0x184 = 0).
+- PMU 0x29/0x2a read 0x016e/0x0164 twice.
+- The mic analog baseline (c3) holds.
+- A GPIO precondition specific to the bench.
+
+During the run:
+
+- 0x86 must read 0x8c00 before every start write and before the gate opens.
+- Each start write requires a quiet digital path.
+- The gate opens only on verified digital silence.
+- The bench requires exact zeros in the first and last 24000 input frames
+  of a phrase and |sample| ≤ 8192 in between. Any violation closes the gate.
+  This is a bench policy.
+
+| Note | Tag |
+|---|---|
+| Clicks: toggling the gate bit makes an audible click pair. They disappear when DRE_EN (bit 0 of 0xd0 and 0xd8) is set before opening and cleared after closing. A full power cycle with the gate kept closed gave no audible click. Open on silence, close on silence. Do not re-gate inside pauses; play zeros instead | T1 (41-meter, 44-dpair, 74-clock-switch) |
+| Close in this order: gate, then gain, then digital and DMA, then mic, then analog power, then PMU. Shutdown runs even when the digital phase fails. Stop writes always run for every start step that was attempted | T1 |
+| Never write 0x86 as a copied whole word from another state. Several stock paths share it, so change only bit 4 starting from the read 0x8c00 (15-output) | stock |
+| Never force bit 15 of p1 0x82. The bench never writes a value whose bit 15 differs from the latest read, and it never writes 0x0000 to reset it (21-ispi-page, 24-ispi-retention) | T1 |
+| Cleanup mirrors what was attempted. Stop steps 1–4 (0x66, 0x65, 0x66, 0x86) run only if start step 3 was attempted. The p1 0x82 write with bit 0 set (stop step 5) runs only if start step 6 was attempted. Stop step 6 runs only if start step 2 was attempted. The 0x68 restore runs whenever any start write was attempted | T1 |
+| Do not copy whole words from the stock model to the board. The values above are the ones checked on T1 (43-stock-usb-gate) | stock |
+| Do not run stock self-calibration. With an invalid calibration record, keep the output off. Never write flash | stock |
+| Writing 0x00 = 5 (selecting RX) changes the empty FIFO reading to 0x20 until reboot. Every later check must accept 0x20 | T1 |
+| The trio digital gain is 0xfffef (−59.5 dB stock step). 0xfffbc (+12 dB) was heard as normal. Louder gains have not been tried | T1 |

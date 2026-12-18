@@ -13,6 +13,9 @@ Tags:
 - **open**: not established. This covers hypotheses, register names that
   appear only in the code, and readings whose meaning is unknown.
 
+The analog (ISPI) registers, the microphone and output sequences, the RX DMA
+and the remaining codec registers are in [codec-interface.md](codec-interface.md).
+
 Register names such as `IFACE`, `ENGINE`, `RATE_CFG` and `PHASE` are Koza code
 identifiers. They name what a field is used for, not what it is documented to be.
 
