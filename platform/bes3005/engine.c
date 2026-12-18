@@ -353,7 +353,7 @@ static void adjust_tx(void) {
     stats.fifo = (uint32_t)mean;
     if (!primed)
         return; // no playback: hold the step and the learned ratio
-    const int32_t error = mean - QUEUE_TARGET;
+    const int32_t error = mean - (int32_t)QUEUE_TARGET;
     trim += error * TX_KI;
     if (trim > TX_TRIM)
         trim = TX_TRIM;
