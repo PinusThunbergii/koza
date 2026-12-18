@@ -651,3 +651,23 @@ at 385, excluding the tone. All 28,000 DMA blocks completed without a
 reported fault. Peak values alone cannot establish sustained speech
 level or distinguish acoustic masking from a signal path issue.
 Audible voice monitoring remains unconfirmed.
+
+### Delayed speech diagnostic
+
+The bench-only helper in `core/echo_probe.h` separates the sound of
+speaking from the sound of the drivers. Each round captures 1.5 s of
+the limited microphone contribution while rendering silence. It then
+plays that phrase over 1.5 s while discarding new input. The firmware
+clears each phrase slot during replay and wipes the entire buffer at
+shutdown, including on failure.
+
+The temporary 24,000-byte phrase buffer holds mono PCM16 at 8 kHz.
+A six-frame average and sample repetition trade bandwidth for storage.
+Ten-millisecond tapers reduce clicks at both boundaries. This diagnostic
+cannot measure live latency or full-band audio quality.
+
+The host calculates replay RMS in PCM16 units from the sum of squares
+over 72,000 frames, counting one of the identical stereo channels.
+The board divides each sum by 64 before sending it. The host divides
+the reported value by 1,125 and takes the square root. No voice samples
+are transmitted over USB.
