@@ -178,3 +178,53 @@ else()
     add_test(NAME continuity_trace COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/continuity_trace_test.py)
     add_test(NAME output_trace COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/output_trace_test.py)
 endif()
+
+# koza-headset RAM images for T1, from the pinned TinyUSB copy that
+# tools/tinyusb.sh prepares. tools/check-usb.sh builds the headset_images
+# target; the bench loads build/usb/headset*.bin.
+set(KOZA_TINYUSB_DIR "" CACHE PATH "TinyUSB 0.21.0 as prepared by tools/tinyusb.sh")
+if(CMAKE_CROSSCOMPILING AND KOZA_TINYUSB_DIR)
+    set(tusb ${KOZA_TINYUSB_DIR}/src)
+    set(dwc2 ${tusb}/portable/synopsys/dwc2)
+    set(usb platform/bes3005/usb)
+    set(tusb_sources ${tusb}/tusb.c ${tusb}/device/usbd.c ${tusb}/common/tusb_fifo.c
+        ${tusb}/class/audio/audio_device.c ${dwc2}/dwc2_common.c ${KOZA_TINYUSB_DIR}/duplex_dcd.c)
+    # Third-party code keeps its own warnings out of -Werror.
+    set_source_files_properties(${tusb_sources} PROPERTIES COMPILE_OPTIONS "-w")
+    set(headset_script ${CMAKE_CURRENT_SOURCE_DIR}/${usb}/headset.ld)
+    add_custom_target(headset_images)
+    function(headset_image name session)
+        add_executable(${name}.elf ${usb}/headset.c ${usb}/port.c ${usb}/duplex.c
+            ${usb}/capture_pcm.c ${usb}/speaker.c ${usb}/audio_clock.c
+            core/volume.c core/button.c core/gesture.c
+            boards/kz-t1/pads.c boards/kz-t1/io.c boards/kz-t1/analog.c boards/kz-t1/dre.c
+            boards/kz-t1/calibration.c platform/bes3005/engine.c platform/bes3005/ispi.c
+            ${tusb_sources})
+        set_target_properties(${name}.elf PROPERTIES C_EXTENSIONS ON)
+        target_include_directories(${name}.elf PRIVATE ${usb} ${tusb} ${dwc2} core boards/kz-t1)
+        target_compile_definitions(${name}.elf PRIVATE KOZA_BES3005 KOZA_USB_ENUM KOZA_USB_TONE
+            KOZA_USB_DUPLEX KOZA_USB_CAPTURE KOZA_USB_CAPTURE_HW_RATE KOZA_USB_HEADSET
+            KOZA_USB_MIXER KOZA_SESSION_MS=${session}u ${ARGN})
+        target_compile_options(${name}.elf PRIVATE -Os -ffreestanding -ffunction-sections
+            -fdata-sections)
+        target_link_options(${name}.elf PRIVATE -nostdlib -T${headset_script} -Wl,--gc-sections)
+        target_link_libraries(${name}.elf PRIVATE c gcc)
+        set_property(TARGET ${name}.elf PROPERTY LINK_DEPENDS ${headset_script})
+        add_custom_command(OUTPUT ${name}.bin
+            COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:${name}.elf> ${name}.bin
+            DEPENDS ${name}.elf VERBATIM)
+        add_custom_target(${name}_bin DEPENDS ${name}.bin)
+        add_dependencies(headset_images ${name}_bin)
+    endfunction()
+    # M1: output gate closed. M2+: this unit's DRE words, gate open, sidetone,
+    # USB volume and the transparency key. _dry keeps the gate closed.
+    headset_image(headset 20000)
+    headset_image(headset_out 20000 KOZA_HEADSET_OUTPUT)
+    headset_image(headset_out_dry 20000 KOZA_HEADSET_OUTPUT KOZA_GATE_MS=1000000u)
+    # Diagnostics: the sidetone delay measurement and the listening A/B.
+    headset_image(headset_latency 46000 KOZA_HEADSET_OUTPUT KOZA_HEADSET_LATENCY)
+    headset_image(headset_latency_dry 46000 KOZA_HEADSET_OUTPUT KOZA_HEADSET_LATENCY
+        KOZA_GATE_MS=1000000u)
+    headset_image(headset_ab 26000 KOZA_HEADSET_OUTPUT KOZA_HEADSET_AB)
+    headset_image(headset_ab_dry 26000 KOZA_HEADSET_OUTPUT KOZA_HEADSET_AB KOZA_GATE_MS=1000000u)
+endif()

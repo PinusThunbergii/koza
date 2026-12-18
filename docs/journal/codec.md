@@ -1430,3 +1430,12 @@ make 252 bytes, with a static assert.
 Device 60, gate closed, 20 s: pads taken and restored, no false tap with the
 key untouched (taps 0, level 2), volume -30 dB as 0xffff8, no fault. Taps and
 the levels have not been pressed or heard yet.
+
+## koza-headset built by CMake — 2026-12-18
+
+The headset images are CMake targets (`headset_images`) with the project's
+strict warnings; `tools/tinyusb.sh` prepares the pinned TinyUSB 0.21.0 copy
+once, with the same edits the script build made. The warnings found one sign
+conversion in the TX trim. `tools/check-usb.sh` builds the target and copies
+the images to build/usb for the bench. Device 64, the CMake dry image, 20 s:
+no fault, volume -30 dB as 0xffff8, no false tap.
