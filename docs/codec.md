@@ -747,3 +747,16 @@ matched the expected scaling within integer rounding. The loudest set
 had RMS values of 117.726, 176.397 and 235.461 with a maximum peak of
 768. The listener found even the last replay quiet. Rounds five and
 eight were below the reporting resolution. Stock audio returned.
+
+A second T1 run used the DAC setting from the music trial. The nominal
+amplitudes relative to the original normalized echo were 2×, 3× and 4×.
+The loudest set measured 1,238, 1,855 and 2,476 PCM16 RMS at the TX
+buffer, including the new output scaling. Peak reached 9,192 against
+a cap of 9,216. All 24 reports passed and stock audio returned. The
+listener found 4× acceptable and expressed a preference for trying 6×.
+
+The separate 4× → 6× → 4× comparison passed ARM simulation only.
+The first and last copies matched sample for sample. The middle copy
+adds about 3.5 dB with a digital peak cap of 13,824. None of these
+bench levels has been qualified for live monitoring or listening
+with the earphones worn.
