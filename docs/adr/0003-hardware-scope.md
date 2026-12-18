@@ -1,6 +1,7 @@
 # 0003 — Features follow the single cable microphone
 
-Accepted 2026-12-18. Status: transparency path pending the sidetone check.
+Accepted 2026-12-18. The codec sidetone was confirmed on T1 the same day
+([journal](../journal/codec.md#codec-sidetone-on-t1--2026-12-18)).
 
 ## Context
 
