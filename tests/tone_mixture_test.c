@@ -9,7 +9,6 @@ static unsigned trial(unsigned hz, unsigned phase) {
     struct monitor state = {0};
     struct monitor_live live = {0};
     struct stereo slots[MONITOR_SLOTS][MONITOR_FRAMES] = {0};
-    unsigned longest = 0;
     for (unsigned n = 0; n < 300; n++) {
         monitor_sample mic[MONITOR_FRAMES] = {0};
         for (unsigned j = 0; n >= 100 && j < MONITOR_FRAMES; j++) {
@@ -28,10 +27,7 @@ static unsigned trial(unsigned hz, unsigned phase) {
             assert(!monitor_live_process(&live, b));
             return n + 1 - 100;
         }
-        if (live.original_ms > longest)
-            longest = live.original_ms;
     }
-    assert(hz || longest >= 24);
     return 0;
 }
 int main(void) {

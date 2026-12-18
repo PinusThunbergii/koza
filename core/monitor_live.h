@@ -23,19 +23,8 @@ struct monitor_live {
     struct stereo window[PCM_BLOCK];
     unsigned first_energy;
 #endif
-    unsigned elapsed; // Completed DMA blocks
-#ifdef KOZA_MONITOR_TONE_TRIAL
-#ifndef KOZA_MONITOR_HALF
-#error Tone comparison requires the isolated half-block profile
-#endif
-    unsigned original_ms;
-#endif
-#ifdef KOZA_MONITOR_TONE_NOISE
-#ifndef KOZA_MONITOR_HALF
-#error Noise comparison requires half blocks
-#endif
-    uint32_t tone_history;
-#endif
+    unsigned elapsed;      // Completed DMA blocks
+    uint32_t tone_history; // One bit per millisecond, newest in bit 0
     unsigned tonal_ms;
     unsigned loud_ms;
     enum live_stop stop;
@@ -123,26 +112,12 @@ static inline bool monitor_live_process(struct monitor_live *s, struct stereo b[
     window = s->window;
 #endif
     bool above_floor = energy >= 500u * 500 * PCM_BLOCK;
-#ifdef KOZA_MONITOR_TONE_TRIAL
-    // Closed-output reference on exactly the same input.
-    bool original = above_floor && monitor_tone_fit(window, 1, 50);
-    s->original_ms = original ? s->original_ms + 1 : 0;
-#endif
-#ifdef KOZA_MONITOR_TONE_NOISE
     // Require a fit at both spacings. Count 24 hits in the last 28 ms
     // so an occasional noisy window does not reset the full detector.
     bool tonal = above_floor && monitor_tone_fit(window, 1, 4) && monitor_tone_fit(window, 6, 4);
     s->tonal_ms -= (s->tone_history >> 27) & 1u;
     s->tone_history = (s->tone_history << 1) | (unsigned)tonal;
     s->tonal_ms += (unsigned)tonal;
-#else
-#ifdef KOZA_MONITOR_TONE_TRIAL
-    bool tonal = original && monitor_tone_fit(window, 6, 50);
-#else
-    bool tonal = above_floor && monitor_tone_fit(window, 1, 50);
-#endif
-    s->tonal_ms = tonal ? s->tonal_ms + 1 : 0;
-#endif
     s->loud_ms = energy >= 2000u * 2000 * PCM_BLOCK ? s->loud_ms + 1 : 0;
     if (s->tonal_ms >= 24)
         return monitor_live_mute(s, b, LIVE_TONE);

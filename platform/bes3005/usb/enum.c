@@ -72,6 +72,8 @@ __attribute__((section(".entry"))) void koza_usb_main(void) {
     }
     while (tusb_time_millis_api() < 5500u) {
 #if defined(KOZA_USB_EQ)
+        // Audio builds skip t1_begin. The loader pad state already reads the
+        // physical KEY on T1: a duplex EQ run decoded taps, a double tap and a hold.
         bridge_key(board_pressed(), tusb_time_millis_api());
 #elif defined(KOZA_USB_GESTURE_SELFTEST)
         uint32_t ms = tusb_time_millis_api();
