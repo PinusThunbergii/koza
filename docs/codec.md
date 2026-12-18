@@ -604,3 +604,17 @@ stereo frames, 1,694 were nonzero, with a peak of 16 PCM16 units.
 The firmware reported the prepared samples and DMA completion.
 No acoustic signal or end-to-end latency was measured. A separate
 ARM simulation checked the exact TX samples against a reference.
+
+### Reusing buffers over eight seconds
+
+A second closed-output T1 run completed 8,000 one-millisecond blocks
+at nominal 48 kHz. Each DMA chain started with 128 blocks and appended
+7,872 more while reusing descriptor storage. Of 383,616 stereo frames
+in 7,992 locally mixed blocks, 4,454 were nonzero. The peak was 15
+PCM16 units. Both streams reached the end of their finite chains
+without a reported fault. The stock USB device returned.
+
+The ARM model verified every mixed block against a synthetic reference.
+The board returned aggregate counters only. No controlled speech stimulus
+was used. The three-block scheduling offset still needs an independent
+end-to-end measurement.
