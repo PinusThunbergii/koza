@@ -1417,3 +1417,16 @@ volume step may click.
 Device 46, gate closed: `headset_check` set -30 dB through alsa-lib
 (element "PCM"); the serial number reported the word 0xffff8 (8/4096) and the
 session ran 20 s without a fault. Not yet heard.
+
+## Transparency levels on the key — 2026-12-18
+
+koza-headset now takes the pads with `t1_begin` (GPIO4 pull-up, LED outputs)
+and restores them at the end. A key tap steps the sidetone through off, +6,
++12 and +18 dB, starting at +12 dB; the RGB LED shows off, blue, green or red.
+The serial number carries taps << 8 | level. Its 15-word form ran to 270
+bytes, past the one-byte bLength, and the host could not read it; 14 words
+make 252 bytes, with a static assert.
+
+Device 60, gate closed, 20 s: pads taken and restored, no false tap with the
+key untouched (taps 0, level 2), volume -30 dB as 0xffff8, no fault. Taps and
+the levels have not been pressed or heard yet.

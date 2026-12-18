@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ENTRY = 0x20006400
 STACK = 0x2000a000
 DONE = 0x444f4e45
+GPIO, PADS = 0x40001000, 0x4000d000
 
 
 def build(*flags, session=1500):
@@ -37,7 +38,8 @@ def build(*flags, session=1500):
                         f"{usb}/headset.c", f"{usb}/capture_pcm.c", "sim/headset_port.c",
                         "platform/bes3005/engine.c", "platform/bes3005/ispi.c",
                         "boards/kz-t1/analog.c", "boards/kz-t1/dre.c",
-                        "boards/kz-t1/calibration.c", "core/volume.c", "-lc", "-lgcc", "-o", elf],
+                        "boards/kz-t1/calibration.c", "core/volume.c", "core/button.c",
+                        "core/gesture.c", "boards/kz-t1/pads.c", "boards/kz-t1/io.c", "-lc", "-lgcc", "-o", elf],
                        cwd=ROOT, check=True)
         sections = subprocess.check_output(["arm-none-eabi-objdump", "-h", elf], text=True)
         assert ".entry" in sections
@@ -58,6 +60,13 @@ class Board(engine.Board):
         cpu = self.cpu
         cpu.mem_write(ENTRY, code)
         cpu.mem_map(analog.ISPI, 4096)
+        # Loader pad state: key GPIO4 without pull-up, LEDs off (docs/hardware.md).
+        cpu.mem_map(GPIO, 4096)
+        cpu.mem_map(PADS, 4096)
+        for address, value in {PADS + 4: 0xffffff, PADS + 8: 0x3f, PADS + 0x2c: 0xc0}.items():
+            self.put(address, value)
+        self.presses = []
+        self.set_key()
         cpu.mem_map(analog.RECORD, 4096)
         cpu.mem_write(analog.RECORD, analog.UNIT_RECORD)
         for offset, value in analog.DRE_LOADER.items():
@@ -86,7 +95,16 @@ class Board(engine.Board):
 
     halt_after = None
 
+    def set_key(self):
+        down = any(a <= self.ms < b for a, b in self.presses)
+        self.put(GPIO + 0x50, 0x1c0 if down else 0x1d0)
+
+    def pads_idle(self):
+        return [self.get(a) for a in (GPIO, GPIO + 4, PADS + 4, PADS + 8, PADS + 0x2c,
+                                      PADS + 0x30)] == [0, 0, 0xffffff, 0x3f, 0xc0, 0]
+
     def advance(self, ticks):
+        self.set_key()
         if self.halt_after is not None and self.ms >= self.halt_after:
             self.halt = True
         super().advance(ticks)
@@ -105,8 +123,8 @@ class Board(engine.Board):
 def main():
     board = Board(build())
     board.session()
-    report = [board.word("koza_report", i) for i in range(16)]
-    magic, fault, afault, usb, ms, loops, variant, rx, tx, under, dropped, rates, fifo, step, howl, done = report
+    report = [board.word("koza_report", i) for i in range(18)]
+    magic, fault, afault, usb, ms, loops, variant, rx, tx, under, dropped, rates, fifo, step, howl, taps, level, done = report
     assert magic == 0x4b5a4853 and done == DONE, report
     assert (fault, afault, usb) == (0, 0, 0), report
     assert 1500 <= ms < 1600 and loops > 1000, report
@@ -133,8 +151,8 @@ def main():
     board = Board(build())
     board.analog.pmu = {0x29: 0x0000, 0x2a: 0x0164}
     board.session()
-    report = [board.word("koza_report", i) for i in range(16)]
-    assert report[1:4] == [0, 32, 0] and report[7] == 0 and report[15] == DONE, report
+    report = [board.word("koza_report", i) for i in range(18)]
+    assert report[1:4] == [0, 32, 0] and report[7] == 0 and report[17] == DONE, report
     assert board.word("sim_blocks") == 0
     assert (board.word("sim_connects"), board.word("sim_disconnects")) == (1, 2)
     board.baseline()
@@ -144,8 +162,8 @@ def main():
     board = Board(build())
     board.halt_after = 500
     board.session()
-    report = [board.word("koza_report", i) for i in range(16)]
-    assert report[1:4] == [67, 0, 0] and report[4] < 1000 and report[15] == DONE, report
+    report = [board.word("koza_report", i) for i in range(18)]
+    assert report[1:4] == [67, 0, 0] and report[4] < 1000 and report[17] == DONE, report
     board.baseline()
     board.analog.loader_state(0)
     print(f"PASS headset ends at {report[4]} ms on a stalled DMA (67), loader state restored")
@@ -158,8 +176,8 @@ def main():
     board.cpu.hook_add(UC_HOOK_MEM_WRITE, lambda *a: adc.append(a[4]) if a[2] == engine.ADC else None,
                        begin=engine.ADC, end=engine.ADC + 3)
     board.session()
-    report = [board.word("koza_report", i) for i in range(16)]
-    assert report[1:4] == [0, 0, 0] and report[15] == DONE, report
+    report = [board.word("koza_report", i) for i in range(18)]
+    assert report[1:4] == [0, 0, 0] and report[17] == DONE, report
     gate = [w[3] for w in board.analog.writes if w[2] == 0x86]
     assert gate[:2] == [0x8c00, 0x8c10] and gate[2] == 0x8c00, gate
     assert 0x1067 in adc, [hex(v) for v in adc]
@@ -168,6 +186,29 @@ def main():
     print("PASS headset output session: DRE on, gate opened after 200 ms and closed, "
           "sidetone +12 dB, loader state restored")
 
+
+    # Transparency: two key taps step the sidetone +12 -> +18 dB -> off, the
+    # LED follows, and the pads return to the loader state at the end.
+    board = Board(build("-DKOZA_HEADSET_OUTPUT"))
+    board.presses = [(400, 500), (1000, 1100)]
+    adc = []
+    board.cpu.hook_add(UC_HOOK_MEM_WRITE, lambda *a: adc.append(a[4]) if a[2] == engine.ADC else None,
+                       begin=engine.ADC, end=engine.ADC + 3)
+    leds = []
+    board.cpu.hook_add(UC_HOOK_MEM_WRITE, lambda *a: leds.append(a[4] & 0xe) if a[2] == GPIO else None,
+                       begin=GPIO, end=GPIO + 3)
+    board.session()
+    report = [board.word("koza_report", i) for i in range(18)]
+    assert report[1:4] == [0, 0, 0] and report[15:17] == [2, 0] and report[17] == DONE, report
+    levels = [v for v in adc if v in (0x10ff, 0x107f, 0x1067, 0x104f)]
+    assert levels == [0x1067, 0x104f, 0x10ff], [hex(v) for v in adc]
+    # Green at start, red, off; the last write turns the LEDs off.
+    changes = [v for i, v in enumerate(leds) if i == 0 or v != leds[i - 1]]
+    assert changes == [4, 8, 0], leds
+    assert board.pads_idle()
+    board.baseline()
+    board.analog.loader_state(0)
+    print("PASS headset key taps step the sidetone +12 -> +18 dB -> off, LED follows, pads restored")
 
     # USB volume: muted until the host sets it, then the DAC gain follows,
     # capped at the -24 dB ceiling.
@@ -179,8 +220,8 @@ def main():
     board.cpu.hook_add(UC_HOOK_MEM_WRITE, lambda *a: gains.append(a[4]) if a[2] == gain0 else None,
                        begin=gain0, end=gain0 + 3)
     board.session()
-    report = [board.word("koza_report", i) for i in range(16)]
-    assert report[1:4] == [0, 0, 0] and report[15] == DONE, report
+    report = [board.word("koza_report", i) for i in range(18)]
+    assert report[1:4] == [0, 0, 0] and report[17] == DONE, report
     assert gains == [0, 0xffefe, 0], [hex(v) for v in gains]
     board.baseline()
     board.analog.loader_state(0)
@@ -194,8 +235,8 @@ def main():
                            lambda *a, dac=dac: dac.append(a[4]) if a[2] == engine.DAC else None,
                            begin=engine.DAC, end=engine.DAC + 3)
         board.session()
-        report = [board.word("koza_report", i) for i in range(16)]
-        assert report[1:4] == [0, 0, 0] and report[6] == count and report[15] == DONE, report
+        report = [board.word("koza_report", i) for i in range(18)]
+        assert report[1:4] == [0, 0, 0] and report[6] == count and report[17] == DONE, report
         on = 0x150200 + 7
         bypass = [v for v in dac if v & 0x3800]
         assert bypass == [on | 0x800, on | 0x800, on | 0x1800, on | 0x1800], [hex(v) for v in dac]
