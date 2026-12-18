@@ -121,6 +121,7 @@ Stage numbers group tasks. The current order of work for the T1 is as follows.
 - [ ] Start with five EQ bands. Evaluate ten bands and separate per-channel tuning against the measured load.
 - [x] Check [mixing in the microphone with a level limit](docs/codec.md#local-monitor-prototype) on synthetic data.
 - [x] Check [transparency scheduling at 48 kHz](docs/codec.md#monitor-scheduling-at-48-khz) in the model with a pulse and loss of sync.
+- [x] Connect the [local mixer to DMA on T1](docs/codec.md#closed-local-monitor-on-t1) and check 120 blocks with the output closed.
 - [ ] Add local transparency and measure the end-to-end latency. The target is up to 5 ms.
 - [ ] Implement noise suppression in the speech recording branch.
 - [ ] Separately study ANC for the listener. Measure the lead time and the correlation between the mic signal and the noise at each ear. Decide on feasibility based on the results.
