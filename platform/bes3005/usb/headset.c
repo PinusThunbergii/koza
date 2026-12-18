@@ -9,6 +9,7 @@
 #include "capture.h"
 #include "headset.h"
 #include "port.h"
+#include "volume.h"
 
 #ifndef KOZA_SESSION_MS
 #define KOZA_SESSION_MS 20000u
@@ -36,20 +37,39 @@ enum { REPORT_MS = 2500, GATE_MS = KOZA_GATE_MS };
 
 struct headset_report koza_report;
 
+// Playback gain at full USB volume, 4096 = 0 dB. 258 is -24 dB, 24 dB above
+// the fixed -48 dB of the earlier builds; raise it only after a listening run.
+#ifndef KOZA_DAC_CEILING
+#define KOZA_DAC_CEILING 258u
+#endif
+#ifdef KOZA_USB_MIXER
+static uint32_t dac_word; // muted until the host sets the volume
+#else
+static uint32_t dac_word = 0xfffef;
+#endif
+
+void headset_volume(uint32_t q15) {
+    if (LATENCY)
+        return; // the measurement keeps its fixed gain
+    dac_word = volume_dac_word(q15, KOZA_DAC_CEILING);
+    if (engine_running())
+        (void)engine_dac_gain(dac_word);
+}
+
 const uint16_t *headset_string(void) {
-    // String descriptor: twelve space-separated hex words, see headset.h.
-    static uint16_t text[1 + 12 * 9];
+    // String descriptor: thirteen space-separated hex words, see headset.h.
+    static uint16_t text[1 + 13 * 9];
     struct engine_stats st;
     engine_stats(&st);
-    const uint32_t words[12] = {
+    const uint32_t words[13] = {
         engine_status(),     t1_analog_status(), st.rx_blocks, st.tx_blocks, st.underruns,
         st.dropped,          st.rate_updates,    st.fifo,      st.step,      st.howl,
-        koza_report.variant, koza_report.loops};
+        koza_report.variant, koza_report.loops,  dac_word};
     unsigned n = 1;
-    for (unsigned w = 0; w < 12; w++) {
+    for (unsigned w = 0; w < 13; w++) {
         for (int shift = 28; shift >= 0; shift -= 4)
             text[n++] = (uint16_t)"0123456789abcdef"[(words[w] >> shift) & 15u];
-        if (w < 11)
+        if (w < 12)
             text[n++] = ' ';
     }
     text[0] = (uint16_t)(0x0300u | (2u * n));
@@ -62,11 +82,13 @@ const uint16_t *headset_string(void) {
 // DAC digital gain: signed 20-bit, 4096 = 0 dB by the SDK, written negated as
 // the stock firmware does. 0xfffef (-17) is about -48 dB; the latency build
 // uses 0xffe00 (-512, -18 dB) so that played noise reaches the microphone.
-static const struct engine_config config = {.adc_cfg = MUTED_START ? 0x10ff
-                                                       : OUTPUT    ? 0x1067
-                                                                   : 0x187f,
-                                            .mic_gain = 4096,
-                                            .dac_gain = LATENCY ? 0xffe00 : 0xfffef};
+static struct engine_config config(void) {
+    return (struct engine_config){.adc_cfg = MUTED_START ? 0x10ff
+                                             : OUTPUT    ? 0x1067
+                                                         : 0x187f,
+                                  .mic_gain = 4096,
+                                  .dac_gain = LATENCY ? 0xffe00 : dac_word};
+}
 
 #if defined(KOZA_HEADSET_LATENCY) || defined(KOZA_HEADSET_AB)
 #define KOZA_HEADSET_SCHEDULE
@@ -166,7 +188,8 @@ static bool run(void) {
         koza_report.usb = 1;
         return false;
     }
-    const bool audio = t1_analog_begin(OUTPUT) && engine_start(&config);
+    const struct engine_config start = config();
+    const bool audio = t1_analog_begin(OUTPUT) && engine_start(&start);
     // On a failed start, stay connected long enough for the host to read the
     // serial number, which carries the fault codes.
     serve(audio ? KOZA_SESSION_MS : port_ms() + REPORT_MS, audio);

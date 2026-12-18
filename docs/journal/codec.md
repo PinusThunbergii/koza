@@ -1403,3 +1403,17 @@ path is not noticeable. The delay comes from a part of the path that Koza
 cannot change, or is a comb effect against the bone-conducted voice at any
 delay the codec allows. The ADC low-latency row saves less than the DAC rows
 and is not worth a listening run. Koza keeps the default filters.
+
+## USB volume on the DAC gain — 2026-12-18
+
+koza-headset now has the UAC2 feature unit (mute, volume 0 to -60 dB in 1 dB
+steps). The volume sets the DAC digital gain word through
+`core/volume.c`: full volume is the ceiling 258/4096 (-24 dB), 24 dB above
+the fixed -48 dB of the earlier builds, and playback stays muted until the
+host sets the volume. `engine_dac_gain()` rewrites 0x90/0x94 with the 0x98
+latch while running. The bit 20 zero-cross option is still unset, so a
+volume step may click.
+
+Device 46, gate closed: `headset_check` set -30 dB through alsa-lib
+(element "PCM"); the serial number reported the word 0xffff8 (8/4096) and the
+session ran 20 s without a fault. Not yet heard.
