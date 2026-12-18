@@ -33,10 +33,28 @@ static bool matches(int card) {
     return ok;
 }
 
+// Uniform white noise from a fixed xorshift32 seed, peak AMPLITUDE (-12 dBFS).
+static void noise(void) {
+    uint32_t r = 0x6b6f7a61u;
+    for (int i = 0; i < WINDOW + PRIME; i++) {
+        r ^= r << 13;
+        r ^= r >> 17;
+        r ^= r << 5;
+        int16_t v = (int16_t)((int32_t)(r >> 16) % AMPLITUDE);
+        tx[2 * i] = v;
+        tx[2 * i + 1] = v;
+    }
+}
+
 // HEADSET_TONE_S limits the tone to the first seconds, leaving silence after
 // it, for a listener to speak over the sidetone. HEADSET_CLICK_MS replaces the
-// tone with a 4-sample pulse at -6 dBFS every so many milliseconds.
+// tone with a 4-sample pulse at -6 dBFS every so many milliseconds, and
+// HEADSET_NOISE with white noise, for measuring an acoustic echo path.
 static void sine(void) {
+    if (getenv("HEADSET_NOISE")) {
+        noise();
+        return;
+    }
     const char *click = getenv("HEADSET_CLICK_MS");
     if (click && atoi(click) > 0) {
         const int period = atoi(click) * RATE / 1000;
@@ -110,6 +128,29 @@ static int transfer(snd_pcm_t *pcm, bool playback, int16_t *buf, int frames) {
     return 0;
 }
 
+// Save the capture so far, also after a failure, for offline analysis.
+// HEADSET_PLAYED saves the left playback channel the same way.
+static void save(int frames) {
+    const char *played = getenv("HEADSET_PLAYED");
+    if (played && frames > 0) {
+        FILE *f = fopen(played, "wb");
+        int n = 0;
+        for (int i = 0; f && i < frames + PRIME; i++)
+            n += fwrite(&tx[2 * i], sizeof *tx, 1, f) == 1;
+        if (!f || fclose(f) || n != frames + PRIME)
+            fprintf(stderr, "OBS played signal not saved\n");
+    }
+    const char *raw = getenv("HEADSET_RAW");
+    if (!raw || frames <= 0)
+        return;
+    FILE *f = fopen(raw, "wb");
+    if (!f)
+        return;
+    size_t n = fwrite(rx, sizeof *rx, (size_t)frames, f);
+    if (fclose(f) || n != (size_t)frames)
+        fprintf(stderr, "OBS raw capture not saved\n");
+}
+
 static int exercise(snd_pcm_t *in, snd_pcm_t *out) {
     int err;
     if ((err = transfer(out, true, tx, PRIME)) < 0)
@@ -122,18 +163,14 @@ static int exercise(snd_pcm_t *in, snd_pcm_t *out) {
         if ((err = transfer(in, false, rx + i, BLOCK)) < 0 ||
             (err = transfer(out, true, tx + 2 * (PRIME + i), BLOCK)) < 0) {
             fprintf(stderr, "OBS stopped at frame=%d: %s\n", i, snd_strerror(err));
+            save(i);
             return err;
         }
     }
     clock_gettime(CLOCK_MONOTONIC, &end);
     double elapsed = (end.tv_sec - start.tv_sec) + (end.tv_nsec - start.tv_nsec) * 1e-9;
     printf("OBS window=%d elapsed=%.4f s\n", WINDOW, elapsed);
-    const char *raw = getenv("HEADSET_RAW");
-    if (raw) {
-        FILE *f = fopen(raw, "wb");
-        if (!f || fwrite(rx, sizeof *rx, WINDOW, f) != WINDOW || fclose(f))
-            return -EIO;
-    }
+    save(WINDOW);
     if (elapsed < (double)WINDOW / RATE - 0.05 || elapsed > (double)WINDOW / RATE + 0.15)
         return -EIO;
     return report(rx, WINDOW);
