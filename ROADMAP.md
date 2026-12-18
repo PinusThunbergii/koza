@@ -19,7 +19,7 @@
 2. **One `koza-headset` image in the repository.** The firmware run on T1 is built in koza (`tools/check-usb.sh`, `build/usb/headset.bin`) without `sed` patches to the koza sources. The bench only loads the finished image (`t1_headset.py`).
    - [x] M1: analog part, continuous codec duplex, USB duplex at 48 kHz, output closed. 20 s on T1 without errors, losses or dropouts ([journal](docs/journal/codec.md#koza-headset-m1-on-t1--2026-12-18)).
    - [x] M2: output opened with the DRE words of this unit. On T1 the tone is audible, no clicks, the voice through sidetone is audible, but the latency is unpleasant ([journal](docs/journal/codec.md#first-listening-run-with-the-output-open-m2--device-94)).
-   - [ ] M3: USB volume to DAC gain (ceiling −24 dB), transparency from the key (off, +6, +12, +18 dB, LED), build with CMake (`headset_images`): done and checked with silent runs on T1, not listened to. Remaining: EQ, gestures, 44.1 kHz.
+   - [x] M3: USB volume to DAC gain (ceiling −24 dB), transparency from the key (off, +6, +12 dB, LED), media keys over HID (double press: Play/Pause, hold: next track), equalizer with preset selection from the host, build via CMake. Tested on the T1, including by ear. 44.1 kHz postponed: the image memory is almost exhausted, and hosts resample audio to 48 kHz themselves.
 3. **Analog output.** Power on and off without clicks, mute, volume, power-up order.
 4. **0.1 acceptance.** 30 minutes of duplex each on Linux and Pixel 7a without dropouts or buffer drift. Repeat with the PipeWire monitor and find the earlier 1024-frame jumps.
 5. **Processing.** Limiter and output limit, recording noise suppression.

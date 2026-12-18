@@ -1497,3 +1497,22 @@ the start region; about 150 bytes remain.
 Device 109, `headset_out_dry`, 20 s: no fault, no underrun. hidraw for
 cafe:4b5c is root-only on the bench host (no udev rule), so no preset was
 set on T1 yet.
+
+## Listening to the equalizer and the media keys — 2026-12-18
+
+In ears, `headset_out`, host volume -24 dB, 12 s of white noise; the host
+set flat -> warm -> clear -> flat at 3 s intervals through
+`tools/koza_eq.py`, and each read back (devices 113 and 117). No fault, no
+underrun.
+
+Subjective (the owner): the presets differ audibly; no preference yet. The
+double press of the first run paused or resumed the desktop player
+(Play/Pause reached the host).
+
+Button-only run, `headset_out_dry`, the owner holding the earbud and
+starting on the green LED (device 125): 2 holds and 1 double press
+counted, no fault. No player was running, so Next Track was not observed
+on the host; it is sent on the same path as Play/Pause. After the return
+the stock firmware enumerated twice (device numbers 5, 7, after the bus
+numbering wrapped from 127) and the bench client flagged it; the Koza
+report was clean.
