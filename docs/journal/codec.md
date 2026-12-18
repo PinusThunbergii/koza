@@ -1387,3 +1387,19 @@ through codec configurations while the host plays a stimulus, and
 Next: a listening comparison of the sidetone with and without the DAC
 half-band bypass (`headset_ab`). Its dry build ran on T1 (device 34) without
 a fault.
+
+### Listening comparison of the DAC half-band bypass — device 38
+
+The owner's consent, earbuds in the ears, host silent, sidetone at +12 dB:
+A default filters, B HBF3 bypassed, C HBF2-3 bypassed, A again, 5 s each with
+a muted 0.7 s gap. Digital: no fault, drop or howl; the microphone carried
+speech at 70-190 PCM16 RMS throughout.
+
+Listener: the delay was there in every segment, and which was shorter was
+hard to tell. B and C sounded no different from A, and the gaps were heard.
+
+So the bypass leaves the sidetone intact, and up to 0.63 ms less in the DAC
+path is not noticeable. The delay comes from a part of the path that Koza
+cannot change, or is a comb effect against the bone-conducted voice at any
+delay the codec allows. The ADC low-latency row saves less than the DAC rows
+and is not worth a listening run. Koza keeps the default filters.

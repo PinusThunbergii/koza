@@ -58,8 +58,8 @@
 ### Processing and transparency
 - [x] EQ with presets and smooth switching.
 - [x] The software microphone monitor worked on T1, but latency and hiss were audible. Replaced by sidetone, code removed (kept in tag `lab-2026-12-18`), history in the [journal](docs/journal/codec.md#local-monitor-prototype).
-- [x] Hardware sidetone is audible on T1 (item 1). Volume and latency are not tuned yet.
-- [ ] Measure transparency latency on T1.
+- [x] Hardware sidetone is audible on T1 (item 1). Volume is not tuned yet.
+- [x] Transparency latency: the absolute value cannot be measured on the bench. Bypassing the DAC filters shortens the path to 0.63 ms, but there is no audible difference. The latency remains a property of the codec ([journal](docs/journal/codec.md#listening-comparison-of-the-dac-half-band-bypass--device-38)).
 - [ ] Recording noise suppression.
 
 Details of past runs are in the [journal](docs/journal/README.md).
