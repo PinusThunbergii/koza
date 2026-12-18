@@ -671,3 +671,21 @@ over 72,000 frames, counting one of the identical stereo channels.
 The board divides each sum by 64 before sending it. The host divides
 the reported value by 1,125 and takes the square root. No voice samples
 are transmitted over USB.
+
+One T1 bench run at the same nominal ×36 setting as the live test
+completed all eight rounds and returned to stock audio. Replay peak
+was 317. RMS across successive 1.5 s windows including pauses was
+3.046, 0.030, 7.717, 5.478, 10.594, 8.758, 49.602 and 47.706.
+The 300 ms reference tone including ramps has a calculated RMS of
+259.3. These digital levels cannot establish acoustic loudness or
+the level during speech alone.
+
+The listener reported a metallic rattle just above background during
+green playback. Speech intelligibility remains unconfirmed. Repeating
+samples can introduce audible spectral images. For example, averaging
+groups of six and repeating each average six times on a synthetic
+3 kHz sine at 48 kHz produces a 5 kHz component only 4.3 dB below
+the 3 kHz component (PCM16 input peak 384, steady state). This is a
+possible contributor specific to the echo diagnostic. Live monitoring
+bypasses this conversion. Compare with a shorter full-rate replay at
+unchanged gain before attributing the rattle to the microphone.
