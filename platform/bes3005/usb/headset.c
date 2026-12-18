@@ -63,12 +63,18 @@ void headset_volume(uint32_t q15) {
         (void)engine_dac_gain(dac_word);
 }
 
-const uint16_t *headset_string(void) {
+static bool serial_held; // cleared before each connect
+
+const uint16_t *headset_string(bool live) {
     // String descriptor: fourteen space-separated hex words, see headset.h.
     // bLength is one byte: 2 * (1 + 14 * 9 - 1) = 252 bytes fit.
     enum { WORDS = 14 };
     _Static_assert(2 * (1 + WORDS * 9 - 1) <= 255, "string descriptor length");
-    static uint16_t text[1 + WORDS * 9];
+    static uint16_t live_text[1 + WORDS * 9], serial[1 + WORDS * 9];
+    if (!live && serial_held)
+        return serial;
+    uint16_t *const text = live ? live_text : serial;
+    serial_held |= !live;
     struct engine_stats st;
     engine_stats(&st);
     const uint32_t words[WORDS] = {
@@ -281,6 +287,7 @@ static bool run(void) {
 // Reconnect once more so the host reads the final counters as the serial number.
 static void report(void) {
     wait_ms(250);
+    serial_held = false;
     port_connect(true);
     serve(port_ms() + REPORT_MS, false);
     port_connect(false);

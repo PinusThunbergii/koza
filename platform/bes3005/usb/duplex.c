@@ -138,8 +138,8 @@ const uint16_t *tud_descriptor_string_cb(uint8_t index, uint16_t lang) {
     if (!index)
         return language;
 #ifdef KOZA_USB_HEADSET
-    if (index == HEADSET_STRING && lang == language[1])
-        return headset_string();
+    if ((index == HEADSET_STRING || index == HEADSET_LIVE) && lang == language[1])
+        return headset_string(index == HEADSET_LIVE);
 #endif
     return index == 1 && lang == language[1] ? product : NULL;
 }
