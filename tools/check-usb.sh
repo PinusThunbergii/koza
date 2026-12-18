@@ -204,12 +204,22 @@ done
 clang-format --dry-run --Werror "$board"/{headset,port}.c "$board"/{headset,port}.h
 headset_flags=("${duplex_flags[@]}" -DKOZA_USB_CAPTURE -DKOZA_USB_CAPTURE_HW_RATE -DKOZA_USB_HEADSET
     -Icore -Iboards/kz-t1)
-arm-none-eabi-gcc -Os -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -ffreestanding -Werror \
-    "${headset_flags[@]}" -DKOZA_SESSION_MS="${KOZA_SESSION_MS:-20000}u" -nostdlib -Wl,--gc-sections \
-    -T"$board/headset.ld" "$board"/{headset,port,duplex,capture_pcm}.c platform/bes3005/{engine,ispi}.c \
-    boards/kz-t1/analog.c "$work/duplex_dcd.c" "$dwc/dwc2_common.c" "${audio_sources[@]}" \
-    -lc -lgcc -o "$out/headset.elf"
-arm-none-eabi-size "$out/headset.elf"
+build_headset() {
+    local name=$1
+    shift
+    arm-none-eabi-gcc -Os -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -ffreestanding -Werror \
+        "${headset_flags[@]}" -DKOZA_SESSION_MS="${KOZA_SESSION_MS:-20000}u" "$@" -nostdlib \
+        -Wl,--gc-sections -T"$board/headset.ld" "$board"/{headset,port,duplex,capture_pcm}.c \
+        platform/bes3005/{engine,ispi}.c boards/kz-t1/{analog,dre,calibration}.c "$work/duplex_dcd.c" \
+        "$dwc/dwc2_common.c" "${audio_sources[@]}" -lc -lgcc -o "$out/$name.elf"
+    arm-none-eabi-size "$out/$name.elf"
+    arm-none-eabi-objcopy -O binary "$out/$name.elf" "$out/$name.bin"
+    sha256sum "$out/$name.bin"
+}
+# M1: gate closed. M2: output with sidetone; the dry run never opens the gate.
+build_headset headset
+build_headset headset_out -DKOZA_HEADSET_OUTPUT
+build_headset headset_out_dry -DKOZA_HEADSET_OUTPUT -DKOZA_GATE_MS=1000000u
 # headset.ld's RAM region ends at 0x20010000, where the RX slots start.
 arm-none-eabi-nm "$out/headset.elf" | grep ' D koza_report$'
 arm-none-eabi-objcopy -O binary "$out/headset.elf" "$out/headset.bin"
