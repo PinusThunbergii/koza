@@ -6,8 +6,12 @@
 // independent reset deadline longer than KOZA_SESSION_MS plus 3 s of reporting.
 #include "../engine.h"
 #include "analog.h"
+#include "button.h"
 #include "capture.h"
+#include "gesture.h"
 #include "headset.h"
+#include "io.h"
+#include "pads.h"
 #include "port.h"
 #include "volume.h"
 
@@ -57,19 +61,32 @@ void headset_volume(uint32_t q15) {
 }
 
 const uint16_t *headset_string(void) {
-    // String descriptor: thirteen space-separated hex words, see headset.h.
-    static uint16_t text[1 + 13 * 9];
+    // String descriptor: fourteen space-separated hex words, see headset.h.
+    // bLength is one byte: 2 * (1 + 14 * 9 - 1) = 252 bytes fit.
+    enum { WORDS = 14 };
+    _Static_assert(2 * (1 + WORDS * 9 - 1) <= 255, "string descriptor length");
+    static uint16_t text[1 + WORDS * 9];
     struct engine_stats st;
     engine_stats(&st);
-    const uint32_t words[13] = {
-        engine_status(),     t1_analog_status(), st.rx_blocks, st.tx_blocks, st.underruns,
-        st.dropped,          st.rate_updates,    st.fifo,      st.step,      st.howl,
-        koza_report.variant, koza_report.loops,  dac_word};
+    const uint32_t words[WORDS] = {engine_status(),
+                                   t1_analog_status(),
+                                   st.rx_blocks,
+                                   st.tx_blocks,
+                                   st.underruns,
+                                   st.dropped,
+                                   st.rate_updates,
+                                   st.fifo,
+                                   st.step,
+                                   st.howl,
+                                   koza_report.variant,
+                                   koza_report.loops,
+                                   dac_word,
+                                   koza_report.taps << 8 | koza_report.level};
     unsigned n = 1;
-    for (unsigned w = 0; w < 13; w++) {
+    for (unsigned w = 0; w < WORDS; w++) {
         for (int shift = 28; shift >= 0; shift -= 4)
             text[n++] = (uint16_t)"0123456789abcdef"[(words[w] >> shift) & 15u];
-        if (w < 12)
+        if (w + 1 < WORDS)
             text[n++] = ' ';
     }
     text[0] = (uint16_t)(0x0300u | (2u * n));
@@ -82,9 +99,40 @@ const uint16_t *headset_string(void) {
 // DAC digital gain: signed 20-bit, 4096 = 0 dB by the SDK, written negated as
 // the stock firmware does. 0xfffef (-17) is about -48 dB; the latency build
 // uses 0xffe00 (-512, -18 dB) so that played noise reaches the microphone.
+// Transparency: a key tap steps the codec sidetone through off, +6, +12 and
+// +18 dB (ADC config codes 31, 15, 12, 9 from channel 0); the RGB LED shows
+// the level: off, blue, green, red. The session starts at +12 dB, the level
+// heard comfortably on T1. The key and LEDs need the pads from t1_begin.
+static const uint16_t transparency[] = {0x10ff, 0x107f, 0x1067, 0x104f};
+enum { LEVELS = sizeof transparency / sizeof transparency[0], START_LEVEL = 2, NO_PADS = 0xff };
+static const struct t1_ports ports = {(volatile uint32_t *)0x40001000u,
+                                      (volatile uint32_t *)0x4000d000u};
+static struct button key;
+static struct gesture_state gestures;
+
+static void show_level(void) {
+    static const uint8_t colours[LEVELS] = {0, 1, 2, 4};
+    board_rgb(colours[koza_report.level]);
+}
+
+static void keys(void) {
+    if (koza_report.level == NO_PADS || MUTED_START)
+        return;
+    const uint32_t now = port_ms();
+    (void)button_sample(&key, board_pressed(), now);
+    if (gesture_sample(&gestures, key.stable, now) != GESTURE_TAP)
+        return;
+    ++koza_report.taps;
+    const uint32_t next = (koza_report.level + 1) % LEVELS;
+    if (!OUTPUT || engine_sidetone(transparency[next])) {
+        koza_report.level = next;
+        show_level();
+    }
+}
+
 static struct engine_config config(void) {
     return (struct engine_config){.adc_cfg = MUTED_START ? 0x10ff
-                                             : OUTPUT    ? 0x1067
+                                             : OUTPUT    ? transparency[START_LEVEL]
                                                          : 0x187f,
                                   .mic_gain = 4096,
                                   .dac_gain = LATENCY ? 0xffe00 : dac_word};
@@ -170,6 +218,7 @@ static void serve(uint32_t until_ms, bool audio) {
             // Timed from the start of audio, so a dry run steps too.
             schedule(port_ms() - began);
 #endif
+            keys();
         }
         ++koza_report.loops;
     }
@@ -210,6 +259,12 @@ void koza_usb_main(void);
 __attribute__((section(".entry"))) void koza_usb_main(void) {
     port_begin();
     koza_report = (struct headset_report){.magic = HEADSET_MAGIC};
+    // The key needs its pull-up and the LEDs their outputs. Without the
+    // loader's pad state, run without them.
+    const bool pads = t1_begin(ports);
+    koza_report.level = pads ? START_LEVEL : NO_PADS;
+    if (pads)
+        show_level();
     const bool usb = run();
     koza_report.ms = port_ms();
     engine_stats(&koza_report.stats);
@@ -219,6 +274,10 @@ __attribute__((section(".entry"))) void koza_usb_main(void) {
     t1_analog_end();
     koza_report.engine = engine_status();
     koza_report.analog = t1_analog_status();
+    if (pads) {
+        board_rgb(0);
+        (void)t1_restore(ports);
+    }
     koza_report.done = HEADSET_DONE;
     if (usb)
         report();

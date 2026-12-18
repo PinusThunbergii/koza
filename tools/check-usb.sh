@@ -210,7 +210,7 @@ build_headset() {
     arm-none-eabi-gcc -Os -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -ffreestanding -Werror \
         "${headset_flags[@]}" -DKOZA_SESSION_MS="${KOZA_SESSION_MS:-20000}u" "$@" -nostdlib \
         -Wl,--gc-sections -T"$board/headset.ld" "$board"/{headset,port,duplex,capture_pcm,speaker}.c \
-        core/volume.c platform/bes3005/{engine,ispi}.c boards/kz-t1/{analog,dre,calibration}.c "$work/duplex_dcd.c" \
+        core/{volume,button,gesture}.c boards/kz-t1/{pads,io}.c platform/bes3005/{engine,ispi}.c boards/kz-t1/{analog,dre,calibration}.c "$work/duplex_dcd.c" \
         "$dwc/dwc2_common.c" "${audio_sources[@]}" -lc -lgcc -o "$out/$name.elf"
     arm-none-eabi-size "$out/$name.elf"
     arm-none-eabi-objcopy -O binary "$out/$name.elf" "$out/$name.bin"

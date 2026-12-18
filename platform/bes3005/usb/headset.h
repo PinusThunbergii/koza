@@ -14,7 +14,9 @@ struct headset_report {
     uint32_t loops;   // polling iterations
     uint32_t variant; // latency build: filter variant in use, 1-based
     struct engine_stats stats;
-    uint32_t done; // written last
+    uint32_t taps;  // key taps seen
+    uint32_t level; // transparency level, 0 = off; 0xff if the pads were not ours
+    uint32_t done;  // written last
 };
 extern struct headset_report koza_report;
 // Playback volume from the USB feature unit: linear gain, 32768 = full
@@ -23,7 +25,8 @@ void headset_volume(uint32_t q15);
 // USB string descriptor HEADSET_STRING, readable while the session runs:
 // engine fault, analog fault, RX blocks, TX blocks, underruns, dropped
 // frames, TX rate updates, mean playback queue depth, TX step, howl blocks,
-// filter variant, loop count and DAC gain word, in hex.
+// filter variant, loop count, DAC gain word, and key taps << 8 | transparency
+// level, in hex.
 enum { HEADSET_STRING = 4 };
 const uint16_t *headset_string(void);
 #endif
