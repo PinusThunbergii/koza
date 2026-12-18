@@ -11,7 +11,7 @@ See [how audio travels from USB to the headphone drivers](docs/playback-path.md)
 
 ## Status
 
-Koza runs from RAM on T1 through the factory loader. The factory flash is untouched. Confirmed on hardware: USB audio both ways at 48 and 44.1 kHz, 30 minutes of loss-free digital playback, DAC output, live microphone capture, EQ presets and button gestures. Not yet done: one firmware image built from this repository, analog output sequencing, own-voice monitoring through the codec sidetone, standalone boot from flash. See the [roadmap (Russian)](ROADMAP.md) and [what is known about the hardware](docs/hardware.md).
+Koza runs from RAM on T1 through the factory loader. The factory flash is untouched. Confirmed on hardware: USB audio both ways at 48 and 44.1 kHz, 30 minutes of loss-free digital playback, DAC output, live microphone capture, EQ presets and button gestures. Not yet done: one firmware image built from this repository, analog output sequencing, standalone boot from flash. The codec sidetone (own voice through the codec) was heard on T1 from a bench image; it is not yet in a Koza image. See the [roadmap (Russian)](ROADMAP.md) and [what is known about the hardware](docs/hardware.md).
 
 ## Working in the repository
 
