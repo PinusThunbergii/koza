@@ -979,3 +979,40 @@ These synthetic results show distortion in the digital path. They do
 not isolate what the listener heard on T1. The Smooth ARM image passed
 14 simulated scenarios, including comparison of every scheduled output
 block against a separate reference. No Smooth hardware run yet.
+
+### Half-millisecond monitor blocks
+
+Build the isolated monitor with both `KOZA_MONITOR_SMOOTH` and
+`KOZA_MONITOR_HALF` to use 24 frames per DMA completion at 48 kHz.
+USB packet handling stays at 48 frames per millisecond. The monitor has
+one block to publish the next result after RX completes. An active or
+missed target stops the run.
+
+| Host measurement | Smooth | Smooth with half blocks |
+|---|---:|---:|
+| First impulse on the TX timeline | 96 frames (2 ms) | 48 frames (1 ms) |
+| 180 Hz input peak 192, output RMS | 1,309.7 | 1,309.7 |
+| Same input, residual | 0.388% | 0.388% |
+| 180 Hz input peak 720, output RMS | 1,719.3 | 1,652.4 |
+| Same input, residual | 0.242% | 0.195% |
+
+Each half independently meets the peak and RMS ceilings. Tone and
+sustained-level detection still use a full millisecond. The first half
+is scheduled immediately while a copy is retained to evaluate the pair.
+Both builds stopped after 24 ms of the test tone and 50 ms of sustained
+high level. The 12 s live window and 20 ms fades use the same frame
+counts in both builds.
+
+**ARM simulation.** Two half-block images each passed 14 scenarios.
+Both completed 56,000 DMA blocks per nominal 28 s run. One kept the
+analog gate closed and transmitted only zeros while computing the
+monitor statistics. Its counters matched the simulated listening
+profile on the same synthetic input. The listening profile matched
+the reference output for every scheduled block. At 23 TX words left,
+one below the half-block threshold, both stopped as expected.
+
+**Hardware work remaining.** Check the remaining TX words on T1 with
+the gate closed before trying the shorter schedule with sound. A
+simulated DMA clock cannot establish the real processing margin. The
+impulse offset excludes codec filters, FIFO alignment and the acoustic
+path. The 5 ms end-to-end target remains unverified.
