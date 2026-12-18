@@ -68,21 +68,21 @@ const uint16_t *headset_string(void) {
     static uint16_t text[1 + WORDS * 9];
     struct engine_stats st;
     engine_stats(&st);
-    const uint32_t words[WORDS] = {engine_status(),
-                                   t1_analog_status(),
-                                   st.rx_blocks,
-                                   st.tx_blocks,
-                                   st.underruns > 255u ? 255u | st.last_underrun << 8
-                                                       : st.underruns | st.last_underrun << 8,
-                                   st.dropped,
-                                   st.rate_updates,
-                                   st.fifo,
-                                   st.step,
-                                   st.howl,
-                                   koza_report.variant,
-                                   koza_report.loops,
-                                   dac_word,
-                                   koza_report.taps << 8 | koza_report.level};
+    const uint32_t words[WORDS] = {
+        engine_status(),
+        t1_analog_status(),
+        st.rx_blocks,
+        st.tx_blocks,
+        st.underruns > 255u ? 255u | st.last_underrun << 8 : st.underruns | st.last_underrun << 8,
+        st.dropped,
+        st.rate_updates,
+        st.fifo,
+        st.step,
+        st.howl,
+        koza_report.variant,
+        koza_report.loops,
+        dac_word,
+        (koza_report.media & 0xffffu) << 16 | (koza_report.taps & 0xffu) << 8 | koza_report.level};
     unsigned n = 1;
     for (unsigned w = 0; w < WORDS; w++) {
         for (int shift = 28; shift >= 0; shift -= 4)
@@ -111,6 +111,21 @@ static const struct t1_ports ports = {(volatile uint32_t *)0x40001000u,
                                       (volatile uint32_t *)0x4000d000u};
 static struct button key;
 static struct gesture_state gestures;
+// Media keys: a double press is Play/Pause, a hold is Next Track. Each sends
+// the usage, then a release, as separate HID reports.
+enum { PLAY_PAUSE = 0xcd, NEXT_TRACK = 0xb5 };
+static uint16_t media_pending;
+static bool media_down;
+
+static void media(void) {
+    if (!media_pending && !media_down)
+        return;
+    if (!headset_media_send(media_down ? 0 : media_pending))
+        return;
+    if (!media_down)
+        media_pending = 0;
+    media_down = !media_down;
+}
 
 static void show_level(void) {
     static const uint8_t colours[LEVELS] = {0, 1, 2};
@@ -122,7 +137,12 @@ static void keys(void) {
         return;
     const uint32_t now = port_ms();
     (void)button_sample(&key, board_pressed(), now);
-    if (gesture_sample(&gestures, key.stable, now) != GESTURE_TAP)
+    const enum gesture gesture = gesture_sample(&gestures, key.stable, now);
+    if (gesture == GESTURE_DOUBLE || gesture == GESTURE_HOLD) {
+        media_pending = gesture == GESTURE_DOUBLE ? PLAY_PAUSE : NEXT_TRACK;
+        koza_report.media += gesture == GESTURE_DOUBLE ? 0x100u : 1u;
+    }
+    if (gesture != GESTURE_TAP)
         return;
     ++koza_report.taps;
     const uint32_t next = (koza_report.level + 1) % LEVELS;
@@ -221,6 +241,7 @@ static void serve(uint32_t until_ms, bool audio) {
             schedule(port_ms() - began);
 #endif
             keys();
+            media();
         }
         ++koza_report.loops;
     }

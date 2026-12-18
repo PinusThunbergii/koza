@@ -188,7 +188,7 @@ if(CMAKE_CROSSCOMPILING AND KOZA_TINYUSB_DIR)
     set(dwc2 ${tusb}/portable/synopsys/dwc2)
     set(usb platform/bes3005/usb)
     set(tusb_sources ${tusb}/tusb.c ${tusb}/device/usbd.c ${tusb}/common/tusb_fifo.c
-        ${tusb}/class/audio/audio_device.c ${dwc2}/dwc2_common.c ${KOZA_TINYUSB_DIR}/duplex_dcd.c)
+        ${tusb}/class/audio/audio_device.c ${tusb}/class/hid/hid_device.c ${dwc2}/dwc2_common.c ${KOZA_TINYUSB_DIR}/duplex_dcd.c)
     # Third-party code keeps its own warnings out of -Werror.
     set_source_files_properties(${tusb_sources} PROPERTIES COMPILE_OPTIONS "-w")
     set(headset_script ${CMAKE_CURRENT_SOURCE_DIR}/${usb}/headset.ld)

@@ -1469,3 +1469,15 @@ queue can run dry in between and the engine counts it. The listening run had
 the gate open and key taps, which the dry runs lack. The next audible run
 will show the block of any underrun; one near the end of the client's 12 s
 would confirm the stream-end race.
+
+## Media keys on the headset button — 2026-12-18
+
+koza-headset adds a HID consumer-control interface (interface 3, EP 0x82
+IN, 10 ms) on the fixed TX2 FIFO. A double press sends Play/Pause (0xcd),
+a hold Next Track (0xb5), each followed by a release report. TinyUSB's
+dcd_edpt_open is renamed in the prepared copy; Koza's own opens only 0x82
+and only with the expected FIFO layout.
+
+Device 105, `headset_out_dry`, 20 s: four interfaces, HID class on
+interface 3, EP 0x82 IN; Linux created an input device and a hidraw node;
+no fault, no underrun. No key was pressed, so no report was sent on T1.

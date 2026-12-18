@@ -2,7 +2,8 @@
 
 koza-headset is the Koza firmware for the KZ T1 headphones (SoC BES3005). It turns
 the T1 into a USB headset: stereo playback and mono recording at 48 kHz, volume
-from the host, transparency (sidetone) from the key.
+from the host, transparency (sidetone) and media keys from the headset
+key.
 
 Status as of 2026-12-18. The firmware runs only as a temporary image in RAM:
 the T1 stock download loader loads and starts it. A session lasts 20 seconds,
@@ -44,8 +45,10 @@ and [hardware.md](hardware.md); they are not repeated here.
 3. **USB.** `port_start` takes over the USB controller, already connected, from
    the download loader (TinyUSB warm start). The FIFOs are not reallocated.
    The device disconnects from the bus for 250 ms, then reconnects as
-   `cafe:4b5c` "Koza Duplex". USB starts before audio: during the 250 ms
-   disconnect, unserviced DMA chains would run out.
+   `cafe:4b5c` "Koza Duplex" with four interfaces: audio control,
+   capture, playback and HID for media keys. USB starts
+   before audio: during the 250 ms disconnect, the unserviced DMA chains
+   would run out.
 4. **Analog part** (`t1_analog_begin`, `boards/kz-t1/analog.c`), in
    order:
    - check that the codec registers are in the download loader state;
@@ -83,7 +86,8 @@ Each pass of the loop:
 | `port_task` | TinyUSB: control requests, playback and recording ISO packets |
 | `engine_poll` | Extends the DMA chains, fills playback blocks, checks DMA errors, stop and howl, tracks the TX rate |
 | `capture_poll` | Moves recorded samples from the ADC slots to USB, tracks the RX rate |
-| `keys` | Polls the key, switches transparency |
+| `keys` | Polls the key: a press toggles transparency, a double press and a hold queue a media key |
+| `media` | Sends a media key over HID: first the press, then the release |
 
 `engine_poll` must be called at least once every 2 ms. On T1 the loop runs
 about 80 000 times per second.
@@ -147,7 +151,6 @@ Microphone → bias and gain (analog) → ADC → RX resampler → DMA channel 0
 - **Key.** A short press cycles through the levels.
   - A press counts 0.3 s after release: we wait to see whether a
     second press follows.
-  - Double press and hold do nothing yet.
   - Bounce is filtered out over 20 ms (`core/button.c`); presses are recognized by
     `core/gesture.c`.
 
@@ -162,6 +165,26 @@ Microphone → bias and gain (analog) → ADC → RX resampler → DMA channel 0
   I'd like it shorter". The absolute latency could not be measured on the bench.
   Bypassing the filters did not reduce it by ear. We found no other latency settings in this
   codec.
+
+## Media keys
+
+- **Gestures** are recognized by `core/gesture.c`:
+  - double press: a second press within 0.3 s after releasing the
+    first;
+  - hold: the key is pressed for longer than 0.65 s.
+- **What is sent:**
+  - double press: Play/Pause (usage 0xcd);
+  - hold: next track (0xb5).
+
+  HID consumer control report on interface 3, endpoint 0x82, polled
+  every 10 ms. Each action is two reports: press and release. If
+  the previous report has not been taken yet, sending waits for the next loop pass.
+- **FIFO.** Endpoint 0x82 uses FIFO TX2 from the fixed
+  layout (32 words). A normal endpoint open in TinyUSB
+  would reallocate the FIFO, so `tools/tinyusb.sh` renames
+  it. In its place `dcd_edpt_open` from `ep0_status.inc` runs: it
+  opens only 0x82 and only with the expected layout.
+- **Linux** detects the interface as the input device "Koza Duplex".
 
 ## Protections
 
@@ -222,7 +245,7 @@ end of the session:
 | 11 | Schedule step number (diagnostic builds) |
 | 12 | Loop passes |
 | 13 | DAC gain word |
-| 14 | Key presses << 8 \| transparency level (0xff: no pads) |
+| 14 | Double presses << 24 \| holds << 16 \| presses << 8 \| transparency level (0xff: no pads) |
 
 No more words fit: the string descriptor length is set by one
 byte, checked by `_Static_assert`. The same report sits in memory in
@@ -236,7 +259,7 @@ CMake builds all images, target `headset_images`. It is run by
 | Image | What it does |
 |---|---|
 | `headset` | Output closed (M1) |
-| `headset_out` | Working build: output open, transparency, volume, key |
+| `headset_out` | Working build: output open, transparency, volume, key, media |
 | `headset_out_dry` | Same, but the output does not open. For quiet checks on the T1 |
 | `headset_latency`, `_dry` | Diagnostics: a schedule of filter modes for measuring latency on the desk |
 | `headset_ab`, `_dry` | Diagnostics: A/B listening to filters |
@@ -251,7 +274,7 @@ Builds differ by macros: `KOZA_HEADSET_OUTPUT`, `KOZA_GATE_MS`,
   - `sim/headset.py` runs the whole image in Unicorn on a model of the codec, DMA,
     analog section and pads. Scenarios: closed output, analog section
     error, DMA stall, open output, two key presses,
-    volume, diagnostic build schedules.
+    volume, gestures and HID reports, diagnostic build schedules.
   - The simulation models neither sound nor USB timing.
 - **On the T1** (bench `usbval/t1_headset.py`):
   - first a quiet `_dry` run checked by counters;
@@ -264,7 +287,8 @@ Builds differ by macros: `KOZA_HEADSET_OUTPUT`, `KOZA_GATE_MS`,
 | File | Layer | Purpose |
 |---|---|---|
 | `platform/bes3005/usb/headset.c` | application | Session, loop, transparency, volume, report |
-| `platform/bes3005/usb/duplex.c` | USB | USB Audio 2.0 descriptors, OUT receive, IN transmit, interface requests |
+| `platform/bes3005/usb/duplex.c` | USB | USB Audio 2.0 and HID descriptors, OUT receive, IN transmit, interface requests, sending media keys |
+| `platform/bes3005/usb/ep0_status.inc` | USB | Code added to the copy of the DWC2 driver: EP0 status, opening 0x82 |
 | `platform/bes3005/usb/speaker.c` | USB | Feature unit: volume and mute |
 | `platform/bes3005/usb/capture_pcm.c` | USB | ADC slots → PCM16 → USB, RX step |
 | `platform/bes3005/usb/port.c` | USB | Time for TinyUSB, controller warm start, connection |
@@ -281,8 +305,8 @@ Builds differ by macros: `KOZA_HEADSET_OUTPUT`, `KOZA_GATE_MS`,
   flash. The session is limited to 20 seconds.
 - **Other T1 units.** The output opens only on the headset whose
   calibration the image knows.
-- **44.1 kHz,** equalizer, gestures (double press, hold), media
-  keys over HID.
+- **44.1 kHz and the equalizer.** Media keys have not yet been tested with live
+  presses.
 - **A noise level report** for the mic and the output. The source of the rustle with
   the output open has not been found.
 - **The cause of a single queue underrun** in the 2026-12-18 session: in eight
