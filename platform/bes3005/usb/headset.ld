@@ -15,6 +15,7 @@ SECTIONS {
         *(.text.t1_analog_* .text.t1_dre_* .text.ispi_* .text.engine_start .text.engine_stop)
         *(.text.output_start .text.output_stop .text.loader_state .text.pmu .text.mic)
         *(.text.start_dma .text.teardown .text.baseline)
+        *(.text.t1_begin .text.t1_restore .text.port_start)
     } > START :code
     .text : {
         *(.text*) *(.rodata*)

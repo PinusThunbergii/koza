@@ -69,3 +69,7 @@ bool headset_media_send(uint16_t usage) {
     sim_media[sim_media_count++] = usage;
     return true;
 }
+
+uint32_t headset_eq(void) {
+    return 0;
+}

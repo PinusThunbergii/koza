@@ -79,7 +79,7 @@ const uint16_t *headset_string(void) {
         st.fifo,
         st.step,
         st.howl,
-        koza_report.variant,
+        koza_report.variant | headset_eq() << 16,
         koza_report.loops,
         dac_word,
         (koza_report.media & 0xffffu) << 16 | (koza_report.taps & 0xffu) << 8 | koza_report.level};
