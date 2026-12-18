@@ -1,4 +1,5 @@
 #include "analog.h"
+#include "dre.h"
 #include "../../platform/bes3005/ispi.h"
 #include "../../platform/bes3005/timer0.h"
 
@@ -25,7 +26,7 @@ static const struct {
               {0x69, 0x0100}, {0x86, 0x8c00}, {0x88, 0x078f}, {0x89, 0x8000}};
 
 static unsigned status, page;
-static bool powered, mic_on, gate_open;
+static bool powered, mic_on, gate_open, dre_words, dre_on;
 static uint16_t base82, dco;
 // Start steps attempted, as a bit per step of section 5a step 4.
 static unsigned attempted;
@@ -193,8 +194,16 @@ static bool mic(bool on) {
 }
 
 bool t1_gate(bool open) {
-    if (status || !powered || open == gate_open)
+    if (!powered || open == gate_open)
         return !status && powered;
+    // Closing is always attempted, even after a fault; opening never is.
+    if (open && status)
+        return false;
+    // Opening needs this unit's calibration words and DRE_EN (section 5a).
+    if (open && !dre_on) {
+        fail(40);
+        return false;
+    }
     for (unsigned attempt = 0; attempt < 3; attempt++) {
         // Page 0 stays selected while streaming. Change only bit 4.
         if (!ispi_select(ISPI_ANALOG) || page != 0)
@@ -213,10 +222,10 @@ bool t1_gate(bool open) {
     return false;
 }
 
-bool t1_analog_begin(void) {
+bool t1_analog_begin(bool output) {
     status = 0;
     attempted = 0;
-    gate_open = mic_on = false;
+    gate_open = mic_on = dre_words = dre_on = false;
     if (!ispi_begin())
         fail(30);
     else if (!loader_state() || !quiet())
@@ -225,20 +234,34 @@ bool t1_analog_begin(void) {
         fail(32);
     else if ((powered = true, !pmu(true)))
         fail(33);
+    else if (output && !t1_dre_unit())
+        fail(36); // not the bench unit: the output stays closed
+    else if (output && (dre_words = true, !t1_dre_begin()))
+        fail(37);
     else if (!output_start())
         fail(34);
     else if (!mic(true))
         fail(35);
+    else if (output && (dre_on = true, !t1_dre_enable(true)))
+        fail(38);
     return !status;
 }
 
 void t1_analog_end(void) {
     if (gate_open && !t1_gate(false))
         fail(41);
+    // Section 5b step 8: DRE_EN off once the digital path is quiet.
+    if (dre_on && !(quiet() && t1_dre_enable(false)))
+        fail(46);
+    dre_on = false;
     if (mic_on && !mic(false))
         fail(42);
     if (attempted && !output_stop())
         fail(43);
+    // Section 5e step 6: the loader words return only with the path quiet.
+    if (dre_words && !(quiet() && t1_dre_end()))
+        fail(47);
+    dre_words = false;
     if (powered && !pmu(false))
         fail(44);
     powered = false;

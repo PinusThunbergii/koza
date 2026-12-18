@@ -6,12 +6,15 @@
 #include <stdint.h>
 
 // Power the microphone and the output path with the output gate closed.
+// With output, also apply this unit's calibration words and DRE_EN, which
+// t1_gate(true) requires; another unit fails with 36 and stays closed.
 // On failure t1_analog_status() is nonzero; call t1_analog_end() anyway.
-bool t1_analog_begin(void);
+bool t1_analog_begin(bool output);
 // Close the gate and undo every start step that was attempted, then hand
 // the bus back to the loader. Safe to call after any failure.
 void t1_analog_end(void);
-// Output gate (analog page 0, 0x86 bit 4). Open only on verified silence.
+// Output gate (analog page 0, 0x86 bit 4). Open only on verified silence,
+// and only after t1_analog_begin(true).
 bool t1_gate(bool open);
 // First failing step, 0 if none.
 unsigned t1_analog_status(void);

@@ -1,5 +1,5 @@
 /* The bench loads one contiguous blob from 0x20006000: its guard, this
- * entry, then zeros up to 0x2000a000 that become the caller's stack. Code
+ * entry and start/stop code, then zeros up to 0x2000a000 that become the caller's stack. Code
  * and state follow at 0x2000a000. The engine's RX slots start at 0x20010000. */
 ENTRY(koza_usb_main)
 MEMORY {
@@ -8,7 +8,14 @@ MEMORY {
 }
 PHDRS { code PT_LOAD FLAGS(5); state PT_LOAD FLAGS(6); }
 SECTIONS {
-    .entry : { KEEP(*(.entry)) } > START :code
+    /* The entry first, then code that runs only at start and stop, which
+     * fits below the caller's stack and leaves room for state above. */
+    .entry : {
+        KEEP(*(.entry))
+        *(.text.t1_analog_* .text.t1_dre_* .text.ispi_* .text.engine_start .text.engine_stop)
+        *(.text.output_start .text.output_stop .text.loader_state .text.pmu .text.mic)
+        *(.text.start_dma .text.teardown .text.baseline)
+    } > START :code
     .text : {
         *(.text*) *(.rodata*)
         . = ALIGN(4);

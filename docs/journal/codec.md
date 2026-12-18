@@ -1334,3 +1334,12 @@ restarts the RX resampler: about 15 zero samples and a ramp at every
 update, 25 times a second. Every earlier capture that tracked the RX rate
 in hardware carried this artefact, including the CPU monitor runs where
 listeners reported rustle. Whether it explains the rustle was not tested.
+
+### Output dry run (M2) — device 90
+
+`headset_out_dry.bin` (dead1727): the output build with the gate held
+closed. The image read the calibration record at 0x3C07D000 itself and
+matched this unit's CRC (otherwise status 36), wrote the calibration-derived
+words and DRE_EN, ran 20 s (RX 493, TX 19751, no drops or underruns, step
++130 ppm) and restored the loader words (status 0 at both enumerations).
+The sidetone field was set to +12 dB with the gate closed.

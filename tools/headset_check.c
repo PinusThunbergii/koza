@@ -24,9 +24,16 @@ static bool matches(int card) {
     return ok;
 }
 
+// HEADSET_TONE_S limits the tone to the first seconds, leaving silence after
+// it, for a listener to speak over the sidetone.
 static void sine(void) {
+    const char *limit = getenv("HEADSET_TONE_S");
+    const int frames = limit ? atoi(limit) * RATE : WINDOW + PRIME;
     for (int i = 0; i < WINDOW + PRIME; i++) {
-        int16_t v = (int16_t)lrint(AMPLITUDE * sin(2 * 3.14159265358979323846 * 1000.0 * i / RATE));
+        int16_t v =
+            i >= frames
+                ? 0
+                : (int16_t)lrint(AMPLITUDE * sin(2 * 3.14159265358979323846 * 1000.0 * i / RATE));
         tx[2 * i] = v;
         tx[2 * i + 1] = v;
     }

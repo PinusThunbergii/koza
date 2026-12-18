@@ -1,5 +1,7 @@
 // koza-headset: USB audio in both directions through the codec duplex engine.
-// The analog output gate stays closed in this build (milestone M1).
+// Without KOZA_HEADSET_OUTPUT the analog output gate stays closed (M1). With
+// it, this unit's DRE words are applied, the gate opens once the engine has
+// run cleanly for GATE_MS, and the codec sidetone is on (M2).
 // T1 warm handoff only. The caller supplies a stack below 0x2000a000 and an
 // independent reset deadline longer than KOZA_SESSION_MS plus 3 s of reporting.
 #include "../engine.h"
@@ -11,7 +13,16 @@
 #ifndef KOZA_SESSION_MS
 #define KOZA_SESSION_MS 20000u
 #endif
-enum { REPORT_MS = 2500 };
+#ifdef KOZA_HEADSET_OUTPUT
+enum { OUTPUT = 1 };
+#else
+enum { OUTPUT = 0 };
+#endif
+// A dry run sets KOZA_GATE_MS beyond the session so the gate never opens.
+#ifndef KOZA_GATE_MS
+#define KOZA_GATE_MS 200u
+#endif
+enum { REPORT_MS = 2500, GATE_MS = KOZA_GATE_MS };
 
 struct headset_report koza_report;
 
@@ -35,10 +46,14 @@ const uint16_t *headset_string(void) {
 }
 
 // 0x187f takes the sidetone from the unused ADC channel 1: no sidetone.
+// 0x1067 takes it from channel 0 with gain code 12, +12 dB (bits 3-7,
+// 36 - 2 * code dB), heard on T1 from about +6 dB.
 static const struct engine_config config = {
-    .adc_cfg = 0x187f, .mic_gain = 4096, .dac_gain = 0xfffef};
+    .adc_cfg = OUTPUT ? 0x1067 : 0x187f, .mic_gain = 4096, .dac_gain = 0xfffef};
 
 static void serve(uint32_t until_ms, bool audio) {
+    const uint32_t gate_at = port_ms() + GATE_MS;
+    bool open = false;
     while (port_ms() < until_ms) {
         port_task();
         if (audio) {
@@ -48,6 +63,8 @@ static void serve(uint32_t until_ms, bool audio) {
                 (void)t1_gate(false);
                 return;
             }
+            if (OUTPUT && !open && port_ms() >= gate_at && !(open = t1_gate(true)))
+                return;
         }
         ++koza_report.loops;
     }
@@ -66,7 +83,7 @@ static bool run(void) {
         koza_report.usb = 1;
         return false;
     }
-    const bool audio = t1_analog_begin() && engine_start(&config);
+    const bool audio = t1_analog_begin(OUTPUT) && engine_start(&config);
     // On a failed start, stay connected long enough for the host to read the
     // serial number, which carries the fault codes.
     serve(audio ? KOZA_SESSION_MS : port_ms() + REPORT_MS, audio);
@@ -90,6 +107,8 @@ __attribute__((section(".entry"))) void koza_usb_main(void) {
     const bool usb = run();
     koza_report.ms = port_ms();
     engine_stats(&koza_report.stats);
+    // Section 5b: the gate closes before the DMA chains run out.
+    (void)t1_gate(false);
     engine_stop();
     t1_analog_end();
     koza_report.engine = engine_status();

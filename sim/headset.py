@@ -24,7 +24,7 @@ STACK = 0x2000a000
 DONE = 0x444f4e45
 
 
-def build():
+def build(*flags):
     with tempfile.TemporaryDirectory() as tmp:
         elf = Path(tmp) / "headset.elf"
         usb = "platform/bes3005/usb"
@@ -32,10 +32,12 @@ def build():
                         "-mfloat-abi=soft", "-ffreestanding", "-nostdlib", "-Wall", "-Wextra",
                         "-Werror", "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections",
                         "-DKOZA_USB_CAPTURE_HW_RATE", "-DKOZA_SESSION_MS=1500u", f"-I{usb}",
+                        analog.UNIT_CRC, *flags,
                         "-Iboards/kz-t1", "-Icore", f"-T{usb}/headset.ld",
                         f"{usb}/headset.c", f"{usb}/capture_pcm.c", "sim/headset_port.c",
                         "platform/bes3005/engine.c", "platform/bes3005/ispi.c",
-                        "boards/kz-t1/analog.c", "-lc", "-lgcc", "-o", elf],
+                        "boards/kz-t1/analog.c", "boards/kz-t1/dre.c",
+                        "boards/kz-t1/calibration.c", "-lc", "-lgcc", "-o", elf],
                        cwd=ROOT, check=True)
         sections = subprocess.check_output(["arm-none-eabi-objdump", "-h", elf], text=True)
         assert ".entry" in sections
@@ -56,6 +58,10 @@ class Board(engine.Board):
         cpu = self.cpu
         cpu.mem_write(ENTRY, code)
         cpu.mem_map(analog.ISPI, 4096)
+        cpu.mem_map(analog.RECORD, 4096)
+        cpu.mem_write(analog.RECORD, analog.UNIT_RECORD)
+        for offset, value in analog.DRE_LOADER.items():
+            self.put(engine.CODEC + offset, value)
         # The analog model shares this CPU; only its ISPI hooks are installed.
         a = self.analog = analog.Board.__new__(analog.Board)
         a.cpu = cpu
@@ -143,6 +149,24 @@ def main():
     board.baseline()
     board.analog.loader_state(0)
     print(f"PASS headset ends at {report[4]} ms on a stalled DMA (67), loader state restored")
+
+
+    # M2: output build. DRE words on, the gate opens after 200 ms of clean
+    # running and closes before the DMA stops, sidetone from channel 0.
+    board = Board(build("-DKOZA_HEADSET_OUTPUT"))
+    adc = []
+    board.cpu.hook_add(UC_HOOK_MEM_WRITE, lambda *a: adc.append(a[4]) if a[2] == engine.ADC else None,
+                       begin=engine.ADC, end=engine.ADC + 3)
+    board.session()
+    report = [board.word("koza_report", i) for i in range(14)]
+    assert report[1:4] == [0, 0, 0] and report[13] == DONE, report
+    gate = [w[3] for w in board.analog.writes if w[2] == 0x86]
+    assert gate[:2] == [0x8c00, 0x8c10] and gate[2] == 0x8c00, gate
+    assert 0x1067 in adc, [hex(v) for v in adc]
+    board.baseline()
+    board.analog.loader_state(0)
+    print("PASS headset output session: DRE on, gate opened after 200 ms and closed, "
+          "sidetone +12 dB, loader state restored")
 
 
 if __name__ == "__main__":
