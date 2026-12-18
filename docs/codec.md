@@ -931,9 +931,51 @@ A separate impulse test checks the first nonzero sample across counter
 wrap. On the faster schedule only one TX block remains available for
 processing. The monitor stops if TX has already reached the target.
 
-**ARM simulation only.** The fast image passed 14 scenarios. Each block
+**ARM simulation.** The fast image passed 14 scenarios. Each block
 matched the reference for normal input and silence. During live output,
 a delayed RX completion and a separate case with 47 TX words remaining
 both closed the gate. The minimum before publishing is 48 words.
-The faster profile still needs a hardware timing check and listening
-trial. End-to-end acoustic delay remains unmeasured.
+
+**Fast on T1.** One 28 s run completed all 28,000 blocks. At least 76
+TX words remained at the publication check. No missed deadline was
+reported. The 12 s window contained 287,712 nonzero frames, peak 6,888
+and estimated RMS 1,029. The gate closed and stock USB audio returned.
+The listener reported less delay but still noticed it, heard a rattle
+and wanted more gain. The input differed between runs, so the RMS
+difference cannot establish a gain ratio. The counters reveal neither
+the source of the rattle nor the end-to-end acoustic delay.
+
+### Preserving weak signals through the live monitor
+
+The Fast path discards four low input bits before DC removal, truncates
+again before the mixer and can readjust gain several times within one
+low-frequency cycle. The opt-in `KOZA_MONITOR_SMOOTH` build takes signed
+20-bit values in an int32_t. The board must sign-extend the samples.
+The isolated stereo staging buffer uses four fractional bits until
+`monitor_live_process` converts it to PCM16. Never send that intermediate
+buffer to the output or mix it with music.
+
+The 3/4 mixer rounds to nearest. The gain ceiling for a block is the
+minimum allowed over the last 12 ms including the current block. It
+uses no future samples. Quiet speech can receive up to 12× automatic
+gain. After a pause the gain rises from unity to maximum in four
+milliseconds under a sustained request. After speech ends, a brief hold
+and gradual decay avoid a sudden drop to unity. The DAC setting, peak
+and RMS ceilings and latched stops are unchanged. Extra gain on quiet
+sounds can also amplify noise and feedback.
+
+**Host experiment.** Fit a 180 Hz sine with free phase and DC offset
+over the last 400 ms of a 500 ms tone, 72 complete cycles. The residual
+is the RMS of the unexplained signal divided by the fitted sine RMS.
+The input peaks are signed 20-bit counts. Output RMS uses PCM16 units.
+
+| Input peak | Fast RMS | Smooth RMS | Fast residual | Smooth residual |
+|---:|---:|---:|---:|---:|
+| 192 | 866.2 | 1,309.7 | 9.917% | 0.388% |
+| 720 | 1,973.1 | 1,719.3 | 14.772% | 0.242% |
+
+The quieter input gained level while the louder input lost some level.
+These synthetic results show distortion in the digital path. They do
+not isolate what the listener heard on T1. The Smooth ARM image passed
+14 simulated scenarios, including comparison of every scheduled output
+block against a separate reference. No Smooth hardware run yet.

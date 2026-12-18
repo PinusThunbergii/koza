@@ -127,7 +127,9 @@ Stage numbers group tasks. The current order of work for the T1 is as follows.
 - [x] Check [level computation over 1 ms blocks on T1](docs/codec.md#closed-output-monitor-level-trials-on-t1) with the output closed and zero TX.
 - [x] Check [live transparency on T1](docs/codec.md#microphone-at-normal-cable-distance) with the microphone on the cable. At normal distance the volume is not yet sufficient.
 - [x] Compare [two transparency profiles](docs/codec.md#faster-response-to-quiet-speech) on a quiet signal and check the stop on a missed block in simulation.
-- [ ] Check on T1 the time margin with a two-block offset and assess speech volume from normal distance.
+- [x] Check on T1 the time margin with a two-block offset. Fast completed the run; latency and jitter are audible, the volume is not sufficient.
+- [x] Check [keeping 20 bits and gain changes on a quiet and a strong tone](docs/codec.md#preserving-weak-signals-through-the-live-monitor) in the model.
+- [ ] Assess on T1 the clarity and volume of Smooth with the microphone in its normal position.
 - [ ] Measure end-to-end transparency latency. Target: up to 5 ms.
 - [ ] Implement noise suppression in the speech recording branch.
 - [ ] Separately study ANC for the listener. Measure the lead time and the correlation between the mic signal and the noise at each ear. Decide on feasibility based on the results.
