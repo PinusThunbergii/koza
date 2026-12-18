@@ -803,3 +803,26 @@ RMS bound can attenuate it more than the 250 ms echo would.
 A separate ARM simulation checked zero TX, a closed analog output,
 aggregate levels and cleanup on errors. The predictor's output is
 discarded after measurement. It provides no acoustic feedback control.
+
+### Closed-output monitor level trials on T1
+
+In both trials T1 calculated the microphone contribution and erased it
+before submitting zeros to TX. The analog output remained closed. USB
+reported only summary statistics after shutdown. The first eight-second
+run completed but the listener missed the timing cue. Use the second
+run for the speech comparison.
+
+The second run completed 28,000 DMA blocks without a reported fault.
+It measured 24 consecutive one-second windows starting two seconds into
+the run. The first six were below the reporting resolution of 18.7
+PCM16 RMS. All 12 green windows had measurable energy, with a combined
+predicted RMS of 1,827 and maximum one-second RMS of 2,580. The first
+second after green measured 604 and the last five fell below resolution.
+The overall predicted peak was 9,792 against a bound of 13,824. Stock
+audio returned after both trials.
+
+These measurements show that the board can calculate the level on
+schedule. The one-second windows include pauses and use different
+speech from the echo trial. Their RMS values cannot calibrate perceived
+loudness. Before increasing live gain, measure how much playback reaches
+the microphone with the return path disabled.

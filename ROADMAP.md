@@ -124,6 +124,7 @@ Stage numbers group tasks. The current order of work for the T1 is as follows.
 - [x] Connect the [local mixer to DMA on T1](docs/codec.md#closed-local-monitor-on-t1) and check 120 blocks with the output closed.
 - [x] Check [eight seconds of local mixing](docs/codec.md#reusing-buffers-over-eight-seconds) on T1 with buffer reuse and the output closed.
 - [x] Check on T1 [a delayed 48 kHz echo at three levels](docs/codec.md#comparing-three-replay-levels) without sending voice over USB.
+- [x] Check [level computation over 1 ms blocks on T1](docs/codec.md#closed-output-monitor-level-trials-on-t1) with the output closed and zero TX.
 - [ ] Add local transparency and measure the end-to-end latency. The target is up to 5 ms.
 - [ ] Implement noise suppression in the speech recording branch.
 - [ ] Separately study ANC for the listener. Measure the lead time and the correlation between the mic signal and the noise at each ear. Decide on feasibility based on the results.
