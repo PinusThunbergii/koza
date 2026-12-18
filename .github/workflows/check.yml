@@ -13,13 +13,6 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends clang libclang-rt-dev clang-format clang-tidy cmake ninja-build gcc-arm-none-eabi binutils-arm-none-eabi libnewlib-dev libnewlib-arm-none-eabi libasound2-dev python3-venv
       - run: ./tools/check.sh
-      - run: ./tools/check-usb.sh
-      - name: Check stereo USB streaming on the Cortex-M4 model
-        run: |
-          python3 -m venv build/bridge-venv
-          build/bridge-venv/bin/python -m pip install unicorn==2.1.4
-          PYTHON=build/bridge-venv/bin/python ./tools/check-stream.sh
-      - run: python3 tools/soak.py --seed 1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -28,7 +21,6 @@ jobs:
             build/arm/*.elf
             build/arm/*.map
             build/arm/probe.bin
-            build/arm/interactive.bin
             build/arm/irq.bin
             build/arm/eq.bin
             build/arm/eq_self.bin

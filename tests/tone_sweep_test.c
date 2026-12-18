@@ -54,13 +54,10 @@ static void sweep_set(const unsigned *tones, unsigned count, unsigned first_phas
                 noise[i], c.stopped, c.total, c.worst);
         if (noise[i] <= 5)
             assert(c.stopped == c.total);
-#ifdef KOZA_MONITOR_TONE_NOISE
         assert(c.stopped == c.total && c.worst <= 56);
-#endif
     }
 }
 
-#ifdef KOZA_MONITOR_TONE_NOISE
 static void check_history(unsigned gap) {
     struct monitor_live s = {0};
     // Warm up past the 20 ms fade. Separate 23 hits and a final hit by
@@ -85,13 +82,10 @@ static void check_history(unsigned gap) {
     }
     assert(gap == 5 && !s.tonal_ms);
 }
-#endif
 
 int main(void) {
-#ifdef KOZA_MONITOR_TONE_NOISE
     check_history(4);
     check_history(5);
-#endif
     const unsigned tones[] = {1500, 2317, 4000, 4500, 7980, 12000, 18000};
     const unsigned other[] = {1703, 2087, 3029, 5555, 6701, 9123, 10800, 14113, 16127};
     sweep_set(tones, sizeof tones / sizeof tones[0], 0, 300);

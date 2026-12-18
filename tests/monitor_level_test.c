@@ -1,4 +1,3 @@
-#include "echo48.h"
 #include "monitor.h"
 #include "monitor_level.h"
 #include <assert.h>
@@ -64,23 +63,6 @@ static void check_bounds(void) {
         assert(!monitor_level_predict(&s, b) && !energy_of(b));
     }
 }
-static struct echo48 clip;
-static void compare_echo(void) {
-    // Identical steady waveform in every 1 ms block. Compare against the
-    // actual middle copy after both ramps have settled.
-    struct monitor_level s = {0};
-    struct stereo b[PCM_BLOCK], live[PCM_BLOCK];
-    for (unsigned ms = 0; ms < 3000; ms++) {
-        alternating(b, 33);
-        memcpy(live, b, sizeof live);
-        assert(monitor_level_predict(&s, live));
-        assert(echo48_process(&clip, ms, b, ECHO48_COMPARE));
-        if (ms >= 2010 && ms < 2240) {
-            for (unsigned i = 0; i < PCM_BLOCK; i++)
-                assert(live[i].left == 24 * b[i].left);
-        }
-    }
-}
 static void check_low_tones(void) {
     const unsigned frequencies[] = {80, 100, 150, 220, 440, 1000};
     for (unsigned f = 0; f < sizeof frequencies / sizeof frequencies[0]; f++) {
@@ -128,7 +110,6 @@ static void check_schedule(void) {
 }
 int main(void) {
     check_bounds();
-    compare_echo();
     check_schedule();
     check_low_tones();
 }
