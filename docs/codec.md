@@ -890,6 +890,50 @@ estimate rose by about 41× on this input. This ratio does not measure
 perceived loudness. No candidate input clipping was reported during
 the 24-second measurement. Stock audio returned.
 
-The higher-sensitivity live image passed 12 ARM simulation scenarios
-with the same output bounds and stop conditions. Its live sound and
-feedback behavior have yet to be tested on T1.
+The higher-sensitivity live image passed 12 ARM simulation scenarios.
+On T1 the listener reported an improvement, noticeable delay and too
+little level at normal distance. They moved the microphone closer.
+The 12 s live window contained 349,610 nonzero frames out of 576,000,
+peak 6,156 and estimated RMS 838. The first 4.5 s averaged RMS 405 and
+the remaining 7.5 s averaged 1,013. The timing of the move is unknown.
+The gate closed, the device shut down the monitor and stock audio
+returned. These counters cannot measure microphone-to-ear latency.
+
+### Faster response to quiet speech
+
+Two opt-in builds use the same 3/4 mixer gain for the isolated
+microphone at 48 kHz. The default mixer and delayed echo are unchanged.
+
+| Setting | `KOZA_MONITOR_CABLE` | `KOZA_MONITOR_FAST` |
+|---|---:|---:|
+| RX to TX scheduling offset | 144 frames (3 ms) | 96 frames (2 ms) |
+| Minimum block RMS for boost after mixing | 8 | 3 |
+| Maximum automatic gain | 6× | 9× |
+| Rise from unity to maximum with a sustained request | 80 ms | 4 ms |
+
+The scheduling offset controls when a sample reaches TX. The gain ramp
+controls how quickly a quiet onset becomes audible after a pause.
+Neither value includes the delay through the analog and digital filters
+in the codec. Both builds retain the 10 ms hold, immediate attenuation,
+20 ms trial fades, DAC setting, peak and RMS ceilings and latched stops.
+More low-level gain can amplify room noise and increase feedback risk.
+
+**Host comparison.** `tests/monitor_cable_test.c` uses 100 ms of silence
+followed by 200 ms of a 180 Hz sine with input peak 12. Values below
+are digital RMS in PCM16 units, measured before scheduling.
+
+| Part of the synthetic burst | Cable | Fast |
+|---|---:|---:|
+| First 20 ms | 93.62 | 794.52 |
+| Remaining 180 ms | 95.89 | 880.62 |
+
+A separate impulse test checks the first nonzero sample across counter
+wrap. On the faster schedule only one TX block remains available for
+processing. The monitor stops if TX has already reached the target.
+
+**ARM simulation only.** The fast image passed 14 scenarios. Each block
+matched the reference for normal input and silence. During live output,
+a delayed RX completion and a separate case with 47 TX words remaining
+both closed the gate. The minimum before publishing is 48 words.
+The faster profile still needs a hardware timing check and listening
+trial. End-to-end acoustic delay remains unmeasured.

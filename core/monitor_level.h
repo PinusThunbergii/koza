@@ -7,7 +7,17 @@
 // Use isolated mono monitor samples before any music.
 // No lookahead beyond the completed 1 ms input block.
 // An amplitude bound cannot prevent acoustic feedback.
-enum { LEVEL_STEP_Q8 = 16, LEVEL_HOLD_MS = 10, LEVEL_SCALE = 36, LEVEL_PEAK = 384 * LEVEL_SCALE };
+#ifdef KOZA_MONITOR_FAST
+enum { LEVEL_MIN_RMS = 3, LEVEL_MAX_GAIN = 9, LEVEL_STEP_Q8 = 2 * 256 };
+#else
+enum { LEVEL_MIN_RMS = 8, LEVEL_MAX_GAIN = 6, LEVEL_STEP_Q8 = 16 };
+#endif
+enum { LEVEL_HOLD_MS = 10, LEVEL_SCALE = 36, LEVEL_PEAK = 384 * LEVEL_SCALE };
+// Below threshold, even a single impulse carrying all the energy must
+// stay within the peak limit at the previous gain during a hold.
+_Static_assert(LEVEL_MIN_RMS * LEVEL_MIN_RMS * PCM_BLOCK * LEVEL_MAX_GAIN * LEVEL_MAX_GAIN <=
+                   384 * 384,
+               "quiet hold peak");
 struct monitor_level {
     unsigned gain_q8;
     unsigned hold_ms;
@@ -34,12 +44,11 @@ static inline bool monitor_level_prepare(struct monitor_level *state, struct ste
         energy += (unsigned)(x * x);
     }
     // Attenuate the entire current block immediately on a loud onset.
-    // Recover by at most 1/16 per ms. Interpolate increases across the block.
-    unsigned target = monitor_gain_q8(energy, peak, PCM_BLOCK);
-    // A single quiet block can be a zero crossing. Hold the previous gain
-    // briefly without raising it. At RMS < 8, even one isolated sample is
-    // below 56, so the maximum 6x gain still meets both limits.
-    if (energy >= 8u * 8 * PCM_BLOCK) {
+    // Interpolate gain increases across the block.
+    unsigned target =
+        monitor_gain_limited_q8(energy, peak, PCM_BLOCK, LEVEL_MIN_RMS, LEVEL_MAX_GAIN * 256);
+    // A single quiet block can be a zero crossing. Hold the previous gain briefly.
+    if (energy >= LEVEL_MIN_RMS * LEVEL_MIN_RMS * PCM_BLOCK) {
         state->hold_ms = LEVEL_HOLD_MS;
     } else if (state->hold_ms) {
         state->hold_ms--;

@@ -2,17 +2,18 @@
 #define KOZA_MONITOR_GAIN_H
 #include <stdint.h>
 
-// One gain per window, at most 6x. Leave low-level background alone.
+// One gain per window. Leave low-level background alone.
 // Target RMS 128 before tapers with a peak ceiling of 384.
 // Input is at most 12,000 samples with magnitudes below 1024.
 // This keeps both sides of the squared RMS comparison within uint64_t.
-static inline unsigned monitor_gain_q8(uint64_t energy, unsigned peak, unsigned frames) {
+static inline unsigned monitor_gain_limited_q8(uint64_t energy, unsigned peak, unsigned frames,
+                                               unsigned min_rms, unsigned max_q8) {
     if (!peak)
         return 256;
     unsigned hi = 384u * 256 / peak;
-    if (hi > 1536)
-        hi = 1536;
-    if (energy < 8u * 8 * frames)
+    if (hi > max_q8)
+        hi = max_q8;
+    if (energy < min_rms * min_rms * frames)
         return hi < 256 ? hi : 256;
     unsigned lo = 0;
     while (lo < hi) {
@@ -23,6 +24,11 @@ static inline unsigned monitor_gain_q8(uint64_t energy, unsigned peak, unsigned 
             hi = mid - 1;
     }
     return lo;
+}
+
+// Keep the delayed echo independent of the live monitor profile.
+static inline unsigned monitor_gain_q8(uint64_t energy, unsigned peak, unsigned frames) {
+    return monitor_gain_limited_q8(energy, peak, frames, 8, 6 * 256);
 }
 
 #endif
