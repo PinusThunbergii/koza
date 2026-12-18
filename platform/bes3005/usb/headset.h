@@ -32,7 +32,8 @@ uint32_t headset_eq(void);
 // USB string descriptor HEADSET_STRING, readable while the session runs:
 // engine fault, analog fault, RX blocks, TX blocks, underruns (count, capped
 // at 255, | TX block of the last one << 8), dropped
-// frames, TX rate updates, mean playback queue depth, TX step, howl blocks,
+// frames, TX rate updates, mean playback queue depth, TX step, howl blocks
+// (| sidetone mutes << 16),
 // filter variant | equalizer preset << 16, loop count, DAC gain word, and double presses << 24 |
 // holds
 // << 16 | key taps << 8 | transparency level, in hex.

@@ -42,14 +42,18 @@ bool engine_dac_gain(uint32_t word);
 // Replace the ADC config 0x80, for example to change the sidetone gain,
 // while running. Fault 71 if the write does not read back.
 bool engine_sidetone(uint32_t adc_cfg);
+// The ADC config in force; the howl guard may have muted the sidetone.
+uint32_t engine_adc_cfg(void);
 
 struct engine_stats {
     // An underrun is an empty playback queue followed by more playback data;
     // a host that stops sending without closing the stream is not one.
     uint32_t rx_blocks, tx_blocks, underruns, dropped, rate_updates;
-    uint32_t fifo;          // mean playback queue depth over the last period, frames
-    uint32_t step;          // current TX resampler step, Q30
-    uint32_t howl;          // most consecutive RX blocks with a near-full-scale sample
+    uint32_t fifo; // mean playback queue depth over the last period, frames
+    uint32_t step; // current TX resampler step, Q30
+    // Most consecutive RX blocks with a near-full-scale sample, | the times
+    // the howl guard muted the sidetone << 16.
+    uint32_t howl;
     uint32_t last_underrun; // TX block of the last underrun, 0 if none
 };
 void engine_stats(struct engine_stats *stats);

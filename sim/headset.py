@@ -187,11 +187,12 @@ def main():
           "sidetone +12 dB, loader state restored")
 
 
-    # Transparency: two key taps step the sidetone +12 dB -> off -> +6 dB, the
-    # LED follows, and the pads return to the loader state at the end. Then a
-    # double press sends Play/Pause and a hold Next Track, each with a release.
+    # Transparency: three key taps step the sidetone +12 -> +18 dB -> off ->
+    # +6 dB, the LED follows, and the pads return to the loader state at the
+    # end. Then a double press sends Play/Pause and a hold Next Track, each
+    # with a release.
     board = Board(build("-DKOZA_HEADSET_OUTPUT", session=3500))
-    board.presses = [(400, 500), (1000, 1100), (1500, 1560), (1640, 1700), (2200, 3000)]
+    board.presses = [(300, 380), (800, 880), (1300, 1380), (1800, 1860), (1940, 2000), (2400, 3100)]
     adc = []
     board.cpu.hook_add(UC_HOOK_MEM_WRITE, lambda *a: adc.append(a[4]) if a[2] == engine.ADC else None,
                        begin=engine.ADC, end=engine.ADC + 3)
@@ -200,23 +201,23 @@ def main():
                        begin=GPIO, end=GPIO + 3)
     board.session()
     report = [board.word("koza_report", i) for i in range(20)]
-    assert report[1:4] == [0, 0, 0] and report[16:19] == [2, 0x101, 1] and report[19] == DONE, report
+    assert report[1:4] == [0, 0, 0] and report[16:19] == [3, 0x101, 1] and report[19] == DONE, report
     # Press then release for each: 0xcd, 0, 0xb5, 0 as four 16-bit reports.
     media = [board.word("sim_media", i) for i in range(2)]
     assert media == [0xcd, 0xb5] and board.word("sim_media_count", 0) == 4, [hex(v) for v in media]
-    levels = [v for v in adc if v in (0x10ff, 0x107f, 0x1067)]
-    assert levels == [0x1067, 0x10ff, 0x107f], [hex(v) for v in adc]
-    # Green at start, off, blue; the last write turns the LEDs off.
+    levels = [v for v in adc if v in (0x10ff, 0x107f, 0x1067, 0x104f)]
+    assert levels == [0x1067, 0x104f, 0x10ff, 0x107f], [hex(v) for v in adc]
+    # Green at start, red, off, blue; the last write turns the LEDs off.
     changes = [v for i, v in enumerate(leds) if i == 0 or v != leds[i - 1]]
-    assert changes == [4, 0, 2, 0], leds
+    assert changes == [4, 8, 0, 2, 0], leds
     assert board.pads_idle()
     board.baseline()
     board.analog.loader_state(0)
-    print("PASS headset key taps step the sidetone +12 dB -> off -> +6 dB, LED follows, pads restored;"
+    print("PASS headset key taps step the sidetone +12 -> +18 dB -> off -> +6 dB, LED follows, pads restored;"
           " double press sends Play/Pause and hold Next Track")
 
     # USB volume: muted until the host sets it, then the DAC gain follows,
-    # capped at the stock-cap ceiling (852, -13.6 dB).
+    # capped at the ceiling (1704, -7.6 dB).
     board = Board(build("-DKOZA_HEADSET_OUTPUT", "-DKOZA_USB_MIXER"))
     board.put(board.symbols["sim_volume_at"], 500)
     board.put(board.symbols["sim_volume_q15"], 32768)
@@ -227,10 +228,10 @@ def main():
     board.session()
     report = [board.word("koza_report", i) for i in range(20)]
     assert report[1:4] == [0, 0, 0] and report[19] == DONE, report
-    assert gains == [0, 0xffcac, 0], [hex(v) for v in gains]
+    assert gains == [0, 0xff958, 0], [hex(v) for v in gains]
     board.baseline()
     board.analog.loader_state(0)
-    print("PASS headset volume: muted at start, full volume gives the stock-cap ceiling 0xffcac")
+    print("PASS headset volume: muted at start, full volume gives the ceiling 0xff958")
 
     # Latency and listening builds: every step is applied in order, none faults.
     for flag, count in (("-DKOZA_HEADSET_LATENCY", 7), ("-DKOZA_HEADSET_AB", 9)):

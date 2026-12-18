@@ -10,6 +10,10 @@ unsigned sim_start(unsigned adc_cfg) {
     return engine_start(&config) ? 0 : engine_status();
 }
 
+unsigned sim_adc_cfg(void) {
+    return engine_adc_cfg();
+}
+
 unsigned sim_poll(void) {
     engine_poll();
     return engine_status();

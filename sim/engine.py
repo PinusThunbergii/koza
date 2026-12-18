@@ -19,14 +19,14 @@ from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_A
 
 ROOT = Path(__file__).resolve().parents[1]
 RAM = 0x20000000
-STOP = RAM + 0x1F000
-BUFFER = RAM + 0x18000
-STATS = RAM + 0x1E000
+STOP = RAM + 0x27000
+BUFFER = RAM + 0x20000
+STATS = RAM + 0x26000
 CODEC = 0x40300000
 DMA = 0x40130000
 CLOCK = 0x40000000
 TIMER = 0x40004004
-RX_SLOTS = 0x20010000
+RX_SLOTS = 0x20018000
 FIFO = CODEC + 0x1c
 OFF = 0x150200
 TC, ERROR, ENABLED = (DMA + 4*i for i in (5, 6, 7))
@@ -65,7 +65,7 @@ class Board:
         code, self.symbols = image
         cpu = self.cpu = Uc(UC_ARCH_ARM, UC_MODE_MCLASS | UC_MODE_THUMB)
         cpu.ctl_set_cpu_model(UC_CPU_ARM_CORTEX_M4)
-        cpu.mem_map(RAM, 0x20000)
+        cpu.mem_map(RAM, 0x28000)
         cpu.mem_write(RAM, code)
         for base in (CODEC, DMA, CLOCK):
             cpu.mem_map(base, 4096)
@@ -281,17 +281,38 @@ def main():
     board.baseline()
     print("PASS engine reports a stalled DMA within", ms, "ms")
 
+    # A full-scale howl with the sidetone on mutes the sidetone and playback
+    # goes on.
+    board = Board(image)
+    assert board.call("start", 0x1067) == 0
+    board.loud = True  # samples reach full scale: a feedback howl
+    while board.ms < 300 and board.call("adc_cfg") == 0x1067:
+        board.advance(16)
+        assert board.call("poll") == 0
+    muted = board.ms
+    assert board.call("adc_cfg") == 0x10ff and muted <= 150, (hex(board.call("adc_cfg")), muted)
+    board.loud = False
+    for _ in range(30):
+        board.advance(16)
+        assert board.call("poll") == 0
+    assert board.stats()["howl"] >> 16 == 1, board.stats()
+    assert board.call("stop") == 0
+    board.baseline()
+    print(f"PASS engine mutes the sidetone on a full-scale howl at {muted} ms and plays on")
+
+    # With the sidetone off, loud capture (music leaking into the microphone)
+    # ends the session only after a second of full scale.
     board = Board(image)
     assert board.call("start", 0) == 0
-    board.loud = True  # samples reach full scale: a feedback howl
+    board.loud = True
     status = 0
-    while board.ms < 200 and not status:
+    while board.ms < 2000 and not status:
         board.advance(16)
         status = board.call("poll")
     detected = board.ms
-    assert status == 68 and detected <= 100 and board.call("stop") == 68, (status, detected)
+    assert status == 68 and 900 <= detected <= 1200 and board.call("stop") == 68, (status, detected)
     board.baseline()
-    print(f"PASS engine stops a full-scale howl at {detected} ms (68)")
+    print(f"PASS engine stops at {detected} ms of full-scale capture without sidetone (68)")
 
 
 if __name__ == "__main__":
