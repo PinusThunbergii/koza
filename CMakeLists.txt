@@ -155,11 +155,17 @@ else()
     add_executable(echo48_test tests/echo48_test.c)
     add_executable(monitor_delay_test tests/monitor_delay_test.c core/monitor_delay.c)
     add_test(NAME monitor_delay COMMAND monitor_delay_test)
+    add_executable(quality_fast_test tests/monitor_quality_test.c)
+    target_compile_definitions(quality_fast_test PRIVATE KOZA_MONITOR_FAST)
+    target_link_libraries(quality_fast_test PRIVATE m)
+    add_test(NAME quality_fast COMMAND quality_fast_test)
     foreach(profile smooth half)
         add_executable(monitor_${profile}_test tests/monitor_smooth_test.c)
-        target_link_libraries(monitor_${profile}_test PRIVATE m)
+        add_executable(quality_${profile}_test tests/monitor_quality_test.c)
+        target_link_libraries(quality_${profile}_test PRIVATE m)
         add_executable(timing_${profile}_test tests/monitor_timing_test.c)
-        foreach(part monitor timing)
+        add_executable(stress_${profile}_test tests/monitor_stress_test.c)
+        foreach(part monitor timing stress quality)
             target_compile_definitions(${part}_${profile}_test PRIVATE KOZA_MONITOR_SMOOTH)
             if(profile STREQUAL "half")
                 target_compile_definitions(${part}_${profile}_test PRIVATE KOZA_MONITOR_HALF)
@@ -195,7 +201,13 @@ else()
     add_executable(calibration_test tests/calibration_test.c boards/kz-t1/calibration.c)
     target_include_directories(calibration_check PRIVATE boards/kz-t1)
     target_include_directories(calibration_test PRIVATE boards/kz-t1)
-    foreach(test_target monitor_delay_test timing_smooth_test timing_half_test monitor_half_test monitor_smooth_test monitor_cable_test monitor_fast_test monitor_live_test monitor_level_test echo48_test echo_probe_test monitor_test transparency_test continuity_test eq_demo_test equalizer_test core_test pcm_test output_test muted_test tone_test cadence_test tx_rate_test tx_rate441_test calibration_test)
+    foreach(test_target
+        quality_fast_test quality_smooth_test quality_half_test
+        monitor_delay_test timing_smooth_test timing_half_test stress_smooth_test stress_half_test
+        monitor_half_test monitor_smooth_test monitor_cable_test monitor_fast_test monitor_live_test
+        monitor_level_test echo48_test echo_probe_test monitor_test transparency_test continuity_test
+        eq_demo_test equalizer_test core_test pcm_test output_test muted_test tone_test cadence_test
+        tx_rate_test tx_rate441_test calibration_test)
         target_compile_options(${test_target} PRIVATE -fsanitize=address,undefined
             -fno-sanitize-recover=all -fno-omit-frame-pointer -UNDEBUG)
         target_link_options(${test_target} PRIVATE -fsanitize=address,undefined)

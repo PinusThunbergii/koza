@@ -47,6 +47,9 @@ struct monitor_smooth_level {
     unsigned hold_blocks;
     unsigned next;
     uint16_t limits[SMOOTH_WINDOW_BLOCKS];
+#ifndef KOZA_MONITOR_HALF
+    uint64_t tail_energy;
+#endif
 };
 
 // Keep the instantaneous ceiling separate from speech detection. A low
@@ -56,6 +59,9 @@ static inline bool monitor_smooth_prepare(struct monitor_smooth_level *s,
                                           const struct stereo b[MONITOR_FRAMES], unsigned *start) {
     unsigned peak = 0;
     uint64_t energy = 0;
+#ifndef KOZA_MONITOR_HALF
+    uint64_t first_half = 0;
+#endif
     for (unsigned i = 0; i < MONITOR_FRAMES; i++) {
         int x = b[i].left;
         if (x != b[i].right || x <= -16384 || x >= 16384)
@@ -64,9 +70,22 @@ static inline bool monitor_smooth_prepare(struct monitor_smooth_level *s,
         if (mag > peak)
             peak = mag;
         energy += (unsigned)(x * x);
+#ifndef KOZA_MONITOR_HALF
+        if (i + 1 == MONITOR_FRAMES / 2)
+            first_half = energy;
+#endif
     }
+    uint64_t ceiling_energy = energy;
+#ifndef KOZA_MONITOR_HALF
+    // With one block per ms, a crest may straddle two blocks. Also test
+    // the 1 ms window at the half-block offset. Only past samples are used.
+    uint64_t across = s->tail_energy + first_half;
+    s->tail_energy = energy - first_half;
+    if (across > ceiling_energy)
+        ceiling_energy = across;
+#endif
     unsigned limit =
-        monitor_gain_bound_q8(energy, peak, MONITOR_FRAMES, 0, SMOOTH_MAX_Q8, 128 * 16);
+        monitor_gain_bound_q8(ceiling_energy, peak, MONITOR_FRAMES, 0, SMOOTH_MAX_Q8, 128 * 16);
     // A zero slot has never been used. A valid ceiling is always positive.
     s->limits[s->next] = (uint16_t)limit;
     s->next = (s->next + 1) % SMOOTH_WINDOW_BLOCKS;

@@ -956,8 +956,10 @@ The isolated stereo staging buffer uses four fractional bits until
 buffer to the output or mix it with music.
 
 The 3/4 mixer rounds to nearest. The gain ceiling for a block is the
-minimum allowed over the last 12 ms including the current block. It
-uses no future samples. Quiet speech can receive up to 12× automatic
+minimum allowed over the last 12 ms including the current block. For
+48-frame blocks, it also checks the energy across the previous 24
+frames and the first 24 frames of this block. This catches a crest
+on a block boundary without waiting for future samples. Quiet speech can receive up to 12× automatic
 gain. After a pause the gain rises from unity to maximum in four
 milliseconds under a sustained request. After speech ends, a brief hold
 and gradual decay avoid a sudden drop to unity. The DAC setting, peak
@@ -972,7 +974,7 @@ The input peaks are signed 20-bit counts. Output RMS uses PCM16 units.
 | Input peak | Fast RMS | Smooth RMS | Fast residual | Smooth residual |
 |---:|---:|---:|---:|---:|
 | 192 | 866.2 | 1,309.7 | 9.917% | 0.388% |
-| 720 | 1,973.1 | 1,719.3 | 14.772% | 0.242% |
+| 720 | 1,973.1 | 1,717.6 | 14.772% | 0.155% |
 
 The quieter input gained level while the louder input lost some level.
 These synthetic results show distortion in the digital path. They do
@@ -993,8 +995,8 @@ missed target stops the run.
 | First impulse on the TX timeline | 96 frames (2 ms) | 48 frames (1 ms) |
 | 180 Hz input peak 192, output RMS | 1,309.7 | 1,309.7 |
 | Same input, residual | 0.388% | 0.388% |
-| 180 Hz input peak 720, output RMS | 1,719.3 | 1,652.4 |
-| Same input, residual | 0.242% | 0.195% |
+| 180 Hz input peak 720, output RMS | 1,717.6 | 1,652.4 |
+| Same input, residual | 0.155% | 0.195% |
 
 Each half independently meets the peak and RMS ceilings. Tone and
 sustained-level detection still use a full millisecond. The first half
@@ -1003,19 +1005,71 @@ Both builds stopped after 24 ms of the test tone and 50 ms of sustained
 high level. The 12 s live window and 20 ms fades use the same frame
 counts in both builds.
 
-**ARM simulation.** Two half-block images each passed 14 scenarios.
+**ARM simulation.** Two half-block images each passed 16 scenarios.
 Both completed 56,000 DMA blocks per nominal 28 s run. One kept the
 analog gate closed and transmitted only zeros while computing the
 monitor statistics. Its counters matched the simulated listening
 profile on the same synthetic input. The listening profile matched
 the reference output for every scheduled block. At 23 TX words left,
-one below the half-block threshold, both stopped as expected.
+one below the half-block threshold, both stopped as expected. After
+publishing the next descriptor, both images also stopped if the remaining
+count had reached zero or unexpectedly increased.
+
+The summary includes which low four-bit values occurred at the input,
+how many blocks reached the gain threshold, how often maximum gain
+would have exceeded a ceiling, and the minimum TX count after publication.
+Variation in the low bits alone cannot separate signal from noise.
 
 **Hardware work remaining.** Check the remaining TX words on T1 with
 the gate closed before trying the shorter schedule with sound. A
 simulated DMA clock cannot establish the real processing margin. The
 impulse offset excludes codec filters, FIFO alignment and the acoustic
 path. The 5 ms end-to-end target remains unverified.
+
+### Frequency sweep and repeated monitor trials
+
+`tests/monitor_quality_test.c` sweeps 41 pure tones from 85 through
+285 Hz in steps of 5 Hz. Every point uses complete cycles over the
+400 ms fit. The runs take the same source samples before format
+conversion. Fast discards the low four bits as in the original trial.
+The table shows the largest residual across the sweep for each input.
+
+| Profile | Peak 192 | Peak 720 |
+|---|---:|---:|
+| Fast | 10.985% at 85 Hz | 17.076% at 105 Hz |
+| Smooth | 0.428% at 85 Hz | 0.624% at 165 Hz |
+| Smooth with half blocks | 0.428% at 85 Hz | 0.747% at 245 Hz |
+
+With only non-overlapping 48-frame decisions the residual at peak
+720 reached 4.725% at 245 Hz. The offset energy check brought every
+point below 1% without changing the scheduled output time. This
+regression criterion applies to these tones, levels and measurement
+window. It does not bound distortion on actual speech.
+
+The short stress tests run in the standard host suite. The optional
+long form repeats 900 independent 12 s windows for each profile.
+It varies the input frequency and level, adds DC and noise, injects
+positive and negative impulses, wraps the block counter and verifies
+that a stop stays latched. Use the following commands after
+`./tools/check.sh` with the default build directory.
+
+```sh
+ctest --test-dir build/host -V -R '^(quality_|timing_|monitor_delay$)'
+build/host/stress_smooth_test --three-hours
+build/host/stress_half_test --three-hours
+```
+
+Both long host runs completed under address and undefined behavior
+sanitizers. Each processed the same 518,400,000 synthetic frames.
+
+| Profile | Blocks processed | Output RMS | Peak |
+|---|---:|---:|---:|
+| Smooth | 10,800,000 | 1,161.99 | 6,911 |
+| Smooth with half blocks | 21,600,000 | 1,063.26 | 6,911 |
+
+The durations describe the amount of input. Each window starts with
+fresh monitor state. These tests provide no evidence about sustained
+hardware timing, heat or continuous acoustic feedback.
 
 ### Estimating the codec and acoustic path
 
