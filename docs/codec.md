@@ -494,8 +494,7 @@ It tracks the microphone DC level, ramps gain over 128 samples and
 uses equal headroom on both channels. The microphone contribution is
 limited to 1,024 PCM16 units. These provisional digital limits do not
 establish an acoustic listening level or protect against feedback.
-Missing input clears the filter and gain. The mixer has no device
-connection yet. The current 1,920-frame DMA block alone spans 40 ms.
+Missing input clears the filter and gain. The USB path uses a 1,920-frame DMA block spanning 40 ms.
 Meeting the 5 ms goal requires smaller DMA intervals and a local path
 that bypasses the USB playback queue. End-to-end latency is unmeasured.
 
@@ -590,3 +589,18 @@ before streaming. Both completed runs returned to stock firmware.
 The measured playback lead alone exceeds 69 ms. Local monitoring needs
 a separate short path. Audible continuity, microphone fidelity and the
 30-minute acceptance tests remain separate checks.
+
+
+## Closed local monitor on T1
+
+A separate RAM fixture connected the mixer to the T1 ADC and DAC DMA
+channels at nominal 48 kHz. Each block contained 48 frames. TX started
+with three silent blocks, followed by 120 locally mixed blocks and five
+silent blocks. The analog output stayed closed. The firmware stopped
+the codec and cleared the audio buffers before USB status reporting.
+
+The T1 completed 128 blocks with no reported fault. Of 5,760 mixed
+stereo frames, 1,694 were nonzero, with a peak of 16 PCM16 units.
+The firmware reported the prepared samples and DMA completion.
+No acoustic signal or end-to-end latency was measured. A separate
+ARM simulation checked the exact TX samples against a reference.
