@@ -46,7 +46,7 @@ This test checks queue levels with zero-valued samples. The separate PCM test ch
 
 ## Two-buffer T1 test
 
-On 2026-12-16 the [RAM probe](../platform/bes3005/dma_pcm.c) called
+On 2026-12-16 the [RAM probe](../../platform/bes3005/dma_pcm.c) called
 `pcm_receive` with eight synthetic packets of six silent stereo frames
 per block. It omitted the last packet of block nine. The first two
 blocks were prepared before starting DMA. Each later refill ran while
@@ -56,7 +56,7 @@ Two runs on one T1 each reported 762 input frames, six frames filled
 with silence and zero drops. The final queue was empty at head 90.
 The observed final source was 0x20006bfa. Both guard pairs and zero
 buffers passed independent readback. The host test in
-[pcm_test.c](../tests/pcm_test.c) uses numbered left samples and their
+[pcm_test.c](../../tests/pcm_test.c) uses numbered left samples and their
 negatives on the right. It checks that only frames 43 through 48 of
 block nine are silent and that the next block resumes in order.
 
@@ -75,6 +75,6 @@ left second on one T1. Two separate RAM runs played the same three-second
 | 0 | 15–0 | Left | Second |
 | 1 | 31–16 | Right | First |
 
-This agrees with the left then right field order in [struct stereo](../core/pcm.h).
+This agrees with the left then right field order in [struct stereo](../../core/pcm.h).
 Keep this order for playback. Simultaneous stereo from a USB host remains
 to be verified on hardware.

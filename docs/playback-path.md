@@ -7,7 +7,7 @@ an analog signal, and the output stage feeds it to the drivers.
 
 ## The music path in Koza
 
-This is how playback worked in the [one-minute test with the microphone](usb.md#one-minute-full-duplex-at-48-khz).
+This is how playback worked in the [one-minute test with the microphone](journal/usb.md#one-minute-full-duplex-at-48-khz).
 Solid arrows show the audio path, dashed ones show control.
 The return path from the microphone to the computer is omitted here.
 
@@ -41,7 +41,7 @@ flowchart TD
 One **stereo frame** holds two simultaneous samples, left and right.
 At 16 bits per channel it takes 4 bytes. At 48 kHz the computer sends
 48 × 4 = **192 bytes per millisecond**. At 44.1 kHz, 441 frames must be sent
-per 10 ms. In the [digital loopback](usb.md#digital-loopback-at-441-khz) these are nine
+441 frames. In the [digital loopback](journal/usb.md#digital-loopback-at-441-khz) this is nine
 packets of 44 frames and one of 45.
 
 **DMA** moves samples from memory into the small codec queue as
@@ -99,7 +99,7 @@ flowchart TD
 | 48 000 stereo frames | 47 518 | 48 003 |
 
 Each cell shows the result of one run on T1.
-[Method and limits of the measurements](codec.md#hardware-tx-rate-tracking-at-441-and-48-khz).
+[Method and limits of the measurements](journal/codec.md#hardware-tx-rate-tracking-at-441-and-48-khz).
 To carry this scheme into live duplex, music, the microphone
 and queue stability over long runs must be checked. Full correction of one
 and the same mismatch must not be applied in both resamplers at once.

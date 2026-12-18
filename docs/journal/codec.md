@@ -25,7 +25,7 @@ or about operation under the stock audio firmware.
 
 ## Fixed DMA check
 
-Run `./tools/check.sh` to build [dma_probe.bin](../platform/bes3005/dma_probe.c)
+Run `./tools/check.sh` to build dma_probe.bin (`platform/bes3005/dma_probe.c` at tag `lab-2026-12-18`)
 and its hash in build/reports/images.sha256. CI builds the probe. Renode
 does not emulate this transfer. Execution requires the external T1 fixture,
 exclusive ownership of the tested RAM and channel, and loader context
@@ -69,7 +69,7 @@ executing them on a device. Never flash these binaries.
 | dma_ring.bin | 912 bytes | Twice, 64 observed link changes and 64 raw completion observations before breaking the loop |
 | dma_fifo.bin | 776 bytes | Twice, a finite chain of one then two zero words entered the digital TX FIFO |
 
-[The RAM pair and ring](../platform/bes3005/dma_pair.c) share two source
+The RAM pair and ring (`platform/bes3005/dma_pair.c` at tag `lab-2026-12-18`) share two source
 blocks and two destination blocks. In the ring build the CPU disconnects
 B's successor with one aligned write. It waits for channel idle, checks
 the final B addresses, null link, completion, error state and all samples.
@@ -80,7 +80,7 @@ also compares both reported counts against 64. Polling can miss whole
 laps and multiple completions can share one flag. This test cannot prove
 lossless interrupt delivery or safe live refilling of the inactive half.
 
-[The FIFO test](../platform/bes3005/dma_fifo.c) uses channel 0, destination
+The FIFO test (`platform/bes3005/dma_fifo.c` at tag `lab-2026-12-18`) uses channel 0, destination
 request 1 and a fixed destination. The initial 0x10 status reached 0x13,
 the second source was selected, the link was zero and no DMA error was
 reported. The measured flush pulse 0x02 then zero restored 0x10. A separate
@@ -105,7 +105,7 @@ The level stayed unchanged between observations with interface 0x21
 over 32 TIMER0 ticks and 0x29 over 160 ticks. Seven queued words give
 a lower bound on capacity. The sample clock remains unverified.
 
-[The pressure test](../platform/bes3005/dma_pressure.c) uses the same RAM
+The pressure test (`platform/bes3005/dma_pressure.c` at tag `lab-2026-12-18`) uses the same RAM
 fixture and interface 0x21. CI builds and hashes dma_pressure.bin (848
 bytes). On 2026-12-16 two physical calls each returned 0x4b505258 after
 2204 TIMER0 ticks. One DMA operation supplied 256 fixed zero words across
@@ -149,7 +149,7 @@ All seven require the zero-initialized fixture window from 0x20006000
 through 0x20006bff with the return adapter directly after code.
 Do not flash. Reports for silence, SOF and late start at 0x20006700,
 for tune and track at 0x20006780 and for PCM at 0x200066e0. A successful
-[zero chain](../platform/bes3005/dma_silence.c) returns 0x4b53494c.
+[zero chain](../../platform/bes3005/dma_silence.c) returns 0x4b53494c.
 The fixture separately checks timings, descriptor contents, zero source,
 restored registers and return to high-speed stock USB audio. The minimum
 observed fill was three on the two baseline runs. Polling cannot exclude
@@ -171,7 +171,7 @@ to 96000 divided by the observed count. Wait ten USB intervals and measure
 another second. The tracking variant corrects cumulative error every
 50 intervals relative to that initial multiplier. It rejects corrections
 over 48 words or outside the tested multiplier range. The
-[host test](../tests/tx_rate_test.c) checks the [integer calculation](../core/tx_rate.h)
+[host test](../../tests/tx_rate_test.c) checks the [integer calculation](../../core/tx_rate.h)
 against 64-bit division for all 8001 accepted counts and models 201 biases.
 
 | Strategy | First window | Second window | Final error in words |
@@ -221,7 +221,7 @@ links identified 11 and 37 completed blocks on resumption, accounting
 for two and four missed events. A two-node ring cannot identify complete
 laps this way. The delayed test uses immutable data throughout.
 
-The [PCM probe](../platform/bes3005/dma_pcm.c) uses 15 descriptors after
+The [PCM probe](../../platform/bes3005/dma_pcm.c) uses 15 descriptors after
 the first block. Sources alternate between 0x20006a74 and 0x20006b3c.
 After each handoff it checks the current link and source before and
 after refilling the inactive slot. Two calls returned 0x4b50434d in
@@ -255,7 +255,7 @@ A later DMA experiment was interrupted by a host loading error before
 a report could be obtained. Clean RX shutdown is still open.
 
 The optional `KOZA_USB_CAPTURE` build uses the existing 48 kHz PCM16
-mono IN endpoint for [completed blocks](../platform/bes3005/usb/capture.h).
+mono IN endpoint for [completed blocks](../../platform/bes3005/usb/capture.h).
 The polling owner copies 48 samples per submission. The queue holds three
 blocks, rejects submissions when closed or full and sends zeros on
 starvation. Closing capture discards pending blocks. Closing playback
