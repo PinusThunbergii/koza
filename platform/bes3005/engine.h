@@ -1,0 +1,38 @@
+#ifndef KOZA_ENGINE_H
+#define KOZA_ENGINE_H
+// Continuous codec duplex: RX on DMA channel 0, TX on channel 1.
+// Facts and order: docs/codec-interface.md sections 3, 4 and 5.
+// Polling only. Both chains stay a few nodes ahead of the hardware and end
+// in a terminal node, so a stalled CPU stops the DMA instead of looping.
+#include "../../core/pcm.h"
+#include <stdbool.h>
+#include <stdint.h>
+
+struct engine_config {
+    uint32_t adc_cfg;  // codec 0x80 while running (0x187f, or a sidetone value)
+    uint32_t mic_gain; // codec 0x84 gain field, 4096 = 0 dB
+    uint32_t dac_gain; // codec 0x90/0x94
+};
+
+// Requires the loader baseline. The analog side must already be powered.
+bool engine_start(const struct engine_config *config);
+// Extend both chains, render TX and track rates. Call at least every 2 ms.
+void engine_poll(void);
+// Let both chains run out on silence, then restore the loader state.
+void engine_stop(void);
+bool engine_running(void);
+// First fault, 0 if none.
+unsigned engine_status(void);
+
+// USB playback. Frames beyond the FIFO capacity are dropped and counted.
+void engine_play(const struct stereo *frames, unsigned count);
+// Forget queued playback, for example when the host closes the stream.
+void engine_flush(void);
+// True while the last rendered TX block held only zeros.
+bool engine_tx_silent(void);
+
+struct engine_stats {
+    uint32_t rx_blocks, tx_blocks, underruns, dropped, rate_updates, fifo;
+};
+void engine_stats(struct engine_stats *stats);
+#endif
