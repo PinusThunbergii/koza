@@ -1567,3 +1567,15 @@ the return and the stock firmware's return all worked afterwards. So the SDK's
 160 KB holds on T1: banks 3 and 4 above the RX slots are real, separate RAM,
 and the session relies on nothing below 0x20005f00 except possibly the first
 KB, which was not touched.
+
+Listener report on the music session: at full desktop volume the music was
+too quiet ("not loud enough"); no clicks, gaps, hiss or distortion; transparency
+at +12 dB did not get in the way of the music.
+
+## Volume ceiling at the stock cap — 2026-12-18
+
+The ceiling moves from 258 (-24 dB) to 852, the magnitude of the -25.5 dB cap
+already written into this T1's stock firmware, translated from the stock
+table's scale (see hardware.md). Device 25, `headset_out_dry` at host volume
+0 dB with the gate closed: the DAC word read 0xffcac (1,047,724) as
+intended, no fault. Not yet heard.

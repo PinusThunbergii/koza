@@ -120,7 +120,7 @@ Host → USB OUT 0x02 → 512-frame queue → 48-frame blocks → DMA channel 1
 - **Volume.** The USB control (feature unit) gives 0 to −60 dB in 1 dB steps
   and mute. `volume_dac_word` (`core/volume.c`) converts the volume into the
   DAC digital gain word (0x90/0x94, latched via 0x98):
-  - ceiling −24 dB, this is `KOZA_DAC_CEILING` = 258 with 4096 = 0 dB;
+  - ceiling `KOZA_DAC_CEILING` = 852 with 4096 = 0 dB (−13.6 dB on the SDK scale): the same as the −25.5 dB ceiling written in this T1's stock firmware, on its own scale. With the earlier 258 (−24 dB) full volume was not loud enough;
   - until the first volume command from the host the sound is muted;
   - −24 dB on the host gives a total of about −48 dB: this is the level that
     was used in all listening sessions.
