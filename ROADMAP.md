@@ -132,7 +132,9 @@ Stage numbers group tasks. The current order of work for the T1 is as follows.
 - [x] Check in the model [24-sample blocks](docs/codec.md#half-millisecond-monitor-blocks), the 1 ms offset, the stop on lateness and the guard durations.
 - [x] Compare [41 frequencies and 900 Smooth sessions each](docs/codec.md#frequency-sweep-and-repeated-monitor-trials) at both block sizes on synthetic input.
 - [x] Check [the start of a quiet signal and the effect of the four lowest ADC bits](docs/codec.md#dependence-on-the-four-lowest-adc-bits) in the model.
-- [ ] Measure the DMA time margin on T1 with 24-sample blocks, the output closed and zero TX.
+- [x] Measure the DMA time margin on T1 with 24-sample blocks and zero TX. In the closed comparison at least 26 of 48 words remained after publishing.
+- [x] Compare [two tone detectors on the same signal](docs/codec.md#distinguishing-a-single-tone-from-several-harmonics) with the output closed on T1. Longest runs 37 and 0 ms at a 24 ms threshold.
+- [ ] Check the detector on noisy and moving tones before using it in live transparency.
 - [ ] Assess on T1 the clarity and volume of Smooth with the microphone in its normal position.
 - [x] Check [latency estimation from a short marker](docs/codec.md#estimating-the-codec-and-acoustic-path) on synthetic signals with noise and reflections.
 - [ ] Measure end-to-end transparency latency. Target: up to 5 ms.

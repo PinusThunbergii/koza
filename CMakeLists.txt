@@ -173,6 +173,10 @@ else()
             add_test(NAME ${part}_${profile} COMMAND ${part}_${profile}_test)
         endforeach()
     endforeach()
+    add_executable(tone_fit_test tests/tone_fit_test.c)
+    target_compile_definitions(tone_fit_test PRIVATE KOZA_MONITOR_SMOOTH KOZA_MONITOR_HALF KOZA_MONITOR_TONE_TRIAL)
+    target_link_libraries(tone_fit_test PRIVATE m)
+    add_test(NAME tone_fit COMMAND tone_fit_test)
     add_executable(monitor_cable_test tests/monitor_cable_test.c)
     target_compile_definitions(monitor_cable_test PRIVATE KOZA_MONITOR_CABLE)
     target_link_libraries(monitor_cable_test PRIVATE m)
@@ -202,7 +206,7 @@ else()
     target_include_directories(calibration_check PRIVATE boards/kz-t1)
     target_include_directories(calibration_test PRIVATE boards/kz-t1)
     foreach(test_target
-        quality_fast_test quality_smooth_test quality_half_test
+        tone_fit_test quality_fast_test quality_smooth_test quality_half_test
         monitor_delay_test timing_smooth_test timing_half_test stress_smooth_test stress_half_test
         monitor_half_test monitor_smooth_test monitor_cable_test monitor_fast_test monitor_live_test
         monitor_level_test echo48_test echo_probe_test monitor_test transparency_test continuity_test
