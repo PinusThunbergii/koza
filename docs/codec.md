@@ -857,3 +857,12 @@ the independent reference at every TX block in the normal and silent
 runs. The simulated gate closed on DMA failure, input saturation and
 both sustained signal cases. The tone and high-level injections
 triggered after 24 and 50 blocks respectively.
+
+T1 completed the bounded live run without a reported fault. The
+12-second window contained 165,911 nonzero frames out of 576,000,
+with peak 1,128 and estimated RMS 29 in PCM16 units. The gate closed
+and stock audio returned. The listener spoke but could not hear the
+monitored voice. The microphone hung in its usual cable position,
+whereas earlier speech trials were close to the microphone. The
+measurements cannot isolate the effect of gain from that change.
+No separate acoustic coupling measurement was made.
