@@ -63,9 +63,12 @@ static const struct engine_config config = {.adc_cfg = LATENCY  ? 0x10ff
 #ifdef KOZA_HEADSET_LATENCY
 // Diagnostic schedule: one codec filter variant per VARIANT_MS after the
 // gate opens, for measuring the sidetone delay with an earbud at the mic.
-// Sidetone codes: 31 = mute (0x10ff), 27 = -18 dB (0x10df), 24 = -12 dB (0x10c7).
+// Sidetone codes: 31 = mute (0x10ff), 30 = -24 dB (0x10f7), 27 = -18 dB (0x10df),
+// 24 = -12 dB (0x10c7).
 // An earbud pressed to the microphone howled at +12 dB, and at -6 dB from
 // 2-3 cm away (T1). With the gate closed every variant ran without a fault.
+// With every DAC half-band bypassed, played noise reached the microphone with
+// far more energy above 12 kHz, so that variant is left out.
 #ifndef KOZA_VARIANT_MS
 #define KOZA_VARIANT_MS 4000u
 #endif
@@ -76,11 +79,11 @@ static const struct {
     uint8_t shift;
 } variants[] = {
     {0, 0x10ff, 0},      // sidetone muted: the reference without an echo
-    {0, 0x10df, 0},      // -18 dB, default filters
-    {0x0800, 0x10df, 1}, // -18 dB, DAC HBF3 bypassed
-    {0x1800, 0x10df, 2}, // -18 dB, DAC HBF2 and HBF3 bypassed
-    {0x3800, 0x10df, 3}, // -18 dB, DAC HBF1 to HBF3 bypassed
-    {0, 0x10df, 0},      // -18 dB again, for repeatability
+    {0, 0x10f7, 0},      // -24 dB, default filters
+    {0x0800, 0x10f7, 1}, // -24 dB, DAC HBF3 bypassed (SDK low-latency 96 kHz)
+    {0x1800, 0x10f7, 2}, // -24 dB, DAC HBF2 and HBF3 bypassed (192 kHz)
+    {0, 0x10f7, 0},      // -24 dB again, for repeatability
+    {0, 0x10df, 0},      // -18 dB
     {0, 0x10c7, 0},      // -12 dB; late, as it may howl
     {0, 0x14ff, 0},      // ADC_LOOP, sidetone muted; last, its gain is unknown
 };

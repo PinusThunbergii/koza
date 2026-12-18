@@ -9,7 +9,8 @@ that echo; the echo's lag behind the direct peak is the sidetone delay heard
 by a listener, plus well under 0.1 ms of air.
 
 The response is estimated per window by cross-correlation with the white
-noise. The window with the least energy after the direct peak serves as the
+noise, whitened over BAND (GCC-PHAT) so that low-frequency room noise does not
+swamp it. The window with the least energy after the direct peak serves as the
 reference without sidetone; each window's excess over it is the echo.
 
 Usage: echo_delay.py played.raw captured.raw [--window S] [--hop S]
@@ -25,6 +26,7 @@ import numpy as np
 RATE = 48000
 MAX_LAG = 8192  # 170 ms of USB, codec and air delay
 TAIL = (int(0.3e-3 * RATE), int(20e-3 * RATE))  # echo search after the direct peak
+BAND = (1500.0, 16000.0)  # Hz; the room noise sits below, the codec roll-off above
 SIGNIFICANT_DB = 20  # the largest of ~900 noise lags sits about 14 dB above their median
 
 
@@ -35,8 +37,10 @@ def response(played, captured, start, length):
     x = np.concatenate([np.zeros(pad), x])
     y = np.concatenate([np.zeros(MAX_LAG), captured[start:start + length]])
     n = 1 << int(np.ceil(np.log2(len(x) + len(y))))
-    r = np.fft.irfft(np.fft.rfft(y, n) * np.conj(np.fft.rfft(x, n)), n)
-    return r[:MAX_LAG] / max(np.dot(x, x) * length / len(x), 1.0)
+    g = np.fft.rfft(y, n) * np.conj(np.fft.rfft(x, n))
+    f = np.fft.rfftfreq(n, 1 / RATE)
+    g = np.where((f >= BAND[0]) & (f <= BAND[1]), g / (np.abs(g) + 1e-12), 0)
+    return np.fft.irfft(g, n)[:MAX_LAG]
 
 
 def analyse(played, captured, window=1.0, hop=0.5):
@@ -86,10 +90,10 @@ def self_test():
     on = [r for r in rows if 9 <= r["t"] <= 14]
     off = [r for r in rows if r["t"] <= 6 or r["t"] >= 17]
     assert all(abs(r["direct_ms"] - base / RATE * 1e3) < 0.05 for r in rows), rows[0]
-    assert all(abs(r["echo_ms"] - 2.5) < 0.05 and r["echo_db"] > -18 for r in on), on
+    assert all(abs(r["echo_ms"] - 2.5) < 0.05 and r["echo_db"] > -24 for r in on), on
     assert all(r["echo_db"] < r["floor_db"] + SIGNIFICANT_DB for r in off), off
     assert all(r["echo_db"] > r["floor_db"] + SIGNIFICANT_DB for r in on), on
-    print("PASS echo delay finds a 2.5 ms sidetone echo at -14 dB and none without it")
+    print("PASS echo delay finds a 2.5 ms sidetone echo and none without it")
 
 
 def main(argv):

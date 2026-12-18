@@ -179,7 +179,7 @@ def main():
     report = [board.word("koza_report", i) for i in range(16)]
     assert report[1:4] == [0, 0, 0] and report[6] == 8 and report[15] == DONE, report
     on = 0x150200 + 7
-    assert [v for v in dac if v & 0x3800] == [on | 0x800, on | 0x1800, on | 0x3800], [hex(v) for v in dac]
+    assert [v for v in dac if v & 0x3800] == [on | 0x800, on | 0x1800], [hex(v) for v in dac]
     board.baseline()
     board.analog.loader_state(0)
     print("PASS headset latency build applies 8 filter variants and restores the loader state")
