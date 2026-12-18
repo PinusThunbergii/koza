@@ -181,6 +181,7 @@ Microphone → bias and gain (analog) → ADC → RX resampler → DMA channel 0
   | +12 dB, at start | 0x1067 | green |
   | +18 dB | 0x104f | red |
 
+  The level can also be set from the host: HID report 3 (0–3), `tools/koza_ctl.py level 6`. The key keeps working from whatever level was set.
   +18 dB was first removed (in quiet, +6 and +12 dB are more convenient), then returned: under
   loud music +12 dB is not enough. If the howl protection turned off
   transparency, the level becomes "off" and the LED goes out.
@@ -209,10 +210,10 @@ Microphone → bias and gain (analog) → ADC → RX resampler → DMA channel 0
   opens only 0x82 and only with the expected layout.
 - **The equalizer preset** is HID feature report 2: one byte, 0–2.
   The host reads and writes it over EP0. Media keys go in
-  report 1. `tools/koza_eq.py` reads and selects the preset via hidraw:
-  `tools/koza_eq.py warm`.
+  report 1. `tools/koza_ctl.py` reads and selects the preset via hidraw:
+  `tools/koza_ctl.py eq warm`.
 - **Linux** detects the interface as the input device "Koza Duplex".
-  By default the hidraw node is accessible only to root. `koza_eq.py` needs
+  By default the hidraw node is accessible only to root. `koza_ctl.py` needs
   a udev rule:
   `KERNEL=="hidraw*", ATTRS{idVendor}=="cafe", ATTRS{idProduct}=="4b5c", TAG+="uaccess"`.
 
@@ -335,7 +336,7 @@ Builds differ by macros: `KOZA_HEADSET_OUTPUT`, `KOZA_GATE_MS`,
 | `boards/kz-t1/dre.c`, `calibration.c` | board | DRE words of this unit, calibration check by CRC |
 | `boards/kz-t1/pads.c`, `io.c` | board | Pads, key, LED |
 | `core/volume.c`, `button.c`, `gesture.c`, `equalizer.c`, `rx_rate.h`, `tx_rate.h` | core | Pure logic without registers, with host tests |
-| `tools/koza_eq.py` | host | Reading and selecting the equalizer preset via hidraw |
+| `tools/koza_ctl.py` | host | Reading and selecting the equalizer preset and transparency level via hidraw |
 
 ## Not yet done
 
