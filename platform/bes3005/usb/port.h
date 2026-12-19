@@ -13,4 +13,6 @@ bool port_start(void);
 // One polling iteration: DCD handler, then the TinyUSB task.
 void port_task(void);
 void port_connect(bool on);
+// The host has configured the device.
+bool port_mounted(void);
 #endif

@@ -76,3 +76,7 @@ void port_connect(bool on) {
     else
         dcd_disconnect(0);
 }
+
+bool port_mounted(void) {
+    return tud_mounted();
+}

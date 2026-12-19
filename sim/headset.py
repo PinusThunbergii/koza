@@ -310,6 +310,26 @@ def main():
     print(f"PASS headset standalone: watchdog fed {writes['feed']} times, healthy at "
           f"{healthy_ms} ms, attempt set again and chip reset at the end")
 
+    # The same start with a host that never configures the device: the attempt
+    # bit stays set and the watchdog is no longer fed after 10 s.
+    board = Board(build("-DKOZA_HEADSET_OUTPUT", "-DKOZA_STANDALONE", session=14000))
+    board.cpu.mem_map(0x40002000, 4096)
+    board.put(0x40000050, 0x80000002)
+    board.put(board.symbols["sim_mounted"], 0)
+    fed, modes = [], []
+    board.cpu.hook_add(UC_HOOK_MEM_WRITE, lambda c, a, ad, s, v, d: fed.append(board.ms),
+                       begin=0x4000200c, end=0x4000200f)
+    board.cpu.hook_add(UC_HOOK_MEM_WRITE, lambda c, a, ad, s, v, d: modes.append(v),
+                       begin=0x40000050, end=0x40000053)
+    board.cpu.hook_add(UC_HOOK_MEM_WRITE, lambda c, a, ad, s, v, d: c.emu_stop(),
+                       begin=0x4000003c, end=0x4000003f)
+    board.cpu.reg_write(UC_ARM_REG_SP, STACK)
+    board.cpu.reg_write(UC_ARM_REG_LR, engine.STOP | 1)
+    board.cpu.emu_start(ENTRY | 1, engine.STOP, count=2_000_000_000)
+    assert 9990 <= fed[-1] < 10000 and board.ms > 13000, (fed[-1], board.ms)
+    assert modes == [(1 << 31) >> 2], modes  # never cleared
+    print(f"PASS headset standalone without a host: watchdog last fed at {fed[-1]} ms, attempt bit kept")
+
     # Latency and listening builds: every step is applied in order, none faults.
     for flag, count in (("-DKOZA_HEADSET_LATENCY", 7), ("-DKOZA_HEADSET_AB", 9)):
         board = Board(build("-DKOZA_HEADSET_OUTPUT", flag, "-DKOZA_STEP_SCALE=50u", session=1500))

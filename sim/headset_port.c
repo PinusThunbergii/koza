@@ -46,6 +46,12 @@ void port_connect(bool on) {
         ++sim_disconnects;
 }
 
+// Cleared by a scenario whose host never configures the device.
+uint32_t sim_mounted = 1;
+bool port_mounted(void) {
+    return sim_mounted;
+}
+
 // The host keeps the IN stream open for the whole session.
 uint32_t capture_session(void) {
     return 1;
