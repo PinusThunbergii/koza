@@ -25,13 +25,74 @@ void dwc2_dcd_int_disable(uint8_t rhport) {
     polling = false;
 }
 
+#ifdef KOZA_STANDALONE
+static bool cold_start;
+// Soft reset of the core, bounded: CSRST clears itself on this core revision.
+static bool core_reset(dwc2_regs_t *regs) {
+    unsigned i = 0;
+    while (!(regs->grstctl & GRSTCTL_AHBIDL))
+        if (++i == 100000u)
+            return false;
+    regs->grstctl |= GRSTCTL_CSRST;
+    while (regs->grstctl & GRSTCTL_CSRST)
+        if (++i == 200000u)
+            return false;
+    while (!(regs->grstctl & GRSTCTL_AHBIDL))
+        if (++i == 300000u)
+            return false;
+    return true;
+}
+
+// Device mode, the full-speed PHY and a turnaround of 5, as the loader
+// leaves GUSBCFG (0x40001440).
+static void core_phy(dwc2_regs_t *regs) {
+    regs->gusbcfg = (regs->gusbcfg & ~(GUSBCFG_TRDT_Msk | GUSBCFG_PHYIF16 | (1u << 5))) |
+                    GUSBCFG_FDMOD | GUSBCFG_PHYSEL | 5u << GUSBCFG_TRDT_Pos;
+}
+
+// A start without the loader leaves the core unconfigured (GAHBCFG 0,
+// GUSBCFG 0x1400 on T1). Configure it as the SDK's full-speed device init
+// does and as the loader leaves it: PHY selection between two soft resets,
+// full speed with a STALL on a non-zero status OUT, the loader's FIFO sizes,
+// DMA with 16-word bursts. B-session valid is forced if VBUS is not sensed.
+static bool core_cold(dwc2_regs_t *regs) {
+    if (regs->gahbcfg || (regs->gusbcfg & GUSBCFG_PHYSEL))
+        return true;
+    if (!core_reset(regs))
+        return false;
+    core_phy(regs);
+    if (!core_reset(regs))
+        return false;
+    core_phy(regs);
+    regs->dcfg =
+        (regs->dcfg & ~(DCFG_DSPD_Msk | DCFG_PFIVL_Msk)) | 3u << DCFG_DSPD_Pos | DCFG_NZLSOHSK;
+    regs->grxfsiz = 61;
+    regs->gnptxfsiz = 0x0021003du;
+    regs->gdfifocfg = 0x03c80400u;
+    regs->gahbcfg = GAHBCFG_DMAEN | 7u << GAHBCFG_HBSTLEN_Pos;
+    regs->gahbcfg |= GAHBCFG_GINT;
+    if (!(regs->gotgctl & GOTGCTL_BSESVLD))
+        regs->gotgctl |= GOTGCTL_BVALOEN | GOTGCTL_BVALOVAL;
+    cold_start = true;
+    return true;
+}
+#endif
+
 bool dcd_init(uint8_t rhport, const tusb_rhport_init_t *init) {
     dwc2_regs_t *regs = DWC2_REG(0);
+#ifdef KOZA_STANDALONE
+    if (!core_cold(regs))
+        return false;
+    // Before the first enumeration the speed status is not yet full speed.
+    const bool speed_ok = cold_start || ((regs->dsts >> 1) & 3u) == 3u;
+#else
+    const bool speed_ok = ((regs->dsts >> 1) & 3u) == 3u;
+#endif
     if (rhport || init->speed != TUSB_SPEED_FULL || regs->gsnpsid != 0x5532400au ||
         regs->ghwcfg1 != 0 || regs->ghwcfg2 != 0x238ed950u || regs->ghwcfg3 != 0x03c8f4e8u ||
         regs->ghwcfg4 != 0xd7f08020u || regs->gahbcfg != 0x2fu || regs->gusbcfg != 0x40001440u ||
         regs->grxfsiz != 61 || regs->gnptxfsiz != 0x0021003du || regs->gdfifocfg != 0x03c80400u ||
-        (regs->dcfg & 3u) != 3u || ((regs->dsts >> 1) & 3u) != 3u) {
+        (regs->dcfg & 3u) != 3u || !speed_ok) {
         return false;
     }
 

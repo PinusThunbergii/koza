@@ -6,10 +6,12 @@
     tools/koza_ctl.py level 12        transparency off, 6, 12 or 18 dB (or 0, 1, 2, 3)
     tools/koza_ctl.py hum off         mains hum filter on the recording, on or off
     tools/koza_ctl.py mic -10         microphone volume in dB, -60 to +20 (0 is the stock level), or mute / unmute
+    tools/koza_ctl.py stock           Koza started from flash: leave it and start the stock firmware
 
 The settings are one-byte HID feature reports on the headset's hidraw node
 (cafe:4b5c): report 2 the equalizer preset, report 3 the transparency level,
-report 5 the hum filter.
+report 5 the hum filter. `stock` writes 0xee to report 3, which a Koza
+started from flash takes as the end of the session.
 Needs read and write access to /dev/hidraw*. The microphone volume is the
 card's USB capture control. When PipeWire runs it is set through the Koza
 source node (wpctl), so WirePlumber stores it and restores it in the next
@@ -159,6 +161,15 @@ def main(argv):
     args = argv[1:]
     if args and args[0] == "mic" and len(args) <= 2:
         return mic(args[1] if len(args) == 2 else None)
+    if args == ["stock"]:
+        path = find()
+        if not path:
+            print("koza-headset HID not found", file=sys.stderr)
+            return 1
+        with open(path, "r+b", buffering=0) as dev:
+            fcntl.ioctl(dev, ioc_feature(6, 2), bytes([3, 0xee]))
+        print("stock: requested; T1 restarts in its stock firmware")
+        return 0
     if args and (len(args) != 2 or args[0] not in SETTINGS):
         print(__doc__.strip(), file=sys.stderr)
         return 2

@@ -287,6 +287,7 @@ def main():
     board = Board(build("-DKOZA_HEADSET_OUTPUT", "-DKOZA_STANDALONE", session=4000))
     board.cpu.mem_map(0x40002000, 4096)
     board.cpu.mem_map(0x40180000, 4096)  # USB core, read by the entry snapshot
+    board.put(0x40000060, 0x000c2162)  # the loader's clocks: the cold start leaves them
     board.put(0x40000050, 0x80000002)
     writes = {"mode": [], "feed": 0, "reset": []}
     def on_mode(cpu, access, address, size, value, data):
@@ -316,6 +317,7 @@ def main():
     board = Board(build("-DKOZA_HEADSET_OUTPUT", "-DKOZA_STANDALONE", session=14000))
     board.cpu.mem_map(0x40002000, 4096)
     board.cpu.mem_map(0x40180000, 4096)  # USB core, read by the entry snapshot
+    board.put(0x40000060, 0x000c2162)  # the loader's clocks: the cold start leaves them
     board.put(0x40000050, 0x80000002)
     board.put(board.symbols["sim_mounted"], 0)
     fed, modes = [], []
@@ -328,7 +330,8 @@ def main():
     board.cpu.reg_write(UC_ARM_REG_SP, STACK)
     board.cpu.reg_write(UC_ARM_REG_LR, engine.STOP | 1)
     board.cpu.emu_start(ENTRY | 1, engine.STOP, count=2_000_000_000)
-    assert 9990 <= fed[-1] < 10000 and board.ms > 13000, (fed[-1], board.ms)
+    # port_ms starts after the entry probe, a few sim ms after the board clock.
+    assert 9990 <= fed[-1] <= 10010 and board.ms > 13000, (fed[-1], board.ms)
     assert modes == [(1 << 31) >> 2], modes  # never cleared
     print(f"PASS headset standalone without a host: watchdog last fed at {fed[-1]} ms, attempt bit kept")
 
