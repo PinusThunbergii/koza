@@ -1,0 +1,112 @@
+# Running without the bench: proposal
+
+Status: proposal, nothing has been written to flash. Facts about booting and the layout
+are collected in [codec-interface.md, section 10](codec-interface.md#10-standalone-boot-flash-layout-boot-mode-and-recovery-2026-12-19).
+
+## Constraint
+
+The chip's USB download loader opens only from running firmware: it sets
+the download flag and restarts the chip. The chip has no download window of its own at power-on;
+USB download is disabled in eFuse (on reconnect on 2026-12-19
+`be57:0101` did not appear even for a moment). What remains is UART through pin 6, which
+means opening the plug. So the first code from flash must be small,
+never change and be able to restore the stock firmware by itself.
+
+## Flash layout
+
+Now:
+
+```mermaid
+block-beta
+  columns 1
+  a["0x00000 update loader (stock)"]
+  b["0x04000 / 0x05000 firmware selection markers: AAAA → A, BBBB → B"]
+  c["0x06000 firmware A — stock, with our volume patch"]
+  d["0x2e000 firmware B — stock, untouched"]
+  e["0x51000 free, 176 KB"]
+  f["0x7d000 codec calibration, 0x7e000 factory data"]
+```
+
+Proposed:
+
+```mermaid
+block-beta
+  columns 1
+  a["0x00000 update loader (unchanged)"]
+  b["0x05000 marker BBBB — select B"]
+  c["0x06000 firmware A — patched stock, fallback (unchanged)"]
+  d["0x2e000 Koza switch — a few dozen instructions, written once"]
+  e["0x51000 Koza image — header, CRC, code; updated any number of times"]
+  f["0x7d000 calibration, factory data (unchanged)"]
+  style d fill:#fde68a
+  style e fill:#bbf7d0
+```
+
+The stock copy B in flash is lost. Its dump `flash-20261214-162909-512K.bin`
+stays on the bench.
+
+## What happens at power-on
+
+```mermaid
+flowchart TD
+  power([Plug inserted]) --> rom[Chip ROM]
+  rom --> ota[Update loader<br/>0x00000]
+  ota --> mark{Marker 0x5004}
+  mark -- "BBBB" --> sw[Koza switch<br/>slot B]
+  mark -- "no marker" --> stockA
+
+  sw --> key{Key held?}
+  key -- yes --> stockA[Stock firmware A]
+  key -- no --> wdt{Last reset<br/>from the watchdog?}
+  wdt -- yes --> stockA
+  wdt -- no --> crc{Koza image<br/>marker and CRC valid?}
+  crc -- no --> stockA
+  crc -- yes --> arm[Enable the watchdog]
+  arm --> koza[Koza: headset]
+
+  koza -. hangs .-> reset[Watchdog reset]
+  reset --> rom
+
+  stockA --> usb[Normal stock headset<br/>the bench can enter the download loader<br/>and rewrite flash]
+
+  style sw fill:#fde68a
+  style koza fill:#bbf7d0
+  style stockA fill:#e5e7eb
+```
+
+Return to stock: hold the key while inserting the plug. A starts, and
+the bench, as now, enters the download loader and restores the marker or rewrites Koza.
+
+## Order of work
+
+Every flash write happens only after separate consent.
+
+```mermaid
+flowchart LR
+  s1["1. No flash<br/>switch and Koza image for flash;<br/>simulation; on T1 from RAM;<br/>Koza brings up clocks and USB itself"]
+  s2["2. Write without risk<br/>Koza at 0x51000, switch in B;<br/>markers still select A;<br/>from a RAM session jump<br/>to the switch in flash"]
+  s3["3. Risky step<br/>marker BBBB at 0x5004;<br/>Koza starts by itself"]
+  s1 --> s2 --> s3
+  style s1 fill:#bbf7d0
+  style s2 fill:#fde68a
+  style s3 fill:#fecaca
+```
+
+| Step | What can go wrong | What then |
+|---|---|---|
+| 1 | Koza does not bring up clocks or USB from a cold state | Nothing: we run from RAM, after reconnect it is stock |
+| 2 | The write was interrupted | Markers select A, boot does not change, we repeat the write |
+| 2 | The switch does not work from flash | Visible in the RAM session, boot does not change |
+| 3 | The loader jumps somewhere other than we think, and the switch does not start | T1 does not boot; recovery only over UART, the plug must be opened |
+| 3 | Koza hangs | Watchdog → switch → stock A |
+
+## Open questions
+
+- **Slot entry address.** By SDK convention it is the slot start + 0x20, right
+  after the 32-byte header. The most accurate way to find out is the first ~48 bytes of slots
+  A and B. They are part of the stock firmware, so read them only with consent.
+- **State after the update loader.** Which clocks, USB power and
+  pads it leaves. So far Koza has only started after the stock
+  firmware, which had already enabled all of this.
+- **Boot register on BEST3005.** The SDK writes a value into it shifted
+  by 2 bits; the meaning is still unclear, to be checked by reading on T1.
