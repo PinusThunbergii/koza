@@ -11,14 +11,20 @@ The settings are one-byte HID feature reports on the headset's hidraw node
 (cafe:4b5c): report 2 the equalizer preset, report 3 the transparency level,
 report 5 the hum filter.
 Needs read and write access to /dev/hidraw*. The microphone volume is the
-card's USB capture control, set through ALSA (libasound) like any mixer.
+card's USB capture control. When PipeWire runs it is set through the Koza
+source node (wpctl), so WirePlumber stores it and restores it in the next
+session; without PipeWire it is set through ALSA (libasound). Either way it is
+read back from ALSA.
 """
 import ctypes
 import ctypes.util
 import fcntl
 import glob
+import json
 import os
+import subprocess
 import sys
+import time
 
 SETTINGS = {
     "eq": (2, ("flat", "warm", "clear")),
@@ -54,12 +60,54 @@ def card():
     return None
 
 
+MIC_TOP_DB = 20  # the capture control's maximum, PipeWire's 100 %
+
+
+def pipewire_source():
+    """The id of PipeWire's Koza capture node, or None without PipeWire."""
+    try:
+        nodes = json.loads(subprocess.run(["pw-dump"], capture_output=True, timeout=5,
+                                          check=True).stdout)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+    for node in nodes:
+        props = node.get("info", {}).get("props", {}) if node.get("type", "").endswith("Node") else {}
+        if props.get("media.class") == "Audio/Source" and "Koza" in props.get("node.name", ""):
+            return node["id"]
+    return None
+
+
+def mic_pipewire(node, arg):
+    """Set the volume through WirePlumber, which then keeps it for the device."""
+    if arg in ("mute", "unmute"):
+        commands = [["wpctl", "set-mute", str(node), "0" if arg == "unmute" else "1"]]
+    else:
+        db = min(max(float(arg), -60.0), MIC_TOP_DB)
+        # wpctl takes a cubic volume; the node maps its linear amplitude onto
+        # the control's dB range with 100 % at the top.
+        cubic = (10 ** ((db - MIC_TOP_DB) / 20)) ** (1 / 3)
+        commands = [["wpctl", "set-volume", str(node), f"{cubic:.6f}"],
+                    ["wpctl", "set-mute", str(node), "0"]]
+    for command in commands:
+        if subprocess.run(command, timeout=5).returncode:
+            return False
+    time.sleep(0.3)  # let the node write the control before it is read back
+    return True
+
+
 def mic(arg):
     """Set (arg not None) and print the capture volume of the Koza card."""
     number = card()
     if number is None:
         print("Koza sound card not found", file=sys.stderr)
         return 1
+    if arg is not None:
+        node = pipewire_source()
+        if node is not None:
+            if not mic_pipewire(node, arg):
+                print("cannot set the microphone volume through PipeWire", file=sys.stderr)
+                return 1
+            arg = None
     lib = ctypes.CDLL(ctypes.util.find_library("asound") or "libasound.so.2")
     for name in ("snd_mixer_first_elem", "snd_mixer_elem_next", "snd_mixer_selem_get_name"):
         getattr(lib, name).restype = ctypes.c_void_p
