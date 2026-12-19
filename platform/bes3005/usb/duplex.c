@@ -36,11 +36,14 @@ static const uint8_t media_report[] = {
 #endif
     HID_COLLECTION_END};
 #ifdef KOZA_HEADSET_PEEK
+#include "analog.h"
 // Diagnostic register access for finding the codec's IIR coefficient memory.
 // Setting report 4 to {address, value} (little endian) reads the word, or
 // writes the value first when address bit 0 is set; getting report 4 returns
 // {address, word}. Only the codec block, the first CMU words and the GPIO
 // output word (the LEDs, to mark test phases for a listener) are reachable.
+// 0x50000000 | page << 10 | reg << 2 is an analog register (16 bits); a
+// failed analog access reads 0xffffffff.
 static uint32_t peek_at, peek_word;
 static void peek(const uint8_t *buf) {
     uint32_t at = 0, value = 0;
@@ -50,6 +53,14 @@ static void peek(const uint8_t *buf) {
     }
     const bool write = at & 1u;
     at &= ~3u;
+    if (at >= 0x50000000u && at < 0x50000800u) {
+        uint16_t v = 0;
+        const bool ok = t1_analog_peek((at >> 10) & 1u, (uint8_t)((at >> 2) & 0xffu), write,
+                                       (uint16_t)value, &v);
+        peek_at = at;
+        peek_word = ok ? v : 0xffffffffu;
+        return;
+    }
     if (!((at >= 0x40300000u && at < 0x40310000u) || (at >= 0x40000000u && at < 0x40000100u) ||
           at == 0x40001000u))
         return;
