@@ -147,15 +147,25 @@ Host → USB OUT 0x02 → 512-frame queue → 48-frame blocks → DMA channel 1
 
 ```
 Microphone → bias and gain (analog) → ADC → RX resampler → DMA channel 0
-   → slots 4 × 40 ms → 20 bits → PCM16 → USB IN 0x81 → host
+   → slots 4 × 40 ms → 20 bits → mic volume → PCM16 → USB IN 0x81 → host
 ```
 
 - **Microphone.** Power and bias are set by analog registers 0x73 and 0x79.
-  Digital gain is register 0x84, 0 dB.
+  ADC digital gain is register 0x84, 409 of 4096 (−20 dB, as in the stock
+  firmware table). No analog gain control was found: the PGA fields from the
+  SDK do not change the recording on this chip ([codec-interface.md](codec-interface.md), section 9).
 - **DMA.** A chain of 8 nodes, one per 40-millisecond slot; the engine
   keeps 6 nodes ahead. Words are 32-bit, the ADC sample is the low 20 bits.
-- **USB.** `capture_poll` drops the 4 low bits and sends mono PCM16
-  in packets of 48 samples per millisecond.
+- **Mic volume.** The USB control (feature unit 8 between the mic and the
+  stream) gives 0 to −60 dB in 1 dB steps and mute, like the stock firmware.
+  The gain is applied when converting the 20-bit sample to PCM16
+  (`mic_pcm`, `core/mic_pcm.h`): sample × gain / 65536 with saturation.
+  0 dB is +20 dB over the upper 16 bits, that is, the full volume of the stock firmware;
+  −20 dB is the earlier recording without the control. Start at 0 dB. Register 0x84 is not
+  touched, so the mic volume does not change transparency. From the host:
+  `tools/koza_ctl.py mic -10`, `mic mute`, `mic unmute`.
+- **USB.** `capture_poll` delivers mono PCM16 in packets of 48 samples per
+  millisecond.
 - **Rate tracking.** The RX step (register 0xec) changes with the number of
   unread packets: target 80, that is about 80 ms in the slots, correction within
   ±26 steps. The update goes through the `ADC_PHASE_UPD` bit (0xe4,
@@ -327,7 +337,7 @@ Builds differ by macros: `KOZA_HEADSET_OUTPUT`, `KOZA_GATE_MS`,
 | `platform/bes3005/usb/headset.c` | application | Session, loop, transparency, volume, report |
 | `platform/bes3005/usb/duplex.c` | USB | USB Audio 2.0 and HID descriptors, OUT receive, IN transmit, interface requests, sending media keys |
 | `platform/bes3005/usb/ep0_status.inc` | USB | Code added to the copy of the DWC2 driver: EP0 status, opening 0x82 |
-| `platform/bes3005/usb/speaker.c` | USB | Feature unit: volume and mute |
+| `platform/bes3005/usb/speaker.c` | USB | Feature units: volume and mute of the speaker and the mic |
 | `platform/bes3005/usb/capture_pcm.c` | USB | ADC slots → PCM16 → USB, RX step |
 | `platform/bes3005/usb/port.c` | USB | Time for TinyUSB, controller warm start, connection |
 | `platform/bes3005/engine.c` | SoC | Codec and DMA: startup, chains, queue, TX step, howl, stop |
@@ -335,7 +345,7 @@ Builds differ by macros: `KOZA_HEADSET_OUTPUT`, `KOZA_GATE_MS`,
 | `boards/kz-t1/analog.c` | board | Power, output stage, mic, output 0x86 |
 | `boards/kz-t1/dre.c`, `calibration.c` | board | DRE words of this unit, calibration check by CRC |
 | `boards/kz-t1/pads.c`, `io.c` | board | Pads, key, LED |
-| `core/volume.c`, `button.c`, `gesture.c`, `equalizer.c`, `rx_rate.h`, `tx_rate.h` | core | Pure logic without registers, with host tests |
+| `core/volume.c`, `mic_pcm.h`, `button.c`, `gesture.c`, `equalizer.c`, `rx_rate.h`, `tx_rate.h` | core | Pure logic without registers, with host tests |
 | `tools/koza_ctl.py` | host | Reading and selecting the equalizer preset and transparency level via hidraw |
 
 ## Not yet done

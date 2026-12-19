@@ -137,6 +137,7 @@ else()
     target_include_directories(core_test PRIVATE boards/kz-t1)
     add_executable(pcm_test tests/pcm_test.c core/pcm.c)
     add_executable(volume_test tests/volume_test.c core/volume.c)
+    add_executable(mic_pcm_test tests/mic_pcm_test.c)
     add_executable(eq_demo_test tests/eq_demo_test.c core/eq_demo.c)
     add_executable(continuity_test tests/continuity_test.c core/continuity.c)
     add_executable(equalizer_test tests/equalizer_test.c core/equalizer.c core/button.c core/gesture.c)
@@ -154,7 +155,7 @@ else()
     target_include_directories(calibration_test PRIVATE boards/kz-t1)
     foreach(test_target
         continuity_test
-        eq_demo_test equalizer_test core_test pcm_test volume_test output_test muted_test tone_test cadence_test
+        eq_demo_test equalizer_test core_test pcm_test volume_test mic_pcm_test output_test muted_test tone_test cadence_test
         tx_rate_test tx_rate441_test calibration_test)
         target_compile_options(${test_target} PRIVATE -fsanitize=address,undefined
             -fno-sanitize-recover=all -fno-omit-frame-pointer -UNDEBUG)
@@ -163,6 +164,7 @@ else()
     add_test(NAME core COMMAND core_test)
     add_test(NAME pcm COMMAND pcm_test)
     add_test(NAME volume COMMAND volume_test)
+    add_test(NAME mic_pcm COMMAND mic_pcm_test)
     add_test(NAME eq_demo COMMAND eq_demo_test)
     add_test(NAME continuity COMMAND continuity_test)
     add_test(NAME equalizer COMMAND equalizer_test)

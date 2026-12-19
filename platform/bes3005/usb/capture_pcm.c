@@ -1,5 +1,6 @@
 #include "capture_pcm.h"
 #include "capture.h"
+#include "../../../core/mic_pcm.h"
 #ifdef KOZA_USB_CAPTURE_HW_RATE
 #include "rx_rate.h"
 #endif
@@ -11,6 +12,19 @@
 #endif
 
 _Static_assert(CAPTURE_WORDS % CAPTURE_PACKET == 0, "Whole USB packets");
+
+#ifdef KOZA_USB_CAPTURE_TRACK
+// The interpolating path has its own conversion and no volume control.
+void capture_gain(uint32_t value) {
+    (void)value;
+}
+#else
+static uint32_t gain = MIC_PCM_PLAIN;
+
+void capture_gain(uint32_t value) {
+    gain = value;
+}
+#endif
 
 void capture_poll(void) {
     static uint32_t stream, block;
@@ -91,11 +105,8 @@ void capture_poll(void) {
         return;
     const volatile uint32_t *src = capture_slot(block % CAPTURE_SLOTS) + offset;
     int16_t pcm[CAPTURE_PACKET];
-    for (unsigned i = 0; i < CAPTURE_PACKET; i++) {
-        // Provisional signed low 20 bits. Drop four LSBs for PCM16.
-        uint32_t high = (src[i] >> 4) & 0xffffu;
-        pcm[i] = (int16_t)((int32_t)(high ^ 0x8000u) - 32768);
-    }
+    for (unsigned i = 0; i < CAPTURE_PACKET; i++)
+        pcm[i] = mic_pcm(src[i], gain);
 #endif
     if (capture_active_block() != active) {
 #ifdef KOZA_USB_CAPTURE_STATS

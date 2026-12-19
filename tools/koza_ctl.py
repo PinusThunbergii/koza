@@ -4,11 +4,15 @@
     tools/koza_ctl.py                 print the equalizer preset and transparency level
     tools/koza_ctl.py eq warm         select flat, warm or clear (or 0, 1, 2)
     tools/koza_ctl.py level 12        transparency off, 6, 12 or 18 dB (or 0, 1, 2, 3)
+    tools/koza_ctl.py mic -10         microphone volume in dB, -60 to 0, or mute / unmute
 
 The settings are one-byte HID feature reports on the headset's hidraw node
 (cafe:4b5c): report 2 the equalizer preset, report 3 the transparency level.
-Needs read and write access to /dev/hidraw*.
+Needs read and write access to /dev/hidraw*. The microphone volume is the
+card's USB capture control, set through ALSA (libasound) like any mixer.
 """
+import ctypes
+import ctypes.util
 import fcntl
 import glob
 import os
@@ -39,6 +43,62 @@ def get(dev, report):
     return buf[1]
 
 
+def card():
+    with open("/proc/asound/cards") as cards:
+        for line in cards:
+            if "Koza" in line and line.split()[0].isdigit():
+                return int(line.split()[0])
+    return None
+
+
+def mic(arg):
+    """Set (arg not None) and print the capture volume of the Koza card."""
+    number = card()
+    if number is None:
+        print("Koza sound card not found", file=sys.stderr)
+        return 1
+    lib = ctypes.CDLL(ctypes.util.find_library("asound") or "libasound.so.2")
+    for name in ("snd_mixer_first_elem", "snd_mixer_elem_next", "snd_mixer_selem_get_name"):
+        getattr(lib, name).restype = ctypes.c_void_p
+    lib.snd_mixer_elem_next.argtypes = [ctypes.c_void_p]
+    for name in ("snd_mixer_selem_has_capture_volume", "snd_mixer_selem_set_capture_dB_all",
+                 "snd_mixer_selem_set_capture_switch_all", "snd_mixer_selem_get_capture_dB",
+                 "snd_mixer_selem_get_capture_switch", "snd_mixer_selem_get_name"):
+        getattr(lib, name).argtypes = None
+    mixer = ctypes.c_void_p()
+    if lib.snd_mixer_open(ctypes.byref(mixer), 0) < 0:
+        return 1
+    try:
+        if (lib.snd_mixer_attach(mixer, f"hw:{number}".encode()) < 0
+                or lib.snd_mixer_selem_register(mixer, None, None) < 0 or lib.snd_mixer_load(mixer) < 0):
+            print("cannot open the Koza mixer", file=sys.stderr)
+            return 1
+        elem = lib.snd_mixer_first_elem(mixer)
+        while elem and not lib.snd_mixer_selem_has_capture_volume(ctypes.c_void_p(elem)):
+            elem = lib.snd_mixer_elem_next(ctypes.c_void_p(elem))
+        if not elem:
+            print("no capture volume on the Koza card", file=sys.stderr)
+            return 1
+        elem = ctypes.c_void_p(elem)
+        if arg in ("mute", "unmute"):
+            err = lib.snd_mixer_selem_set_capture_switch_all(elem, int(arg == "unmute"))
+        elif arg is not None:
+            err = lib.snd_mixer_selem_set_capture_dB_all(elem, ctypes.c_long(round(float(arg) * 100)), 0)
+            if err >= 0:
+                err = lib.snd_mixer_selem_set_capture_switch_all(elem, 1)
+        else:
+            err = 0
+        db, on = ctypes.c_long(), ctypes.c_int()
+        if err < 0 or lib.snd_mixer_selem_get_capture_dB(elem, 0, ctypes.byref(db)) < 0:
+            print("cannot set the microphone volume", file=sys.stderr)
+            return 1
+        lib.snd_mixer_selem_get_capture_switch(elem, 0, ctypes.byref(on))
+        print(f"mic {db.value / 100:g} dB" + ("" if on.value else " muted"))
+        return 0
+    finally:
+        lib.snd_mixer_close(mixer)
+
+
 def show(name, value):
     names = SETTINGS[name][1]
     return names[value] if value < len(names) else f"unknown ({value})"
@@ -46,6 +106,8 @@ def show(name, value):
 
 def main(argv):
     args = argv[1:]
+    if args and args[0] == "mic" and len(args) <= 2:
+        return mic(args[1] if len(args) == 2 else None)
     if args and (len(args) != 2 or args[0] not in SETTINGS):
         print(__doc__.strip(), file=sys.stderr)
         return 2
