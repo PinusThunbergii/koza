@@ -1,6 +1,6 @@
 # Koza — roadmap
 
-[About the project](README.md) · [What is known about the hardware](docs/hardware.md) · [From USB to the headphones](docs/playback-path.md) · Revised December 18, 2026
+[About the project](README.md) · [What is known about the hardware](docs/hardware.md) · [From USB to the headphones](docs/playback-path.md) · Revised December 19, 2026
 
 **Koza 0.1.** KZ T1 works as a USB headset on its own firmware from RAM, without the BES SDK: stereo 48 kHz and 44.1 kHz, 16 bit, mono microphone, EQ from the key, your own voice in the headphones. The stock flash is not changed.
 
@@ -22,7 +22,7 @@
    - [x] M3: USB volume to DAC gain (ceiling −24 dB), transparency from the key (off, +6, +12 dB, LED), media keys over HID (double press: Play/Pause, hold: next track), equalizer with preset selection from the host, build via CMake. Tested on the T1, including by ear. 44.1 kHz postponed: the image memory is almost exhausted, and hosts resample audio to 48 kHz themselves.
 3. **Analog output.** Power on and off without clicks, mute, volume, power-up order.
 4. **Acceptance 0.1.** 30 minutes of duplex each on Linux and Pixel 7a without dropouts or buffer drift. Linux, output closed: 30 minutes without errors, losses or underruns (2026-12-18, `headset_soak_dry`). Linux through PipeWire (playback and recording as an application does them): 30 minutes without errors, underruns, losses or recording gaps (2026-12-19). 30 cycles of opening and closing streams through PipeWire and 8 USB resets in a row in one session — no errors (2026-12-19). The earlier 1024-frame jumps came from the old bridge firmware and the host side; not yet checked with the output open or on the Pixel 7a.
-5. **Processing.** Limiter and output limit, capture noise suppression. The mains hum filter on capture is done: notches at 50/100/150 Hz and an 80 Hz cut with the codec filter, hum lines 13–21 dB lower (2026-12-19). In transparency the hum cannot be removed: transparency bypasses the codec filters, and the hum is electrical pickup whose level depends on the hand.
+5. **Processing.** Noise suppression for recording. A limiter is not needed: the input is 16-bit, equalizer presets do not exceed the input peak (test `equalizer`), DAC gain is at most −7.6 dB, so the digital path does not reach full scale (2026-12-19). The mains hum filter on recording is done: notches at 50/100/150 Hz and an 80 Hz cutoff by the codec filter, hum lines 13–21 dB lower (2026-12-19). In transparency the hum cannot be removed: it bypasses the codec filters, and it is electrical pickup whose level depends on the hand.
 6. **Control.** Settings protocol, HID media keys, gestures. Transparency level, hum filter and mic volume from the host: HID reports 3 and 5, USB control (`tools/koza_ctl.py`, 2026-12-19).
 7. **Permanent installation and app.** A permanent USB serial number: it currently holds session counters, so PipeWire sees a new device each time and does not remember its volume.
 
