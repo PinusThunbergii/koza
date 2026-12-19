@@ -135,6 +135,12 @@ the watchdog was fed throughout. At the end Koza set bit 31 and reset the chip,
 and T1 came back as the stock headset 2.5 s later, with no replug. Not yet
 tested: starting from the update loader instead of the bench download loader.
 
+Later the same day the standalone build gained a host check: it feeds the
+watchdog past 10 s only once the host has configured the device and the engine
+has run cleanly for 3 s. Otherwise the watchdog resets the chip into the stock
+firmware. Rerun on T1 from RAM: the full 21 s session ran, and T1 came back as
+the stock headset with no replug.
+
 ## Hum filter saturates the capture — 2026-12-19
 
 After the boot experiments and a replug, every session that routed the

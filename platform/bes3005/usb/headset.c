@@ -296,17 +296,21 @@ static void schedule(uint32_t since_start) {
 #endif
 
 #ifdef KOZA_STANDALONE
-// Started by the flash switch: keep its watchdog fed, and once the engine has
-// run cleanly for HEALTHY_MS, clear the attempt bit so the next power-up
-// starts Koza again.
-enum { HEALTHY_MS = 3000 };
+// Started by the flash switch: keep its watchdog fed, and once the host has
+// configured the device and the engine has run cleanly for HEALTHY_MS, clear
+// the attempt bit so the next power-up starts Koza again. Not healthy by
+// HEALTHY_BY_MS, for example because USB never came up after a cold start,
+// stop feeding: the watchdog reset then starts the stock firmware.
+enum { HEALTHY_MS = 3000, HEALTHY_BY_MS = 10000 };
 static void standalone(uint32_t began, bool audio) {
     static bool healthy;
-    watchdog_feed();
-    if (!healthy && audio && !engine_status() && port_ms() - began >= HEALTHY_MS) {
+    if (!healthy && audio && !engine_status() && port_mounted() &&
+        port_ms() - began >= HEALTHY_MS) {
         boot_mode_change(0, BOOT_ATTEMPT);
         healthy = true;
     }
+    if (healthy || port_ms() < HEALTHY_BY_MS)
+        watchdog_feed();
 }
 #else
 static void standalone(uint32_t began, bool audio) {
