@@ -1704,3 +1704,12 @@ Table test of IIR_D (earbud fixed at the microphone, sidetone off, 1 kHz
 tone at -6 dB): the stage memory is +0x2000; gain 0.5 lowered the tone by
 5.6 dB, b0 = 0 removed it, the +0x2200 bank had no effect. Next: in the ear,
 notches on IIR_D, to learn whether the sidetone is mixed in before it.
+
+In the ear, notches on IIR_D (+0x2000, both channels, 0x8c bits 28–29) left
+the hum unchanged. At +6 dB (blue) the listener hears no hum. Then bit 9
+with both IIR_A channels at zero gain, and with notches, the phases marked by
+the LED (the peek image may now write the GPIO output word 0x40001000): no
+audible difference in any phase, so the transparency did not pass through
+the filter. Right after, on +12 dB, the listener heard a clear, wandering
+50/60 Hz hum, like electrical pickup. T1 had been re-plugged just before
+(new device number on the hub).
