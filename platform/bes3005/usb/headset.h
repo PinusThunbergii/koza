@@ -37,6 +37,10 @@ uint32_t headset_eq(void);
 enum { HEADSET_LEVELS = 4 };
 void headset_set_transparency(uint32_t level);
 uint32_t headset_transparency(void);
+// Mains hum filter on the recording (HID feature report 5, core/mic_filter.h):
+// 1 on, 0 off. On from the start; a request is applied on the next poll.
+void headset_set_filter(uint32_t on);
+uint32_t headset_filter(void);
 // USB string descriptor HEADSET_STRING, readable while the session runs:
 // engine fault, analog fault, RX blocks, TX blocks, underruns (count, capped
 // at 255, | TX block of the last one << 8), dropped

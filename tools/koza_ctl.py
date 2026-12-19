@@ -4,10 +4,12 @@
     tools/koza_ctl.py                 print the equalizer preset and transparency level
     tools/koza_ctl.py eq warm         select flat, warm or clear (or 0, 1, 2)
     tools/koza_ctl.py level 12        transparency off, 6, 12 or 18 dB (or 0, 1, 2, 3)
+    tools/koza_ctl.py hum off         mains hum filter on the recording, on or off
     tools/koza_ctl.py mic -10         microphone volume in dB, -60 to +20 (0 is the stock level), or mute / unmute
 
 The settings are one-byte HID feature reports on the headset's hidraw node
-(cafe:4b5c): report 2 the equalizer preset, report 3 the transparency level.
+(cafe:4b5c): report 2 the equalizer preset, report 3 the transparency level,
+report 5 the hum filter.
 Needs read and write access to /dev/hidraw*. The microphone volume is the
 card's USB capture control, set through ALSA (libasound) like any mixer.
 """
@@ -21,6 +23,7 @@ import sys
 SETTINGS = {
     "eq": (2, ("flat", "warm", "clear")),
     "level": (3, ("off", "6", "12", "18")),
+    "hum": (5, ("off", "on")),
 }
 
 
@@ -127,7 +130,7 @@ def main(argv):
             got = get(dev, report)
             print(args[0], show(args[0], got))
             # The level is applied on the device's next poll.
-            return 0 if got == value or args[0] == "level" else 1
+            return 0 if got == value or args[0] in ("level", "hum") else 1
         for name, (report, _) in SETTINGS.items():
             print(name, show(name, get(dev, report)))
     return 0

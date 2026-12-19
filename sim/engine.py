@@ -67,7 +67,9 @@ class Board:
         cpu.ctl_set_cpu_model(UC_CPU_ARM_CORTEX_M4)
         cpu.mem_map(RAM, 0x28000)
         cpu.mem_write(RAM, code)
-        for base in (CODEC, DMA, CLOCK):
+        # The codec block reaches the IIR stage memory at +0x3000.
+        cpu.mem_map(CODEC, 0x4000)
+        for base in (DMA, CLOCK):
             cpu.mem_map(base, 4096)
         cpu.mem_map(TIMER & ~4095, 4096)
         baseline = {reg(2): 0x44, TX_STATUS: 0x10, MODE: 1, RESET: 63, ADC: 0x87c, ADC0: 8,
@@ -194,6 +196,7 @@ class Board:
     def baseline(self):
         assert self.get(CONFIG) == 0 and self.get(MODE) == 1 and self.get(ADC) == 0x87c
         assert self.get(ADC0) == 8 and self.get(DAC) == OFF and self.get(RSPL) == 0
+        assert self.get(CODEC + 0xe0) == 0  # IIR off
         assert self.get(TX_STEP) == 0 and self.get(RX_STEP) == 0
         assert self.get(ENABLED) == 0xc0 and not self.get(TC) and not self.get(ERROR)
         for base in CH:

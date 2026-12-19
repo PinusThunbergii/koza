@@ -22,5 +22,5 @@ unsigned t1_analog_status(void);
 // first write one of the microphone words (page 0 0x66, 0x67; page 1 0x73,
 // 0x79). Page 0 is selected again afterwards. False when not powered or on a
 // bus error.
-bool t1_analog_peek(unsigned page, uint8_t reg, bool write, uint16_t value, uint16_t *out);
+bool t1_peek_analog(unsigned page, uint8_t reg, bool write, uint16_t value, uint16_t *out);
 #endif

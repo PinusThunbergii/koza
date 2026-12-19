@@ -10,6 +10,7 @@
 #include "capture.h"
 #include "gesture.h"
 #include "headset.h"
+#include "mic_filter.h"
 #include "io.h"
 #include "pads.h"
 #include "port.h"
@@ -160,6 +161,27 @@ uint32_t headset_transparency(void) {
     return koza_report.level;
 }
 
+// The hum filter on the recording is on from the start; a host request is
+// applied on the next poll. NO_REQUEST once applied.
+enum { NO_REQUEST = 0xff };
+static uint8_t filter_request = 1;
+
+void headset_set_filter(uint32_t on) {
+    if (on <= 1)
+        filter_request = (uint8_t)on;
+}
+
+uint32_t headset_filter(void) {
+    return engine_mic_filtered();
+}
+
+static void filter(void) {
+    if (filter_request != NO_REQUEST && engine_running()) {
+        (void)engine_mic_filter(filter_request);
+        filter_request = NO_REQUEST;
+    }
+}
+
 static void keys(void) {
     if (koza_report.level == NO_PADS || MUTED_START)
         return;
@@ -189,7 +211,9 @@ static struct engine_config config(void) {
                                              : OUTPUT    ? transparency[START_LEVEL]
                                                          : 0x187f,
                                   .mic_gain = 4096,
-                                  .dac_gain = LATENCY ? 0xffe00 : dac_word};
+                                  .dac_gain = LATENCY ? 0xffe00 : dac_word,
+                                  .mic_iir = mic_filter,
+                                  .mic_stages = MIC_FILTER_STAGES};
 }
 
 #if defined(KOZA_HEADSET_LATENCY) || defined(KOZA_HEADSET_AB)
@@ -272,6 +296,7 @@ static void serve(uint32_t until_ms, bool audio) {
             // Timed from the start of audio, so a dry run steps too.
             schedule(port_ms() - began);
 #endif
+            filter();
             keys();
             media();
         }

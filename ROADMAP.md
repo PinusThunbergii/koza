@@ -22,8 +22,8 @@
    - [x] M3: USB volume to DAC gain (ceiling −24 dB), transparency from the key (off, +6, +12 dB, LED), media keys over HID (double press: Play/Pause, hold: next track), equalizer with preset selection from the host, build via CMake. Tested on the T1, including by ear. 44.1 kHz postponed: the image memory is almost exhausted, and hosts resample audio to 48 kHz themselves.
 3. **Analog output.** Power on and off without clicks, mute, volume, power-up order.
 4. **Acceptance 0.1.** 30 minutes of duplex each on Linux and Pixel 7a without dropouts or buffer drift. Linux, output closed: 30 minutes without errors, losses or underruns (2026-12-18, `headset_soak_dry`). Repeat with the PipeWire monitor and find the earlier 1024-frame jumps.
-5. **Processing.** Limiter and output limit, capture noise suppression. A 50/60 Hz mains hum filter on the mic (request of 2026-12-19).
-6. **Control.** Settings protocol, HID media keys, gestures. Transparency level as a separate protocol setting, from the host, like the equalizer preset (request of 2026-12-19).
+5. **Processing.** Limiter and output limit, capture noise suppression. The mains hum filter on capture is done: notches at 50/100/150 Hz and an 80 Hz cut with the codec filter, hum lines 13–21 dB lower (2026-12-19). In transparency the hum cannot be removed: transparency bypasses the codec filters, and the hum is electrical pickup whose level depends on the hand.
+6. **Control.** Settings protocol, HID media keys, gestures. Transparency level, hum filter and mic volume from the host: HID reports 3 and 5, USB control (`tools/koza_ctl.py`, 2026-12-19).
 7. **Permanent install and app.**
 
 ## How we test

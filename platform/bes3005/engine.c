@@ -18,6 +18,8 @@ enum {
     ADC = 32,
     ADC0 = 33,
     DAC = 35,
+    IIR_CFG = 56,
+    IIR_A = 0x3000 / 4, // ADC IIR channel 0 stage memory (codec-interface.md section 8)
     GAIN0 = 36,
     GAIN1 = 37,
     GAIN_UPDATE = 38,
@@ -27,6 +29,9 @@ enum {
     DAC_OFF = 0x150200,
     ADC_IDLE = 0x87c,
     ADC_ACTIVE = 0x187f,
+    IIR_A_ON = 0x800,     // IIR_CFG: IIR_A enable; channel 0 stage count at bit 15
+    IIR_ROUTE = 1u << 30, // ADC0_CFG: channel 0 through IIR_A
+    IIR_STAGES = 8,
     // DMA words. Channel n registers start at word 64 + 8n.
     DMA_TC = 5,
     DMA_ERROR = 6,
@@ -131,11 +136,12 @@ static bool channel_clear(volatile uint32_t *ch) {
 static bool baseline(void) {
     return !d[CONFIG] && !d[FLUSH] && d[THRESHOLD] == 0x44 && !d[RX_COUNT] &&
            (d[TX_STATUS] == 0x10 || d[TX_STATUS] == 0x20) && d[MODE] == 1 && !d[SYNC] &&
-           !d[CLOCK] && d[RESET] == 63 && d[ADC] == ADC_IDLE && d[ADC0] == 8 && d[DAC] == DAC_OFF &&
-           !d[GAIN0] && !d[GAIN1] && !d[GAIN_UPDATE] && !d[RSPL] && !d[TX_STEP] && !d[RX_STEP] &&
-           !dma[DMA_TC] && !dma[DMA_ERROR] && dma[DMA_ENABLED] == 0xc0 &&
-           dma[DMA_GLOBAL] == 0xff1 && channel_clear(rx_ch) && channel_clear(tx_ch) &&
-           !dma[0x210 / 4] && *(const volatile uint32_t *)0x400000a4u == 0x202 &&
+           !d[CLOCK] && d[RESET] == 63 && d[ADC] == ADC_IDLE && d[ADC0] == 8 && !d[IIR_CFG] &&
+           d[DAC] == DAC_OFF && !d[GAIN0] && !d[GAIN1] && !d[GAIN_UPDATE] && !d[RSPL] &&
+           !d[TX_STEP] && !d[RX_STEP] && !dma[DMA_TC] && !dma[DMA_ERROR] &&
+           dma[DMA_ENABLED] == 0xc0 && dma[DMA_GLOBAL] == 0xff1 && channel_clear(rx_ch) &&
+           channel_clear(tx_ch) && !dma[0x210 / 4] &&
+           *(const volatile uint32_t *)0x400000a4u == 0x202 &&
            *(const volatile uint32_t *)0x400000acu == 0x0a418820;
 }
 
@@ -308,6 +314,19 @@ static bool start_dma(void) {
     return true;
 }
 
+// The IIR stages go in before IIR_A is enabled, so it never runs on the
+// memory's previous contents; the route stays off until engine_mic_filter.
+// Kept out of engine_start, whose code must fit the start region.
+__attribute__((noinline)) static bool load_mic_iir(void) {
+    bool loaded = true;
+    for (unsigned s = 0; s < cfg.mic_stages; s++)
+        for (unsigned k = 0; k < 5; k++) {
+            d[IIR_A + 5 * s + k] = (uint32_t)cfg.mic_iir[s][k];
+            loaded = loaded && d[IIR_A + 5 * s + k] == (uint32_t)cfg.mic_iir[s][k];
+        }
+    return loaded && (!cfg.mic_stages || set(IIR_CFG, IIR_A_ON | cfg.mic_stages << 15));
+}
+
 bool engine_start(const struct engine_config *config) {
     status = 0;
     stats = (struct engine_stats){0};
@@ -321,7 +340,8 @@ bool engine_start(const struct engine_config *config) {
     silent = true;
     cfg = *config;
     if (cfg.mic_gain >= (1u << 20) || cfg.dac_gain >= (1u << 20) || (cfg.adc_cfg & ~0x1fffu) ||
-        (cfg.adc_cfg & 7u) != 7u) {
+        (cfg.adc_cfg & 7u) != 7u || cfg.mic_stages > IIR_STAGES ||
+        (cfg.mic_stages && !cfg.mic_iir)) {
         fail(48);
         return false;
     }
@@ -332,6 +352,12 @@ bool engine_start(const struct engine_config *config) {
     // Section 5c step 7: microphone gain with its latch bit.
     if (!set(ADC0, (cfg.mic_gain << 8) | 8) || !set(ADC0, (cfg.mic_gain << 8) | 0x88)) {
         fail(47);
+        set(ADC0, 8);
+        return false;
+    }
+    if (!load_mic_iir()) {
+        fail(72);
+        set(IIR_CFG, 0);
         set(ADC0, 8);
         return false;
     }
@@ -425,6 +451,21 @@ static bool howl(void) {
 
 uint32_t engine_adc_cfg(void) {
     return cfg.adc_cfg;
+}
+
+bool engine_mic_filter(bool on) {
+    if (!running || stopping || !cfg.mic_stages)
+        return false;
+    const uint32_t now = d[ADC0];
+    if (!set(ADC0, on ? now | IIR_ROUTE : now & ~IIR_ROUTE)) {
+        fail(73);
+        return false;
+    }
+    return true;
+}
+
+bool engine_mic_filtered(void) {
+    return running && (d[ADC0] & IIR_ROUTE);
 }
 
 bool engine_variant(uint32_t dac_bits, uint32_t adc_cfg, unsigned shift) {
@@ -566,9 +607,11 @@ static void teardown(void) {
     else
         ok = false;
     ok = set(FLUSH, 2) && set(FLUSH, 0) && ok;
-    // Section 5d step 6: microphone gain back to the loader value.
+    // Section 5d step 6: microphone gain back to the loader value. This also
+    // takes the microphone off the IIR before IIR_A goes back off.
     if (!(set(ADC0, 8) && set(ADC0, 0x88) && set(ADC0, 8)))
         ok = set(ADC0, 8) && set(ADC0, 0x88) && set(ADC0, 8) && ok;
+    ok = set(IIR_CFG, 0) && ok;
     if (d[TX_STATUS] != 0x20)
         ok = false;
     if (!ok)

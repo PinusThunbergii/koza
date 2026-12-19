@@ -146,7 +146,7 @@ Host → USB OUT 0x02 → 512-frame queue → 48-frame blocks → DMA channel 1
 ## Recording
 
 ```
-Microphone → bias and gain (analog) → ADC → RX resampler → DMA channel 0
+Mic → bias and gain (analog) → ADC → hum filter (IIR_A) → RX resampler → DMA channel 0
    → slots 4 × 40 ms → 20 bits → mic volume → PCM16 → USB IN 0x81 → host
 ```
 
@@ -156,6 +156,15 @@ Microphone → bias and gain (analog) → ADC → RX resampler → DMA channel 0
   SDK do not change the recording on this chip ([codec-interface.md](codec-interface.md), section 9).
 - **DMA.** A chain of 8 nodes, one per 40-millisecond slot; the engine
   keeps 6 nodes ahead. Words are 32-bit, the ADC sample is the low 20 bits.
+- **Mains hum filter.** The codec filter on the mic (IIR_A, channel 0)
+  with four stages from `core/mic_filter.c`: an 80 Hz low cut (2nd-order
+  Butterworth) and notches at 50, 100 and 150 Hz with a Q of 5. The engine writes
+  the stages to codec memory +0x3000 before enabling IIR_A (0xe0); the mic goes
+  through the filter via bit 30 of register 0x84. On from the start of the session, turned off
+  by HID report 5: `tools/koza_ctl.py hum off`. On the T1 in a quiet room the
+  50 Hz line in the recording is 21 dB lower, 100 Hz 15 dB, 150 Hz 13 dB, the speech
+  band is unchanged. The filter does not affect transparency: transparency takes the signal
+  before the filter.
 - **Mic volume.** The USB control (feature unit 8 between the mic and the
   stream) gives −60 to +20 dB in 1 dB steps and mute. The gain is applied when
   converting the 20-bit sample to PCM16 (`mic_pcm`, `core/mic_pcm.h`): sample ×
@@ -268,6 +277,8 @@ Error codes:
 | 67 | TX stalled |
 | 68 | Howl |
 | 69–71 | Changing filters, DAC gain or transparency while running |
+| 72 | Hum filter stages were not written to codec memory or IIR_A did not turn on |
+| 73 | The codec did not accept turning the hum filter on or off |
 
 Code 47 occurs twice: in the engine and in the analog section. These are different
 events; they go into different report words.
