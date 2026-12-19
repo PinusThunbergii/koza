@@ -320,3 +320,18 @@ blocks; this chip has no loader in the SDK.
 | IIR_CFG keeps channel counts for IIR_A channels 0 and 1 only (bits 15–22); a count written to bits 23–26 reads back as 0, so this chip seems to have two ADC IIR channels | T1 |
 | The codec sidetone takes the microphone before IIR_A: with 50 and 150 Hz notches on IIR_A the capture lost the 50 Hz line (about 12 dB), but in the ear the hum in the transparency did not change, with or without 0x80 bit 9 (SDK: SIDETONE_IIR_EN). Notches on IIR_D did not change it either, and with bit 9 set and zero gain in both IIR_A channels the transparency stayed. No known filter reaches the sidetone | T1 + listening |
 
+## 9. Microphone gain search (T1, 2026-12-19)
+
+The `headset_peek` images read analog registers of both pages and write the
+words below while streaming (HID report 4, address 0x50000000 | page << 10 |
+reg << 2). Silent sessions, levels from the capture, a 2 s digital silence
+(IIR_A, b0 = 0) as the time mark.
+
+| Fact | Tag |
+|---|---|
+| p0 0x61 = 0x8000, 0x62 = 0x10ea, 0x66 = 0x0194, 0x67 = 0x1000 while streaming. SDK names: 0x66 bits 8–10 PGA1A_GAIN (here 1; the SDK sets 4 or 5), 0x67 bits 0–2 PGA2A_GAIN (here 0) | T1, SDK |
+| Writing PGA1A_GAIN 1–7 and PGA2A_GAIN 0, 2, 4 changed neither the room level nor the 50 Hz line in the capture; the words read back as written. On this chip these fields do not set the microphone gain | T1 |
+| Clearing p1 0x73 bit 0 (mic analog on) while streaming sends the capture to full scale within a second (engine fault 68) | T1 |
+| Toggling each other bit of p1 0x79 (except bit 11) and p1 0x73 for 3 s: no change repeated over four rounds beyond the room's own variation (about ±2–6 dB per band) | T1 |
+| The 50 Hz line in the capture is about −70 dBFS and moves by up to 20 dB with the listener's hand near the earbud or cable; the transparency does not change it. Electrical pickup, not sound | T1 |
+

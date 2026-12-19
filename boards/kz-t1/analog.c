@@ -269,6 +269,16 @@ void t1_analog_end(void) {
         fail(45);
 }
 
+bool t1_analog_peek(unsigned p, uint8_t reg, bool write, uint16_t value, uint16_t *out) {
+    if (!powered || page != 0 || p > 1 ||
+        (write && !(p == 0 ? reg == 0x66 || reg == 0x67 : reg == 0x73 || reg == 0x79)))
+        return false;
+    bool ok = select_page(p) && (!write || ispi_write(reg, value)) && ispi_read(reg, out);
+    if (page != 0 && !select_page(0))
+        ok = false;
+    return ok;
+}
+
 unsigned t1_analog_status(void) {
     return status;
 }

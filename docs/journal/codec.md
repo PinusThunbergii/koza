@@ -1713,3 +1713,14 @@ audible difference in any phase, so the transparency did not pass through
 the filter. Right after, on +12 dB, the listener heard a clear, wandering
 50/60 Hz hum, like electrical pickup. T1 had been re-plugged just before
 (new device number on the hub).
+
+### Hum recordings and the microphone gain search — 2026-12-19
+
+Two recordings: 83 s with the output closed (stopped by unplugging), 290 s
+with +12 dB transparency. In both the 50 Hz line moves between about +12 and
++21 dB (re 1 LSB) with the listener's hand; the rest of the capture is about
+10 LSB rms in a quiet room. Then three silent sessions with analog access
+(codec-interface.md section 9): the SDK's PGA gain fields do nothing on T1,
+and no single bit of p1 0x73/0x79 changes the level repeatably. The hum
+search ends here: no codec filter reaches the sidetone, and no microphone
+gain control is known.
