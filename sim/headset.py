@@ -286,6 +286,7 @@ def main():
     # the chip so that this power-up continues in the stock firmware.
     board = Board(build("-DKOZA_HEADSET_OUTPUT", "-DKOZA_STANDALONE", session=4000))
     board.cpu.mem_map(0x40002000, 4096)
+    board.cpu.mem_map(0x40180000, 4096)  # USB core, read by the entry snapshot
     board.put(0x40000050, 0x80000002)
     writes = {"mode": [], "feed": 0, "reset": []}
     def on_mode(cpu, access, address, size, value, data):
@@ -314,6 +315,7 @@ def main():
     # bit stays set and the watchdog is no longer fed after 10 s.
     board = Board(build("-DKOZA_HEADSET_OUTPUT", "-DKOZA_STANDALONE", session=14000))
     board.cpu.mem_map(0x40002000, 4096)
+    board.cpu.mem_map(0x40180000, 4096)  # USB core, read by the entry snapshot
     board.put(0x40000050, 0x80000002)
     board.put(board.symbols["sim_mounted"], 0)
     fed, modes = [], []
