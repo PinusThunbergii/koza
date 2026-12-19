@@ -1754,3 +1754,16 @@ Silent `long_dry` session (device 43), three off/on pairs of 10 s set with
 `tools/koza_ctl.py hum`: 50 Hz +6 → −15 dB, 100 Hz −3 → −18 dB, 150 Hz −4
 → −17 dB (re 1 LSB, mic at 0 dB), 300 Hz–3 kHz unchanged within the room's
 variation. No fault, no howl count. The sidetone is not filtered (section 8).
+
+## 30 minutes of duplex through PipeWire — 2026-12-19
+
+`headset_soak_dry` (output gate closed), started by the bench in the new
+`pw_soak_dry` mode, which only sets the volume and leaves the card to the
+sound server. `pw-cat` played a 200–1150 Hz tone ladder at −24 dBFS to the
+Koza sink and `pw-record` recorded its source for the whole session (device
+46). Final counters: no engine or analog fault, 45,016 RX blocks (1,800.6 s),
+1,800,668 TX blocks, 0 underruns, 0 dropped frames, 233 TX step updates,
+queue at its 192-frame target, no howl count. The 1,800.7 s capture has no
+zero run of 1 ms or more after the first 88 ms of the stream. The analog
+output stayed closed; the 1,024-frame jumps seen with the old bridge
+firmware were a host-side question and are not checked by this run.
