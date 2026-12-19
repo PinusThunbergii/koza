@@ -304,23 +304,6 @@ integrated serial flash, UART and USB download, "hardware DSP").
 | The T1 start value 0x65 = 0x00f9 sets LPPA, S2PA and S3PA with their direct bits and only the direct bit of S1PA. The SDK's anti-pop order is different: LPPA, DAC LDO and VTOI first, then S1PA after 1 ms, S2PA after 2 ms, S3PA never; off in reverse | SDK; T1 value |
 | USB: DWC2 at 0x40180000, USB interface block at 0x401c0000. High speed needs PLL 60 MHz, the USB LDO and PHY writes on ISPI CS2; the SDK's USB audio is a prebuilt library without a feedback endpoint, matching rate on the device by tuning the codec resampler | SDK |
 
-## 10. Standalone boot: flash layout, boot mode and recovery (2026-12-19)
-
-What Koza needs to run from flash without the fixture. Flash layout and slot
-selection were found on the bench while patching the stock volume
-(usbval README, 2026-12-14); the rest is from the SDK and not yet exercised.
-
-| Fact | Origin |
-|---|---|
-| Flash (512 KiB, cached at 0x3c000000, execute alias 0x0c000000): 0x00000 update loader (`bes3001sp_ota`); 0x04000 loader data; 0x06000 firmware A; 0x2e000 firmware B; 0x7d000 codec calibration; 0x7e000/0x7f000 factory data (empty on this T1) | T1 (bench) |
-| The update loader picks the firmware by the word at 0x4004, then 0x5004: `AAAA` boots A, `BBBB` boots B, anything else A. It checks only the magic 0xBE57EC1C at the start of the chosen firmware: no CRC, no signature. Without the magic in A it boots B. Writing `BBBB` to 0x5004 and clearing 0x4004 switched this T1 to B; clearing 0x5004 switched back | T1 (bench, used to patch slot A) |
-| Writing flash: the chip's download loader (USB `be57:0101`, CDC) accepts WRITE (0x02) when boot mode bits 4–5 (READ/WRITE enabled, value 0x30 at 0x40000050) are set, and reaches the flash controller at 0x40140000 | T1 (bench) |
-| Image header: 32 bytes at the image start, `struct boot_struct_t`: magic 0xBE57EC1C, security (u16), version (u16), reserved, build-info pointer, four reserved words. The SDK places its entry (`.boot_loader`) right after it and runs it through the execute alias | SDK (`utils/boot_struct`, link script) |
-| Boot mode register: CMU 0x50 (0x40000050). Software bits survive a reset: 4 READ enabled, 5 WRITE enabled, 7 FORCE_USB_DLD (enter the USB download loader), 10 SKIP_FLASH_BOOT, 16 REBOOT, 25 REBOOT_FROM_CRASH. The low hardware bits give the reset cause: bit 0 watchdog, 1 global, 2 RTC, 3 charger. For BEST3001/3005 the SDK writes `(value | bits) >> 2`, which is not yet understood | SDK (`hal_bootmode`) |
-| Global reset: CMU PRESET_SET 0x3c, bit 15 (`HAL_CMU_MOD_P_GLOBAL` = 29, P group from 14) | SDK |
-| Watchdog: 0x40002000, ARM SP805 layout: LOAD 0x00, VALUE 0x04, CONTROL 0x08 (bit 0 interrupt, bit 1 reset), INTCLR 0x0c, LOCK 0xc00 (unlock 0x1ACCE551) | SDK (`hal_wdt`) |
-| Open: what the ROM and the update loader leave set up (clocks, USB PHY, pads) when they jump to a firmware; whether the ROM offers USB download at every power-up without the boot mode bit; how the loader computes the entry address (the SDK convention is image start + 0x20) | open |
-
 ## 8. Codec IIR coefficient memory (T1, 2026-12-19)
 
 Found with the diagnostic image `headset_peek_dry` (HID report 4 reads and
@@ -355,3 +338,19 @@ reg << 2). Silent sessions, levels from the capture, a 2 s digital silence
 | Toggling each other bit of p1 0x79 (except bit 11) and p1 0x73 for 3 s: no change repeated over four rounds beyond the room's own variation (about ±2–6 dB per band) | T1 |
 | The 50 Hz line in the capture is about −70 dBFS and moves by up to 20 dB with the listener's hand near the earbud or cable; the transparency does not change it. Electrical pickup, not sound | T1 |
 
+## 10. Standalone boot: flash layout, boot mode and recovery (2026-12-19)
+
+What Koza needs to run from flash without the fixture. Flash layout and slot
+selection were found on the bench while patching the stock volume
+(usbval README, 2026-12-14); the rest is from the SDK and not yet exercised.
+
+| Fact | Origin |
+|---|---|
+| Flash (512 KiB, cached at 0x3c000000, execute alias 0x0c000000): 0x00000 update loader (`bes3001sp_ota`); 0x04000 loader data; 0x06000 firmware A; 0x2e000 firmware B; 0x7d000 codec calibration; 0x7e000/0x7f000 factory data (empty on this T1) | T1 (bench) |
+| The update loader picks the firmware by the word at 0x4004, then 0x5004: `AAAA` boots A, `BBBB` boots B, anything else A. It checks only the magic 0xBE57EC1C at the start of the chosen firmware: no CRC, no signature. Without the magic in A it boots B. Writing `BBBB` to 0x5004 and clearing 0x4004 switched this T1 to B; clearing 0x5004 switched back | T1 (bench, used to patch slot A) |
+| Writing flash: the chip's download loader (USB `be57:0101`, CDC) accepts WRITE (0x02) when boot mode bits 4–5 (READ/WRITE enabled, value 0x30 at 0x40000050) are set, and reaches the flash controller at 0x40140000 | T1 (bench) |
+| Image header: 32 bytes at the image start, `struct boot_struct_t`: magic 0xBE57EC1C, security (u16), version (u16), reserved, build-info pointer, four reserved words. The SDK places its entry (`.boot_loader`) right after it and runs it through the execute alias | SDK (`utils/boot_struct`, link script) |
+| Boot mode register: CMU 0x50 (0x40000050). Software bits survive a reset: 4 READ enabled, 5 WRITE enabled, 7 FORCE_USB_DLD (enter the USB download loader), 10 SKIP_FLASH_BOOT, 16 REBOOT, 25 REBOOT_FROM_CRASH. The low hardware bits give the reset cause: bit 0 watchdog, 1 global, 2 RTC, 3 charger. For BEST3001/3005 the SDK writes `(value | bits) >> 2`, which is not yet understood | SDK (`hal_bootmode`) |
+| Global reset: CMU PRESET_SET 0x3c, bit 15 (`HAL_CMU_MOD_P_GLOBAL` = 29, P group from 14) | SDK |
+| Watchdog: 0x40002000, ARM SP805 layout: LOAD 0x00, VALUE 0x04, CONTROL 0x08 (bit 0 interrupt, bit 1 reset), INTCLR 0x0c, LOCK 0xc00 (unlock 0x1ACCE551) | SDK (`hal_wdt`) |
+| Open: what the ROM and the update loader leave set up (clocks, USB PHY, pads) when they jump to a firmware; whether the ROM offers USB download at every power-up without the boot mode bit; how the loader computes the entry address (the SDK convention is image start + 0x20) | open |
