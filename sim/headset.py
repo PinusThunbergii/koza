@@ -39,7 +39,8 @@ def build(*flags, session=1500):
                         "platform/bes3005/engine.c", "platform/bes3005/ispi.c",
                         "boards/kz-t1/analog.c", "boards/kz-t1/dre.c",
                         "boards/kz-t1/calibration.c", "core/volume.c", "core/button.c",
-                        "core/gesture.c", "boards/kz-t1/pads.c", "boards/kz-t1/io.c", "-lc", "-lgcc", "-o", elf],
+                        "core/gesture.c", "core/mic_filter.c", "boards/kz-t1/pads.c",
+                        "boards/kz-t1/io.c", "-lc", "-lgcc", "-o", elf],
                        cwd=ROOT, check=True)
         sections = subprocess.check_output(["arm-none-eabi-objdump", "-h", elf], text=True)
         assert ".entry" in sections
@@ -253,6 +254,31 @@ def main():
     board.baseline()
     board.analog.loader_state(0)
     print("PASS headset host transparency request sets +18 dB and the LED")
+
+    # Hum filter: the stages are in the codec's IIR_A memory before IIR_A is
+    # enabled, the microphone is routed through them only after that, and both
+    # are undone at the end.
+    board = Board(build("-DKOZA_HEADSET_OUTPUT"))
+    events = []
+    for name, address in (("adc0", engine.ADC0), ("iir", engine.CODEC + 0xe0)):
+        board.cpu.hook_add(UC_HOOK_MEM_WRITE, lambda *a, n=name: events.append((n, a[4])),
+                           begin=address, end=address + 3)
+    first_stage = []
+    board.cpu.hook_add(UC_HOOK_MEM_WRITE, lambda *a: first_stage.append(len(events)),
+                       begin=engine.CODEC + 0x3000, end=engine.CODEC + 0x3000 + 3)
+    board.session()
+    stages = struct.unpack("<20i", board.cpu.mem_read(engine.CODEC + 0x3000, 80))
+    assert stages[:5] == (266447780, -132244662, -266455085, 133227542, 133227542), stages
+    assert stages[15:] == (267857809, -133691723, -267857809, 133954725, 133954725), stages
+    iir = [i for i, e in enumerate(events) if e[0] == "iir"]
+    routed = [i for i, e in enumerate(events) if e[0] == "adc0" and e[1] & 1 << 30]
+    assert [events[i][1] for i in iir] == [0x800 | 4 << 15, 0], events
+    # first_stage holds how many events came before the first stage write.
+    assert first_stage and first_stage[0] <= iir[0] < routed[0], (first_stage, iir, routed)
+    assert routed[-1] < iir[-1] and events[-1] == ("iir", 0), events
+    board.baseline()
+    board.analog.loader_state(0)
+    print("PASS headset hum filter: 4 stages loaded, IIR_A on, then the microphone routed; all undone")
 
     # Latency and listening builds: every step is applied in order, none faults.
     for flag, count in (("-DKOZA_HEADSET_LATENCY", 7), ("-DKOZA_HEADSET_AB", 9)):

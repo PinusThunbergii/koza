@@ -26,8 +26,8 @@ enum { IN_EP = 0x81, OUT_EP = 2, MONO = 96, STEREO = 192, FRAMES = 48, CLOCK_ID 
 // HID on interface 3. EP2 IN uses the fixed TX2 FIFO. Report 1: consumer-
 // control media keys, IN. Reports 2 and 3: the equalizer preset and the
 // transparency level, one-byte vendor features the host reads and writes
-// over EP0.
-enum { MEDIA_ID = 1, EQ_ID = 2, LEVEL_ID = 3, PEEK_ID = 4 };
+// over EP0. Report 5: the hum filter on the recording, 0 or 1.
+enum { MEDIA_ID = 1, EQ_ID = 2, LEVEL_ID = 3, PEEK_ID = 4, FILTER_ID = 5 };
 static const uint8_t media_report[] = {
     TUD_HID_REPORT_DESC_CONSUMER(HID_REPORT_ID(MEDIA_ID)),
     HID_USAGE_PAGE_N(HID_USAGE_PAGE_VENDOR, 2), HID_USAGE(1),
@@ -35,7 +35,8 @@ static const uint8_t media_report[] = {
     HID_LOGICAL_MIN(0), HID_LOGICAL_MAX(EQ_COUNT - 1), HID_REPORT_SIZE(8), HID_REPORT_COUNT(1),
     HID_FEATURE(HID_DATA | HID_VARIABLE | HID_ABSOLUTE), HID_REPORT_ID(LEVEL_ID) HID_USAGE(3),
     HID_LOGICAL_MIN(0), HID_LOGICAL_MAX_N(0xff, 2), HID_REPORT_SIZE(8), HID_REPORT_COUNT(1),
-    HID_FEATURE(HID_DATA | HID_VARIABLE | HID_ABSOLUTE),
+    HID_FEATURE(HID_DATA | HID_VARIABLE | HID_ABSOLUTE), HID_REPORT_ID(FILTER_ID) HID_USAGE(5),
+    HID_LOGICAL_MAX(1), HID_FEATURE(HID_DATA | HID_VARIABLE | HID_ABSOLUTE),
 #ifdef KOZA_HEADSET_PEEK
     // Diagnostic: report 4, eight bytes,
     // address then value, see peek().
@@ -63,7 +64,7 @@ static void peek(const uint8_t *buf) {
     at &= ~3u;
     if (at >= 0x50000000u && at < 0x50000800u) {
         uint16_t v = 0;
-        const bool ok = t1_analog_peek((at >> 10) & 1u, (uint8_t)((at >> 2) & 0xffu), write,
+        const bool ok = t1_peek_analog((at >> 10) & 1u, (uint8_t)((at >> 2) & 0xffu), write,
                                        (uint16_t)value, &v);
         peek_at = at;
         peek_word = ok ? v : 0xffffffffu;
@@ -166,9 +167,12 @@ uint16_t tud_hid_get_report_cb(uint8_t instance, uint8_t id, hid_report_type_t t
         return 8;
     }
 #endif
-    if (instance || (id != EQ_ID && id != LEVEL_ID) || type != HID_REPORT_TYPE_FEATURE || !length)
+    if (instance || (id != EQ_ID && id != LEVEL_ID && id != FILTER_ID) ||
+        type != HID_REPORT_TYPE_FEATURE || !length)
         return 0;
-    buf[0] = (uint8_t)(id == EQ_ID ? eq.preset : headset_transparency());
+    buf[0] = (uint8_t)(id == EQ_ID      ? eq.preset
+                       : id == LEVEL_ID ? headset_transparency()
+                                        : headset_filter());
     return 1;
 }
 void tud_hid_set_report_cb(uint8_t instance, uint8_t id, hid_report_type_t type, const uint8_t *buf,
@@ -186,6 +190,8 @@ void tud_hid_set_report_cb(uint8_t instance, uint8_t id, hid_report_type_t type,
         eq.preset = (enum preset)buf[0];
     if (id == LEVEL_ID)
         headset_set_transparency(buf[0]);
+    if (id == FILTER_ID)
+        headset_set_filter(buf[0]);
 }
 bool headset_media_send(uint16_t usage) {
     return tud_hid_ready() && tud_hid_report(MEDIA_ID, &usage, sizeof usage);

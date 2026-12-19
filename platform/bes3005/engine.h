@@ -12,6 +12,10 @@ struct engine_config {
     uint32_t adc_cfg;  // codec 0x80 while running (0x187f, or a sidetone value)
     uint32_t mic_gain; // codec 0x84 gain field, 4096 = 0 dB
     uint32_t dac_gain; // codec 0x90/0x94
+    // Microphone IIR stages loaded at start, {-a1, -a2, b1, b2, b0} in Q27
+    // (core/mic_filter.h), at most 8; none if mic_stages is 0.
+    const int32_t (*mic_iir)[5];
+    uint32_t mic_stages;
 };
 
 // Requires the loader baseline. The analog side must already be powered.
@@ -30,6 +34,11 @@ void engine_play(const struct stereo *frames, unsigned count);
 void engine_flush(void);
 // True while the last rendered TX block held only zeros.
 bool engine_tx_silent(void);
+
+// Route the microphone through the loaded IIR stages, or around them. False
+// without stages or when not running; fault 73 if the codec refuses.
+bool engine_mic_filter(bool on);
+bool engine_mic_filtered(void);
 
 // Diagnostic: change the codec filter path while running. dac_bits are the
 // DAC half-band bypass bits 11-13 of 0x8c, adc_cfg replaces 0x80, and shift

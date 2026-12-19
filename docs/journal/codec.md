@@ -1744,3 +1744,13 @@ stock level. The range is now −60 to +20 dB with 0 dB at the old level.
 Second silent session (device 40): +20 to 0 dB −22.8 dB, 0 to −20 dB −18.9
 dB, +10 dB +9 to +12 dB (the room varied), mute exact. PipeWire restored its
 saved 100 % at enumeration, which is now +20 dB.
+
+## Hum filter on the recording — 2026-12-19
+
+The headset now loads four IIR_A stages at engine start (80 Hz high-pass,
+notches at 50, 100 and 150 Hz, `core/mic_filter.c`) and routes the
+microphone through them from the first poll; HID report 5 switches the route.
+Silent `long_dry` session (device 43), three off/on pairs of 10 s set with
+`tools/koza_ctl.py hum`: 50 Hz +6 → −15 dB, 100 Hz −3 → −18 dB, 150 Hz −4
+→ −17 dB (re 1 LSB, mic at 0 dB), 300 Hz–3 kHz unchanged within the room's
+variation. No fault, no howl count. The sidetone is not filtered (section 8).

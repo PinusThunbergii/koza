@@ -2,7 +2,7 @@
 #include "engine.h"
 #include <stddef.h>
 
-static struct engine_config config = {0x187f, 409, 0xfffef};
+static struct engine_config config = {.adc_cfg = 0x187f, .mic_gain = 409, .dac_gain = 0xfffef};
 
 unsigned sim_start(unsigned adc_cfg) {
     if (adc_cfg)
