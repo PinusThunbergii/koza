@@ -16,6 +16,9 @@
 #include "pads.h"
 #include "port.h"
 #include "volume.h"
+#ifdef KOZA_STANDALONE
+#include "../boot/boot.h"
+#endif
 
 #ifndef KOZA_SESSION_MS
 #define KOZA_SESSION_MS 20000u
@@ -286,10 +289,31 @@ static void schedule(uint32_t since_start) {
 }
 #endif
 
+#ifdef KOZA_STANDALONE
+// Started by the flash switch: keep its watchdog fed, and once the engine has
+// run cleanly for HEALTHY_MS, clear the attempt bit so the next power-up
+// starts Koza again.
+enum { HEALTHY_MS = 3000 };
+static void standalone(uint32_t began, bool audio) {
+    static bool healthy;
+    watchdog_feed();
+    if (!healthy && audio && !engine_status() && port_ms() - began >= HEALTHY_MS) {
+        boot_mode_change(0, BOOT_ATTEMPT);
+        healthy = true;
+    }
+}
+#else
+static void standalone(uint32_t began, bool audio) {
+    (void)began;
+    (void)audio;
+}
+#endif
+
 static void serve(uint32_t until_ms, bool audio) {
     const uint32_t began = port_ms(), gate_at = began + GATE_MS;
     bool open = false;
     while (port_ms() < until_ms) {
+        standalone(began, audio);
         port_task();
         if (audio) {
             engine_poll();
@@ -315,6 +339,7 @@ static void serve(uint32_t until_ms, bool audio) {
 static void wait_ms(uint32_t ms) {
     const uint32_t end = port_ms() + ms;
     while (port_ms() < end) {
+        standalone(0, false);
     }
 }
 
@@ -398,4 +423,9 @@ __attribute__((section(".entry"))) void koza_usb_main(void) {
     koza_report.done = HEADSET_DONE;
     if (usb)
         report();
+#ifdef KOZA_STANDALONE
+    // The session ended on a fault: start the stock firmware on this power-up.
+    boot_mode_change(BOOT_ATTEMPT, 0);
+    chip_reset();
+#endif
 }
