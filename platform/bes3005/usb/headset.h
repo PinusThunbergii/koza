@@ -33,8 +33,9 @@ uint32_t headset_eq(void);
 // Transparency level from the host (HID feature report 3): 0 off, 1 +6 dB,
 // 2 +12 dB, 3 +18 dB. A request is applied on the next poll, as a key tap
 // is; out-of-range requests are ignored. headset_transparency reads the
-// level in force, 0xff if the session has no key and LED pads.
-enum { HEADSET_LEVELS = 4 };
+// level in force, 0xff if the session has no key and LED pads. In standalone
+// builds HEADSET_LEAVE ends the session and starts the stock firmware.
+enum { HEADSET_LEVELS = 4, HEADSET_LEAVE = 0xee };
 void headset_set_transparency(uint32_t level);
 uint32_t headset_transparency(void);
 // Mains hum filter on the recording (HID feature report 5, core/mic_filter.h):

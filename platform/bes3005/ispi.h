@@ -17,4 +17,9 @@ bool ispi_write(uint8_t reg, uint16_t value);
 bool ispi_drain(void);
 // Read the two PHY identity registers on ISPI_PHY.
 bool ispi_phy_check(void);
+// Put the controller in the frame format the loader leaves (CR0, prescale,
+// no interrupts or DMA) and select ISPI_PHY; for starts without a loader.
+bool ispi_setup(void);
+// One controller register by word index, for diagnostics; DR reads as 0.
+uint32_t ispi_raw(unsigned index);
 #endif

@@ -5,6 +5,7 @@
 // T1 warm handoff only. The caller supplies a stack below 0x2000a000 and an
 // independent reset deadline longer than KOZA_SESSION_MS plus 3 s of reporting.
 #include "../engine.h"
+#include "../ispi.h"
 #include "analog.h"
 #include "button.h"
 #include "dre.h"
@@ -18,6 +19,7 @@
 #include "volume.h"
 #ifdef KOZA_STANDALONE
 #include "../boot/boot.h"
+#include "../boot/cold.h"
 #endif
 
 #ifndef KOZA_SESSION_MS
@@ -163,9 +165,18 @@ static void set_level(uint32_t level) {
     }
 }
 
+#ifdef KOZA_STANDALONE
+// Level HEADSET_LEAVE ends the session: the chip resets into the stock
+// firmware, so the bench reaches its loader without a replug.
+static volatile bool leave;
+#endif
 void headset_set_transparency(uint32_t level) {
     if (level < LEVELS)
         level_request = (uint8_t)level;
+#ifdef KOZA_STANDALONE
+    if (level == HEADSET_LEAVE)
+        leave = true;
+#endif
 }
 
 uint32_t headset_transparency(void) {
@@ -323,26 +334,77 @@ static void standalone(uint32_t began, bool audio) {
 // Diagnostic trail for starts without the bench: the stage reached, then at
 // the end the whole report, in RAM that the next start leaves alone (the
 // stock firmware kept 0x20026e00-0x20026f1f on T1); the bench reads it from its loader.
-#define TRAIL ((volatile uint32_t *)0x20026c00u) // 108 words, below the switch trail at 0x20026f00
+#define TRAIL ((volatile uint32_t *)0x20026c00u) // 169 words, below the switch trail at 0x20026f00
 enum { TRAIL_MAGIC = 0x4b5a4b31u };              // "1KZK"
 static void stage(uint32_t n) {
     TRAIL[0] = TRAIL_MAGIC;
     TRAIL[1] = n;
 }
-// At entry: the CMU words and the USB core's ID and config, to compare the
-// state the update loader leaves with the bench loader's.
-static void snapshot(void) {
-    for (unsigned i = 0; i < 64; i++)
-        TRAIL[32 + i] = *(volatile const uint32_t *)(0x40000000u + 4 * i);
-    static const uint16_t usb[] = {0x000, 0x008, 0x00c, 0x010, 0x040, 0x044,
-                                   0x048, 0x04c, 0x800, 0x804, 0x808, 0xe00};
-    for (unsigned i = 0; i < sizeof usb / sizeof usb[0]; i++)
-        TRAIL[96 + i] = *(volatile const uint32_t *)(0x40180000u + usb[i]);
-}
 static void trail_report(void) {
     const volatile uint32_t *r = (const volatile uint32_t *)&koza_report;
     for (unsigned i = 0; i < sizeof koza_report / 4; i++)
         TRAIL[2 + i] = r[i];
+}
+// At entry, to compare the state the update loader leaves with the bench
+// loader's: the ISPI controller, then through it the USB PHY, the PMU and both
+// analog pages (16-bit words packed in pairs), the USB core and the CMU.
+static uint32_t probe_failed;
+static uint16_t probe_read(uint8_t reg) {
+    uint16_t v = 0;
+    if (!ispi_read(reg, &v))
+        probe_failed++;
+    return v;
+}
+static unsigned probe_regs(unsigned at, enum ispi_device device, uint8_t first, unsigned count) {
+    if (!ispi_select(device))
+        probe_failed += 0x10000u;
+    for (unsigned i = 0; i < count; i += 2) {
+        const uint32_t lo = probe_read((uint8_t)(first + i));
+        TRAIL[at++] = lo | (uint32_t)probe_read((uint8_t)(first + i + 1)) << 16;
+    }
+    return at;
+}
+__attribute__((noinline)) static void snapshot(void) {
+    // Which RAM the stock firmware leaves alone: a pattern it may overwrite.
+    for (uint32_t a = 0x20018000u; a < 0x20026c00u; a += 4)
+        *(volatile uint32_t *)a = a ^ 0x5a5a5a5au;
+    static const uint8_t raw[] = {0, 1, 3, 4, 5, 6, 7, 9};
+    for (unsigned i = 0; i < sizeof raw; i++)
+        TRAIL[22 + i] = ispi_raw(raw[i]);
+    probe_failed = ispi_setup() ? 0 : 0x1000000u;
+    unsigned at = probe_regs(33, ISPI_PHY, 0x00, 36);
+    at = probe_regs(at, ISPI_PMU, 0x00, 64);
+    if (!ispi_select(ISPI_ANALOG) || !ispi_write(0x60, 0xa000))
+        probe_failed += 0x100000u;
+    at = probe_regs(at, ISPI_ANALOG, 0x61, 48);
+    if (!ispi_write(0x60, 0xa010))
+        probe_failed += 0x100000u;
+    at = probe_regs(at, ISPI_ANALOG, 0x61, 48);
+    if (!ispi_write(0x60, 0xa000) || !ispi_select(ISPI_PHY))
+        probe_failed += 0x100000u;
+    static const uint16_t usb[] = {0x000, 0x008, 0x00c, 0x010, 0x040, 0x044,
+                                   0x048, 0x04c, 0x800, 0x804, 0x808, 0xe00};
+    for (unsigned i = 0; i < sizeof usb / sizeof usb[0]; i++)
+        TRAIL[at++] = *(volatile const uint32_t *)(0x40180000u + usb[i]);
+    for (unsigned i = 0x58 / 4; i <= 0xac / 4; i++)
+        TRAIL[at++] = *(volatile const uint32_t *)(0x40000000u + 4 * i);
+    TRAIL[32] = probe_failed;
+    TRAIL[30] = timer0_sample();
+    TRAIL[31] = timer0_sample();
+}
+// Outside the entry function: the start area of the image is full. Word 165
+// of the trail: bit 0 the clocks were set up, bit 1 the PHY is ok, bit 2 the
+// analog words were written; words 166-168 the PMU, page 1 and page 0 words
+// that read back wrong.
+__attribute__((noinline)) static void cold_start(void) {
+    snapshot();
+    const bool clocks = cold_clocks();
+    const bool phy = cold_phy();
+    uint32_t bad[3];
+    const bool analog = cold_analog(bad);
+    TRAIL[165] = (uint32_t)clocks | (uint32_t)phy << 1 | (uint32_t)analog << 2;
+    for (unsigned i = 0; i < 3; i++)
+        TRAIL[166 + i] = bad[i];
 }
 #else
 static void stage(uint32_t n) {
@@ -354,6 +416,10 @@ static void serve(uint32_t until_ms, bool audio) {
     const uint32_t began = port_ms(), gate_at = began + GATE_MS;
     bool open = false;
     while (port_ms() < until_ms) {
+#ifdef KOZA_STANDALONE
+        if (leave)
+            break;
+#endif
         standalone(began, audio);
         port_task();
         if (audio) {
@@ -447,7 +513,7 @@ __attribute__((section(".entry"))) void koza_usb_main(void) {
     watchdog_start();
 #endif
 #ifdef KOZA_STANDALONE
-    snapshot();
+    cold_start();
 #endif
     stage(1);
     port_begin();

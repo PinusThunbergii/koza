@@ -142,7 +142,8 @@ class Board:
         assert read in (0, 1) and (not read or not word & 0xffff)
         if device == PHY:
             assert read
-            return {0x01: 0x58f9, 0x07: 0x0088}[reg]
+            # The standalone entry probe reads every PHY register; the rest read 0.
+            return {0x01: 0x58f9, 0x07: 0x0088}.get(reg, 0)
         if device == PMU:
             files, page = self.pmu, None
         else:
@@ -152,7 +153,7 @@ class Board:
                 return 0
             files, page = self.pages[self.page], self.page
         if read:
-            return files[reg]
+            return files.get(reg, 0)
         value = word & 0xffff
         index = len(self.writes)
         self.writes.append((device, page, reg, value))

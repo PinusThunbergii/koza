@@ -86,3 +86,25 @@ bool ispi_begin(void) {
     selected = ISPI_PHY;
     return ispi_drain() && ispi_phy_check();
 }
+
+// Outside .text.ispi_*: the start area of RAM images is full.
+__attribute__((section(".text.setup_ispi"))) bool ispi_setup(void) {
+    const uint32_t cr1 = ispi[CR1];
+    if (ispi[CR0] == FRAME && ispi[CPSR] == 2 && !ispi[IMSC] && !ispi[DMACR] &&
+        (cr1 == ISPI_PMU || cr1 == ISPI_ANALOG || cr1 == ISPI_PHY)) {
+        selected = cr1;
+        return ispi_select(ISPI_PHY);
+    }
+    ispi[CR1] = 0;
+    ispi[CR0] = FRAME;
+    ispi[CPSR] = 2;
+    ispi[IMSC] = 0;
+    ispi[DMACR] = 0;
+    ispi[CR1] = ISPI_PHY;
+    selected = ispi[CR1];
+    return selected == ISPI_PHY && ispi_drain();
+}
+
+__attribute__((section(".text.raw_ispi"))) uint32_t ispi_raw(unsigned index) {
+    return index == DR ? 0 : ispi[index];
+}
