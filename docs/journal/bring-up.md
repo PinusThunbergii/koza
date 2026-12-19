@@ -125,3 +125,24 @@ chip went after its reset (USB product id), so no session had to return.
 A replug in between showed no download loader at power-up, confirming the
 bench's eFuse reading that USB download needs a live firmware. Payload and
 logs: bench `boot_probe/`.
+
+## Standalone build from RAM — 2026-12-19
+
+`headset_standalone_dry` is the standalone build with a 20 s session that arms
+the watchdog (about 4 s) and boot mode bit 31 itself, as the flash switch would.
+On T1, from the bench loader: the session ran its full 21 s with engine 0, so
+the watchdog was fed throughout. At the end Koza set bit 31 and reset the chip,
+and T1 came back as the stock headset 2.5 s later, with no replug. Not yet
+tested: starting from the update loader instead of the bench download loader.
+
+## Hum filter saturates the capture — 2026-12-19
+
+After the boot experiments and a replug, every session that routed the
+microphone through IIR_A stopped at about 2.3 s on fault 68 (capture above
+half-scale for 1 s). This also happened with the very image (same sha256)
+that had run 30 minutes with the filter that morning. With the filter off,
+the same sessions ran cleanly. What did not help: copying the four stages into
+the second coefficient bank (+0x3200), switching IIR_A off and on, and halving
+stage 0's numerator (−6 dB). The cause is open. The filter is now off by
+default; `koza_ctl.py hum on` still enables it.
+

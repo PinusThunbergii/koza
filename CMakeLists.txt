@@ -243,6 +243,9 @@ if(CMAKE_CROSSCOMPILING AND KOZA_TINYUSB_DIR)
     # Started by the flash switch: no session limit, feeds the watchdog,
     # reports itself healthy, resets to stock on a fault.
     headset_image(headset_standalone 4000000000 KOZA_HEADSET_OUTPUT KOZA_STANDALONE)
+    # RAM test on T1: arms the watchdog and the attempt bit itself, 20 s, gate closed.
+    headset_image(headset_standalone_dry 20000 KOZA_HEADSET_OUTPUT KOZA_STANDALONE
+        KOZA_STANDALONE_ARM KOZA_GATE_MS=1000000u)
     add_custom_command(OUTPUT koza_flash.bin
         COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/tools/flash_image.py
             $<TARGET_FILE:headset_standalone.elf> headset_standalone.bin koza_flash.bin

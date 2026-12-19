@@ -175,7 +175,13 @@ uint32_t headset_transparency(void) {
 // The hum filter on the recording is on from the start; a host request is
 // applied on the next poll. NO_REQUEST once applied.
 enum { NO_REQUEST = 0xff };
-static uint8_t filter_request = 1;
+// Off by default: with the four stages the codec IIR saturated the capture
+// (fault 68) after a power cycle on 2026-12-19, though it had worked in the
+// morning. Under investigation; `koza_ctl.py hum on` still enables it.
+#ifndef KOZA_HUM_FILTER
+#define KOZA_HUM_FILTER 0
+#endif
+static uint8_t filter_request = KOZA_HUM_FILTER;
 
 void headset_set_filter(uint32_t on) {
     if (on <= 1)
@@ -396,6 +402,11 @@ static uint32_t memtest(void) {
 
 void koza_usb_main(void);
 __attribute__((section(".entry"))) void koza_usb_main(void) {
+#ifdef KOZA_STANDALONE_ARM
+    // RAM test of the standalone build: arm what the flash switch would.
+    boot_mode_change(BOOT_ATTEMPT, 0);
+    watchdog_start();
+#endif
     port_begin();
     koza_report = (struct headset_report){.magic = HEADSET_MAGIC};
 #ifdef KOZA_HEADSET_MEMTEST
