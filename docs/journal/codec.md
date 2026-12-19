@@ -1724,3 +1724,16 @@ with +12 dB transparency. In both the 50 Hz line moves between about +12 and
 and no single bit of p1 0x73/0x79 changes the level repeatably. The hum
 search ends here: no codec filter reaches the sidetone, and no microphone
 gain control is known.
+
+## Microphone volume control — 2026-12-19
+
+A UAC2 feature unit (id 8) now sits between the microphone terminal and the
+IN stream: volume 0 to −60 dB in 1 dB steps and mute, like the stock
+firmware's capture control. The gain is applied in software when the 20-bit
+RX sample becomes PCM16, so the sidetone cannot change with it; 0 dB is +20
+dB over the previous top-16-bit conversion. Silent `long_dry` session on T1
+(device 36), steps set through ALSA with `tools/koza_ctl.py mic`: 0 dB gave
+59 rms in the quiet room; −20, −40 and −6 dB measured −19.6, −38.7 and −5.7
+dB from it; mute gave exact zeros for 6.1 s (the bench client then reports
+a capture gap, as expected). The host kept the 0 dB start: neither ALSA nor
+PipeWire changed it at enumeration.

@@ -53,7 +53,7 @@ bool tud_audio_get_req_entity_cb(uint8_t port, const tusb_control_request_t *r) 
     static uint8_t range[] = {1, 0, U32_TO_U8S_LE(RATE), U32_TO_U8S_LE(RATE), 0, 0, 0, 0};
 #endif
 #ifdef KOZA_USB_MIXER
-    if (r->wIndex == SPEAKER_UNIT << 8)
+    if (r->wIndex == SPEAKER_UNIT << 8 || r->wIndex == MIC_UNIT << 8)
         return speaker_get(port, r);
 #endif
     if (port || r->bmRequestType != 0xa1 || r->wIndex != (CLOCK_ID << 8) || r->wValue != 0x100 ||

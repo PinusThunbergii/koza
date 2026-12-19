@@ -9,9 +9,17 @@
 
 #ifdef KOZA_USB_MIXER
 #include "speaker.h"
-enum { FEATURE_BYTES = TUD_AUDIO20_DESC_FEATURE_UNIT_LEN(2), SPEAKER_SOURCE = SPEAKER_UNIT };
+#ifdef KOZA_USB_HEADSET
+enum { MIC_BYTES = TUD_AUDIO20_DESC_FEATURE_UNIT_LEN(1), MIC_SOURCE = MIC_UNIT };
 #else
-enum { FEATURE_BYTES = 0, SPEAKER_SOURCE = 5 };
+enum { MIC_BYTES = 0, MIC_SOURCE = 1 };
+#endif
+enum {
+    FEATURE_BYTES = TUD_AUDIO20_DESC_FEATURE_UNIT_LEN(2) + MIC_BYTES,
+    SPEAKER_SOURCE = SPEAKER_UNIT
+};
+#else
+enum { FEATURE_BYTES = 0, SPEAKER_SOURCE = 5, MIC_SOURCE = 1 };
 #endif
 enum { IN_EP = 0x81, OUT_EP = 2, MONO = 96, STEREO = 192, FRAMES = 48, CLOCK_ID = 4 };
 #ifdef KOZA_USB_HEADSET
@@ -113,7 +121,10 @@ static const uint8_t config[] = {
     TUD_AUDIO20_DESC_CLK_SRC(CLOCK_ID, 5, 1, 0, 0),
 #endif
     TUD_AUDIO20_DESC_INPUT_TERM(1, AUDIO_TERM_TYPE_IN_GENERIC_MIC, 0, CLOCK_ID, 1, 0, 0, 0, 0),
-    TUD_AUDIO20_DESC_OUTPUT_TERM(3, AUDIO_TERM_TYPE_USB_STREAMING, 0, 1, CLOCK_ID, 0, 0),
+#if defined(KOZA_USB_MIXER) && defined(KOZA_USB_HEADSET)
+    TUD_AUDIO20_DESC_FEATURE_UNIT(MIC_UNIT, 1, 0, 15, 0),
+#endif
+    TUD_AUDIO20_DESC_OUTPUT_TERM(3, AUDIO_TERM_TYPE_USB_STREAMING, 0, MIC_SOURCE, CLOCK_ID, 0, 0),
     TUD_AUDIO20_DESC_INPUT_TERM(5, AUDIO_TERM_TYPE_USB_STREAMING, 0, CLOCK_ID, 2, 3, 0, 0, 0),
 #ifdef KOZA_USB_MIXER
     TUD_AUDIO20_DESC_FEATURE_UNIT(SPEAKER_UNIT, 5, 0, 15, 0, 0),
@@ -334,6 +345,10 @@ bool tud_audio_set_itf_cb(uint8_t port, const tusb_control_request_t *r) {
         return true;
     if (r->wValue == 1 && ++session_id == 0)
         ++session_id;
+#if defined(KOZA_USB_MIXER) && defined(KOZA_USB_HEADSET)
+    if (r->wValue == 1)
+        mic_apply();
+#endif
 #ifdef KOZA_USB_CAPTURE_STATS
     capture_stats_reset(r->wValue == 1 ? session_id : 0);
 #endif
