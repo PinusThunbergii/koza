@@ -39,6 +39,19 @@ static void spin(uint32_t loops) {
     }
 }
 
+// Diagnostic trail: why the switch chose what it chose, at a few RAM
+// addresses that the next start may leave alone, read back through the bench.
+enum { TRAIL_MAGIC = 0x4b5a4231u }; // "1BZK"
+// Fixed RAM below the switch's stack: the switch has no .bss.
+#define trail ((volatile uint32_t *)0x20005c00u)
+static void leave_trail(void) {
+    static const uint32_t at[] = {0x2001fff0u, 0x20023f00u, 0x20026f00u, 0x20012000u};
+    trail[0] = TRAIL_MAGIC;
+    for (unsigned a = 0; a < sizeof at / sizeof at[0]; a++)
+        for (unsigned i = 0; i < 8; i++)
+            REG(at[a] + 4 * i) = trail[i];
+}
+
 static bool key_held(void) {
 #ifdef SWITCH_NO_KEY
     return false;
@@ -51,10 +64,14 @@ static bool key_held(void) {
     PAD_UP = up | 0x10u;
     spin(20000);
     unsigned low = 0;
+    trail[3] = GPIO_IN;
     for (unsigned i = 0; i < 16; i++) {
         low += !(GPIO_IN & 0x10u);
         spin(2000);
     }
+    trail[2] = low;
+    trail[5] = mux;
+    trail[6] = REG(0x40000008u); // CMU PCLK_ENABLE
     PAD_UP = up;
     PAD_DOMAIN = domain;
     PAD_MUX = mux;
@@ -114,13 +131,21 @@ void switch_main(void) {
     uint32_t *words = (uint32_t *)&h;
     for (unsigned i = 0; i < sizeof h / 4; i++)
         words[i] = from[i];
-    bool ok = !key && !attempt && koza_header_valid(&h);
+    // The image is checked whatever the key and the attempt bit say, so that
+    // the trail records it; copying it costs the stock firmware nothing.
+    const bool header_ok = koza_header_valid(&h);
+    bool ok = header_ok;
     if (ok) {
         uint32_t *to = (uint32_t *)h.load;
         for (uint32_t i = 0; i < h.length / 4; i++)
             to[i] = from[sizeof h / 4 + i];
         ok = h.crc == koza_crc32(0, (const uint8_t *)h.load, h.length);
     }
+    trail[1] =
+        (uint32_t)attempt | (uint32_t)key << 1 | (uint32_t)header_ok << 2 | (uint32_t)ok << 3;
+    trail[4] = h.magic;
+    trail[7] = boot_mode();
+    leave_trail();
     if (switch_decide(key, attempt, ok) == SWITCH_KOZA) {
         // Koza clears ATTEMPT once it is healthy; a hang before that ends in
         // the watchdog reset, and the next start goes to stock.

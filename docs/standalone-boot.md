@@ -120,9 +120,16 @@ Step 2, Dec 19, with consent:
   of stock copy B. Markers and slot A untouched; T1 at power-on is stock.
 - The switch in flash, started from a RAM session, copies and starts
   Koza. It runs cleanly and marks itself healthy (log bring-up.md).
-- The switch's transition into stock is not checked (the "attempt" marker or
-  a held key). From the bench loader stock did not come up. The fallback path
-  in step 3 depends on this transition.
+- The switch's transition into stock is checked from the bench loader and on
+  real starts.
+
+Step 3, Dec 20, with consent: marker BBBB at 0x5004, the loader starts
+the switch. Now every start goes like this: switch → Koza attempt →
+Koza does not bring up USB from a cold start → reset → stock. T1 works as
+stock. Undo without erasing: `koza_flash.py --boot-a`.
+
+Next, Koza needs a cold start: USB PLL and system clock, ISPI, USB
+PHY, power and codec without the stock firmware (log bring-up.md).
 
 ## Open questions
 

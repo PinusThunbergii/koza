@@ -319,6 +319,37 @@ static void standalone(uint32_t began, bool audio) {
 }
 #endif
 
+#ifdef KOZA_STANDALONE
+// Diagnostic trail for starts without the bench: the stage reached, then at
+// the end the whole report, in RAM that the next start leaves alone (the
+// stock firmware kept 0x20026e00-0x20026f1f on T1); the bench reads it from its loader.
+#define TRAIL ((volatile uint32_t *)0x20026c00u) // 108 words, below the switch trail at 0x20026f00
+enum { TRAIL_MAGIC = 0x4b5a4b31u };              // "1KZK"
+static void stage(uint32_t n) {
+    TRAIL[0] = TRAIL_MAGIC;
+    TRAIL[1] = n;
+}
+// At entry: the CMU words and the USB core's ID and config, to compare the
+// state the update loader leaves with the bench loader's.
+static void snapshot(void) {
+    for (unsigned i = 0; i < 64; i++)
+        TRAIL[32 + i] = *(volatile const uint32_t *)(0x40000000u + 4 * i);
+    static const uint16_t usb[] = {0x000, 0x008, 0x00c, 0x010, 0x040, 0x044,
+                                   0x048, 0x04c, 0x800, 0x804, 0x808, 0xe00};
+    for (unsigned i = 0; i < sizeof usb / sizeof usb[0]; i++)
+        TRAIL[96 + i] = *(volatile const uint32_t *)(0x40180000u + usb[i]);
+}
+static void trail_report(void) {
+    const volatile uint32_t *r = (const volatile uint32_t *)&koza_report;
+    for (unsigned i = 0; i < sizeof koza_report / 4; i++)
+        TRAIL[2 + i] = r[i];
+}
+#else
+static void stage(uint32_t n) {
+    (void)n;
+}
+#endif
+
 static void serve(uint32_t until_ms, bool audio) {
     const uint32_t began = port_ms(), gate_at = began + GATE_MS;
     bool open = false;
@@ -360,8 +391,12 @@ static bool run(void) {
         koza_report.usb = 1;
         return false;
     }
+    stage(3);
     const struct engine_config start = config();
-    const bool audio = t1_analog_begin(OUTPUT) && engine_start(&start);
+    const bool analog = t1_analog_begin(OUTPUT);
+    stage(analog ? 4 : 0x14);
+    const bool audio = analog && engine_start(&start);
+    stage(audio ? 5 : 0x15);
     // On a failed start, stay connected long enough for the host to read the
     // counters, which carry the fault codes.
     serve(audio ? KOZA_SESSION_MS : port_ms() + REPORT_MS, audio);
@@ -411,6 +446,10 @@ __attribute__((section(".entry"))) void koza_usb_main(void) {
     boot_mode_change(BOOT_ATTEMPT, 0);
     watchdog_start();
 #endif
+#ifdef KOZA_STANDALONE
+    snapshot();
+#endif
+    stage(1);
     port_begin();
     koza_report = (struct headset_report){.magic = HEADSET_MAGIC};
 #ifdef KOZA_HEADSET_MEMTEST
@@ -419,6 +458,7 @@ __attribute__((section(".entry"))) void koza_usb_main(void) {
     // The key needs its pull-up and the LEDs their outputs. Without the
     // loader's pad state, run without them.
     const bool pads = t1_begin(ports);
+    stage(pads ? 2 : 0x12);
     koza_report.level = pads ? START_LEVEL : NO_PADS;
     if (pads)
         show_level();
@@ -440,6 +480,8 @@ __attribute__((section(".entry"))) void koza_usb_main(void) {
         report();
 #ifdef KOZA_STANDALONE
     // The session ended on a fault: start the stock firmware on this power-up.
+    stage(6);
+    trail_report();
     boot_mode_change(BOOT_ATTEMPT, 0);
     chip_reset();
 #endif

@@ -188,3 +188,50 @@ loader with bit 31 set, it left T1 on the loader's USB device, and a replug
 was needed. The stock firmware may not start from that state. From the update
 loader at power-up it is still untested.
 
+## Boot through the switch — 2026-12-20
+
+With the user's consent, `koza_flash.py --boot-b` erased the marker sector
+0x5000 (all `FF` in the factory dump; only 0x5004 had been zeroed since) and
+wrote `BBBB` at 0x5004. 0x4004 stays 0, so the update loader now starts slot
+B, the switch. `--boot-a` undoes this without an erase: it programs 0x5004
+back to zeros.
+
+Before that, both of the switch's exits were tested from the download loader.
+Bit 31 cleared: Koza ran cleanly. Bit 31 set: stock came up in 0.5 s. A direct
+jump to slot A at +0x10 also came up in 0.5 s. The earlier "hang" came from
+the old in-place switch, which was still running when the watch ended.
+
+At every start through the update loader (soft reset or power cycle), T1
+ends up in the stock firmware. Two RAM trails show why. The switch writes one
+at 0x20026f00. Standalone Koza writes one at 0x20026c00: the stage it reached
+and, at the end, its report. The stock firmware leaves both alone, and the
+bench reads them back from its loader.
+
+1. The switch starts Koza and sets bit 31. In the trail, the key reads up
+   (GPIO_IN 0x1d0, 0 of 16 samples low), the header and the CRC pass, and
+   PAD_MUX is 0x00ffffff.
+2. Koza passes the pad check (level 2), but `port_start` fails (`usb` = 1).
+3. Koza sets bit 31 and resets the chip. The switch sees bit 31 set, starts
+   stock and clears it.
+
+So the fallback works on real starts. Koza does not yet start cold.
+
+At entry, the CMU differs from the bench loader's state as follows (the
+update loader's value first):
+
+- SYS_CLK (+0x60): 0x42 against 0x000c2162. The bench loader has set
+  PU_PLLUSB, EN_PLLUSB, EN_CLK_USB48M, SEL_PLL_SYS and RSTN_DIV_SYS.
+- I2C_CLK (+0x74): LOCK_PLLUSB (bit 26) set only after the bench loader.
+- SYS_DIV (+0xa8): 0x230 against 0x2b1, that is SEL_USB_SRC 0 against 2
+  (PLL 48M) and CFG_DIV_SYS 0 against 1.
+- USB core: unconfigured after the update loader, as expected.
+- The module clock enables (+0x00 to +0x1c) are the same.
+
+After the update loader, the CPU and USB run from the 24 MHz crystal, and the
+USB PLL is off. On the bench path, the stock firmware has always run before
+Koza and left the PHY, PMU and codec set up. The reset and the download
+loader keep that state, and Koza's baseline checks expect it. A cold start
+must set up all of it: USB PLL and system clock, the ISPI controller, the USB
+PHY (the SDK's full-speed `usbphy_open`: PHY registers 0x01, 0x06 to 0x09 on
+chip select 2), the PMU supplies and the codec.
+
