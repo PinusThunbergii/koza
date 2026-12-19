@@ -316,8 +316,10 @@ of the T1 unit's calibration record, for example `KOZAa0fd56f6`. It must stay
 unchanged for two reasons: on a bus reset the host rereads the serial
 number and treats the device as new if it changed, and PipeWire uses it to name
 nodes and store volume. On T1 the mic volume set through PipeWire
-(`wpctl set-volume`) in one session was restored in the next. Volume
-written bypassing PipeWire (`koza_ctl.py mic`) is not remembered by it.
+in one session was restored in the next. `koza_ctl.py mic`, when PipeWire
+is running, sets the volume through the PipeWire node (`wpctl`), so it is also
+kept; without PipeWire it writes to ALSA directly. Volume written to ALSA
+bypassing PipeWire is not remembered by it.
 
 **Diagnostic image `headset_peek`** (and `_dry`) adds HID report 4:
 reading and writing codec words (0x40300000–0x4030ffff), the first CMU words, the

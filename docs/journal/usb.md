@@ -1159,3 +1159,9 @@ device and WirePlumber started the microphone at 100 % (+20 dB). A volume
 written to the ALSA control directly (`koza_ctl.py mic 0`) was not kept by
 WirePlumber; one set through it (`wpctl set-volume … 0.5`, +1 dB on the
 control) came back in the next session.
+`koza_ctl.py mic` now goes through WirePlumber when it runs: it finds the
+Koza source in `pw-dump` and calls `wpctl` with the cubic volume of the
+requested dB below the control's +20 dB top. On T1 (two 20 s sessions)
+−10, +10, −40, mute, unmute and 0 dB read back exactly from ALSA, and the
+next session started at 0 dB. The mute made the client exit 1 for its zero
+run, as expected.
