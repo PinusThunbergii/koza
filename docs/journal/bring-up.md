@@ -106,3 +106,22 @@ The report words at 0x200063F0 are the pre/post SysTick values, nominal elapsed 
 ### Manual EQ wake · 2026-12-16 10:27
 
 With the operator pressing EQ, wake.bin returned 0xB0000001 and one IRQ9 after three full timer periods (IRQ-04). The last WFI interval spanned 3,322,505 cycles, ending before the next SysTick. Register checks passed and USB Audio returned at 480 Mbit/s with playback and capture registered. Power consumption and wake latency remain unmeasured.
+
+## Boot primitives for a flash switch — 2026-12-19
+
+A 116-byte position-independent payload run from the download loader's RAM
+(code with sp = 0 at 0x20020000), one run per loader session because a
+second run in the same session timed out. Results were read from where the
+chip went after its reset (USB product id), so no session had to return.
+
+| Payload | Result |
+|---|---|
+| boot mode bit 7 by the SDK's BEST3005 formula, global reset | download loader (`0101`), back to stock after 5.4 s |
+| watchdog LOAD 16000, CONTROL 3 | reset about 2.0 s after RUN, stock |
+| bit 7, then watchdog | reset at 2.0 s, download loader |
+| bit 31 cleared, watchdog, stock boot, then "bit 31 set? → bit 7 + reset" | stock: bit clear |
+| bit 31 set, watchdog, stock boot, same check | download loader: bit kept |
+
+A replug in between showed no download loader at power-up, confirming the
+bench's eFuse reading that USB download needs a live firmware. Payload and
+logs: bench `boot_probe/`.
