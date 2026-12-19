@@ -30,6 +30,8 @@ _Static_assert(sizeof(struct koza_image_header) == 32, "header layout");
 
 // CRC-32 (IEEE, reflected, as zlib.crc32): start with 0.
 uint32_t koza_crc32(uint32_t crc, const uint8_t *data, size_t length);
+// The header alone is usable: its CRC, and a payload that fits the image RAM.
+bool koza_header_valid(const struct koza_image_header *header);
 // The header and the payload that follows it are a usable image.
 bool koza_image_valid(const struct koza_image_header *header, const uint8_t *payload);
 

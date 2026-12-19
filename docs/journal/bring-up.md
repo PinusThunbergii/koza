@@ -152,3 +152,39 @@ the second coefficient bank (+0x3200), switching IIR_A off and on, and halving
 stage 0's numerator (−6 dB). The cause is open. The filter is now off by
 default; `koza_ctl.py hum on` still enables it.
 
+## Switch and Koza in flash — 2026-12-19
+
+With the user's consent, the bench tool `koza_flash.py` (usbval) wrote two
+things to flash. The Koza image went to 0x51000, into free flash. The switch
+went to 0x2e000, after erasing the first sector of the factory copy in slot B.
+The slot markers (both 0) and slot A were not touched, so the update loader
+still starts the patched stock firmware. Every write was checked before and
+after against the backup. The tool writes 16-byte pages and finished in 24 s.
+
+The update loader does not start the switch yet. For these tests a RAM stub,
+run from the download loader, cleared boot mode bit 31 and jumped to
+0x0c02e011:
+
+- The first switch ran in place from flash. The first instruction fetches
+  were very slow from the download loader, and it took 15 s to hand over. The
+  switch now copies itself to 0x20005000 and runs there, and Koza enumerates
+  0.8 s after the jump.
+- Koza then stopped on fault 68, with audio blocks arriving 5.7 times too
+  slowly. The cause was a stale `koza_flash.bin`: CMake did not rebuild it,
+  because its rule depended on the target, not on the file. It still held the
+  17:54 build, with the hum filter on from the start. The rule now depends on
+  the file, and `check-usb.sh` compares the payload with
+  `headset_standalone.bin`.
+- With the current image: RX every 40 ms, TX 1000 blocks/s, no faults, the
+  transparency key level at 2, and still running past the 10 s limit for
+  becoming healthy.
+
+The switch now also disables and clears every NVIC interrupt and stops SysTick
+before it starts Koza, as the bench guard does. Whatever started the switch
+may have left its own handlers enabled.
+
+Open: the switch's jump to stock (0x0c006011). Tried once from the download
+loader with bit 31 set, it left T1 on the loader's USB device, and a replug
+was needed. The stock firmware may not start from that state. From the update
+loader at power-up it is still untested.
+

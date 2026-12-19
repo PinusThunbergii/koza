@@ -218,6 +218,8 @@ done
 cp build/headset/flash_switch.{elf,bin} build/headset/koza_flash.bin "$out/"
 arm-none-eabi-size "$out/flash_switch.elf"
 python3 tools/flash_image.py --check "$out/koza_flash.bin"
+# The flash image must wrap the current standalone build, not an older one.
+cmp <(tail -c +33 "$out/koza_flash.bin") "$out/headset_standalone.bin"
 # headset.ld's RAM region ends at 0x20018000, where the RX slots start.
 arm-none-eabi-nm "$out/headset.elf" | grep ' D koza_report$'
 
