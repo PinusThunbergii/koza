@@ -4,6 +4,13 @@
 // DRE enable bits. Facts: docs/codec-interface.md sections 3 and 5.
 #include <stdbool.h>
 
+// CRC-32 of the bench unit's calibration record (bytes 8-39), as stored in
+// its bytes 4-7. Identifies the unit without copying the record. A
+// simulation passes its own synthetic record's CRC.
+#ifndef T1_UNIT_CRC
+#define T1_UNIT_CRC 0xa0fd56f6u
+#endif
+
 // The 40-byte record at 0x3C07D000 is valid and is this unit's record.
 // Without that match the words below must not be applied.
 bool t1_dre_unit(void);

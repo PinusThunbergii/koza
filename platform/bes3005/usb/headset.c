@@ -7,6 +7,7 @@
 #include "../engine.h"
 #include "analog.h"
 #include "button.h"
+#include "dre.h"
 #include "capture.h"
 #include "gesture.h"
 #include "headset.h"
@@ -64,18 +65,25 @@ void headset_volume(uint32_t q15) {
         (void)engine_dac_gain(dac_word);
 }
 
-static bool serial_held; // cleared before each connect
+static void hex(uint16_t *out, uint32_t word) {
+    for (int shift = 28; shift >= 0; shift -= 4)
+        *out++ = (uint16_t)"0123456789abcdef"[(word >> shift) & 15u];
+}
 
-const uint16_t *headset_string(bool live) {
+const uint16_t *headset_serial(void) {
+    // "KOZA" and the unit's calibration CRC: the same in every session, so the
+    // host keeps the device's name and its stored volumes.
+    static uint16_t serial[1 + 12] = {0x0300u | 26u, 'K', 'O', 'Z', 'A'};
+    hex(&serial[5], T1_UNIT_CRC);
+    return serial;
+}
+
+const uint16_t *headset_counters(void) {
     // String descriptor: fourteen space-separated hex words, see headset.h.
     // bLength is one byte: 2 * (1 + 14 * 9 - 1) = 252 bytes fit.
     enum { WORDS = 14 };
     _Static_assert(2 * (1 + WORDS * 9 - 1) <= 255, "string descriptor length");
-    static uint16_t live_text[1 + WORDS * 9], serial[1 + WORDS * 9];
-    if (!live && serial_held)
-        return serial;
-    uint16_t *const text = live ? live_text : serial;
-    serial_held |= !live;
+    static uint16_t text[1 + WORDS * 9];
     struct engine_stats st;
     engine_stats(&st);
     const uint32_t words[WORDS] = {
@@ -95,8 +103,8 @@ const uint16_t *headset_string(bool live) {
         (koza_report.media & 0xffffu) << 16 | (koza_report.taps & 0xffu) << 8 | koza_report.level};
     unsigned n = 1;
     for (unsigned w = 0; w < WORDS; w++) {
-        for (int shift = 28; shift >= 0; shift -= 4)
-            text[n++] = (uint16_t)"0123456789abcdef"[(words[w] >> shift) & 15u];
+        hex(&text[n], words[w]);
+        n += 8;
         if (w + 1 < WORDS)
             text[n++] = ' ';
     }
@@ -320,17 +328,16 @@ static bool run(void) {
     const struct engine_config start = config();
     const bool audio = t1_analog_begin(OUTPUT) && engine_start(&start);
     // On a failed start, stay connected long enough for the host to read the
-    // serial number, which carries the fault codes.
+    // counters, which carry the fault codes.
     serve(audio ? KOZA_SESSION_MS : port_ms() + REPORT_MS, audio);
     // Leave the bus before the teardown so the host never sees a stalled device.
     port_connect(false);
     return true;
 }
 
-// Reconnect once more so the host reads the final counters as the serial number.
+// Reconnect once more so the host can read the final counters.
 static void report(void) {
     wait_ms(250);
-    serial_held = false;
     port_connect(true);
     serve(port_ms() + REPORT_MS, false);
     port_connect(false);

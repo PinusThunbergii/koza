@@ -3,13 +3,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-// CRC-32 of the bench unit's calibration record (bytes 8-39), as stored in
-// its bytes 4-7. Identifies the unit without copying the record. A
-// simulation passes its own synthetic record's CRC.
-#ifndef T1_UNIT_CRC
-#define T1_UNIT_CRC 0xa0fd56f6u
-#endif
-
 static volatile uint32_t *const codec = (volatile uint32_t *)0x40300000u;
 static const volatile uint8_t *const record = (const volatile uint8_t *)0x3c07d000u;
 
