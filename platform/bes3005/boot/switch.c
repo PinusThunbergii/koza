@@ -8,13 +8,16 @@
 #include <stdint.h>
 
 #ifndef SWITCH_STOCK_ENTRY
-// Slot A's entry through the execute alias: image start + the 32-byte header,
-// the SDK convention. To be confirmed before this image goes to flash.
-#define SWITCH_STOCK_ENTRY 0x0c006021u
+// Slot A's entry through the execute alias: image start + the 16-byte
+// header, as both stock slots and the update loader itself are laid out (T1).
+#define SWITCH_STOCK_ENTRY 0x0c006011u
 #endif
 enum {
     FLASH_DATA = 0x3c000000u,
     KOZA_OFFSET = 0x51000u,
+    // Our own stack, below Koza's RAM, so that copying Koza cannot overwrite
+    // the stack the update loader left, wherever that is.
+    SWITCH_STACK = 0x20006000u,
 };
 #define REG(a) (*(volatile uint32_t *)(a))
 #define PAD_MUX REG(0x4000d004u)
@@ -26,7 +29,6 @@ struct boot_struct {
     uint32_t magic;
     uint16_t security, version;
     uint32_t reserved, build_info;
-    uint32_t more[4];
 };
 // The update loader checks only the magic (T1).
 __attribute__((section(".boot_struct"), used)) static const struct boot_struct header = {
@@ -64,8 +66,18 @@ __attribute__((noreturn)) static void jump(uint32_t entry, uint32_t stack) {
     }
 }
 
-__attribute__((noreturn)) void koza_switch(void);
-__attribute__((section(".switch_entry"), noreturn, used)) void koza_switch(void) {
+__attribute__((noreturn, used)) void switch_main(void);
+void koza_switch(void);
+
+// The entry, right after the header: move to our own stack, then decide.
+__attribute__((section(".switch_entry"), naked, noreturn, used)) void koza_switch(void) {
+    __asm volatile("ldr r0, =%c0\n"
+                   "msr msp, r0\n"
+                   "b switch_main\n"
+                   ".ltorg\n" ::"i"(SWITCH_STACK));
+}
+
+void switch_main(void) {
     const bool attempt = boot_mode() & BOOT_ATTEMPT;
     const bool key = key_held();
     const struct koza_image_header *h =

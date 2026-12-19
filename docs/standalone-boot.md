@@ -116,11 +116,13 @@ Step 1:
 
 ## Open questions
 
-- **Slot entry address.** By SDK convention it is the slot start + 0x20, right
-  after the 32-byte header. The most accurate way to find out is the first ~48 bytes of slots
-  A and B. They are part of the stock firmware, so read them only with consent.
+- **Slot entry address** — closed Dec 19. The first 48 bytes of slots A
+  and B were read: a 16-byte header, code from +0x10, as with the loader at address 0. The switch
+  entry is now 0x0c02e010, and the jump into stock is to 0x0c006011.
+  At first I assumed a 32-byte header, and such a switch would not have
+  started from flash.
 - **State after the update loader.** Which clocks, USB power and
   pads it leaves. So far Koza has only started after the stock
   firmware, which had already enabled all of this.
-- **Boot register on BEST3005.** The SDK writes a value into it shifted
-  by 2 bits; the meaning is still unclear, to be checked by reading on T1.
+- **Boot register on BEST3005** — closed: a write lands 2 bits higher
+  than it reads (T1, codec-interface.md section 10).

@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "build/usb"
 FLASHX, FLASH, SIZE = 0x0C000000, 0x3C000000, 0x80000
 SLOT_B, KOZA = 0x2E000, 0x51000
-STOCK_ENTRY = FLASHX + 0x6020
+STOCK_ENTRY = FLASHX + 0x6010
 RAM = 0x20000000
 LOADER = {0x04: 0xFFFFFF, 0x08: 0x3F, 0x2C: 0xC0}  # pads as the loader leaves them
 
@@ -67,7 +67,7 @@ class Board:
     def run(self):
         self.cpu.reg_write(UC_ARM_REG_SP, RAM + 0x27000)
         self.cpu.reg_write(UC_ARM_REG_LR, 0xFFFFFFFF)
-        self.cpu.emu_start((FLASHX + SLOT_B + 0x20) | 1, 0, count=20_000_000)
+        self.cpu.emu_start((FLASHX + SLOT_B + 0x10) | 1, 0, count=20_000_000)
         assert self.result, "switch did not hand over"
         assert self.pads == LOADER, f"pads not restored: {self.pads}"
         return self.result
