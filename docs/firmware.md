@@ -310,6 +310,24 @@ No more words fit: the string descriptor length is set by one
 byte, checked by `_Static_assert`. The same report sits in memory in
 `koza_report` and is available to the simulation after the session.
 
+The serial number (string 4) is built on the first read after connection and
+does not change until reconnection: on a bus reset the host rereads
+the serial number and, if it changed, treats the device as new firmware and
+reconnects it along with the sound card. Live counters are served by string 5;
+no descriptor refers to it; the bench reads it directly.
+
+Because of the counters in the serial number, PipeWire sees each session as a new
+device (the serial number is part of the node name) and sets its volume to the
+default, for the microphone 100 %, that is +20 dB. For permanent firmware
+the serial number must be made constant, and the counters kept in string 5.
+
+**Diagnostic image `headset_peek`** (and `_dry`) adds HID report 4:
+reading and writing codec words (0x40300000–0x4030ffff), the first CMU words, the
+GPIO output word (LEDs, for marking segments while listening) and, at address
+0x50000000 | page << 10 | register << 2, analog registers: reading any
+on pages 0 and 1, writing only the mic words p0 0x66, 0x67 and p1 0x73,
+0x79. The tool is `tools/koza_peek.py`. Working images have no report 4.
+
 ## Builds
 
 CMake builds all images, target `headset_images`. It is run by
@@ -322,6 +340,7 @@ CMake builds all images, target `headset_images`. It is run by
 | `headset_out_dry` | Same, but the output does not open. For quiet checks on the T1 |
 | `headset_long_dry`, `headset_soak_dry` | Like `headset_out_dry`, but with 5- and 30-minute sessions |
 | `headset_music` | Like `headset_out`, but with a 10-minute session: for listening from a regular player |
+| `headset_peek`, `_dry` | Diagnostics: register access over HID report 4, 5-minute session |
 | `headset_latency`, `_dry` | Diagnostics: a schedule of filter modes for measuring latency on the desk |
 | `headset_ab`, `_dry` | Diagnostics: A/B listening to filters |
 
@@ -359,7 +378,9 @@ Builds differ by macros: `KOZA_HEADSET_OUTPUT`, `KOZA_GATE_MS`,
 | `boards/kz-t1/dre.c`, `calibration.c` | board | DRE words of this unit, calibration check by CRC |
 | `boards/kz-t1/pads.c`, `io.c` | board | Pads, key, LED |
 | `core/volume.c`, `mic_pcm.h`, `button.c`, `gesture.c`, `equalizer.c`, `rx_rate.h`, `tx_rate.h` | core | Pure logic without registers, with host tests |
-| `tools/koza_ctl.py` | host | Reading and selecting the equalizer preset and transparency level via hidraw |
+| `tools/koza_ctl.py` | host | Equalizer preset, transparency level and hum filter over hidraw; mic volume over ALSA |
+| `tools/koza_peek.py` | host | Reading and writing registers in the `headset_peek` image |
+| `core/mic_pcm.h`, `core/mic_filter.c` | core | Mic volume during conversion to PCM16; hum filter stages |
 
 ## Not yet done
 
