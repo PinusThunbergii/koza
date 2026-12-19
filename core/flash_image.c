@@ -12,7 +12,7 @@ uint32_t koza_crc32(uint32_t crc, const uint8_t *data, size_t length) {
     return ~crc;
 }
 
-bool koza_image_valid(const struct koza_image_header *h, const uint8_t *payload) {
+bool koza_header_valid(const struct koza_image_header *h) {
     if (h->magic != KOZA_IMAGE_MAGIC || h->version != KOZA_IMAGE_VERSION)
         return false;
     if (h->header_crc != koza_crc32(0, (const uint8_t *)h, 28))
@@ -26,7 +26,11 @@ bool koza_image_valid(const struct koza_image_header *h, const uint8_t *payload)
         return false;
     if (h->stack <= KOZA_IMAGE_RAM_LOW || h->stack > KOZA_IMAGE_RAM_HIGH || h->stack % 8)
         return false;
-    return h->crc == koza_crc32(0, payload, h->length);
+    return true;
+}
+
+bool koza_image_valid(const struct koza_image_header *h, const uint8_t *payload) {
+    return koza_header_valid(h) && h->crc == koza_crc32(0, payload, h->length);
 }
 
 enum switch_action switch_decide(bool key_held, bool attempt, bool image_ok) {

@@ -249,7 +249,8 @@ if(CMAKE_CROSSCOMPILING AND KOZA_TINYUSB_DIR)
     add_custom_command(OUTPUT koza_flash.bin
         COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/tools/flash_image.py
             $<TARGET_FILE:headset_standalone.elf> headset_standalone.bin koza_flash.bin
-        DEPENDS headset_standalone_bin ${CMAKE_CURRENT_SOURCE_DIR}/tools/flash_image.py VERBATIM)
+        DEPENDS headset_standalone_bin ${CMAKE_CURRENT_BINARY_DIR}/headset_standalone.bin
+            ${CMAKE_CURRENT_SOURCE_DIR}/tools/flash_image.py VERBATIM)
     add_custom_target(koza_flash_bin DEPENDS koza_flash.bin)
     add_dependencies(headset_images koza_flash_bin)
     headset_image(headset_out_dry 20000 KOZA_HEADSET_OUTPUT KOZA_GATE_MS=1000000u)

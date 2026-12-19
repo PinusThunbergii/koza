@@ -113,6 +113,16 @@ Step 1:
   returned to stock by itself (log bring-up.md).
 - Not checked: starting Koza after the update loader, without the bench. Currently
   Koza relies on the bench's download loader having set up clocks, USB PHY and pins.
+  If the host does not configure it within 10 s, the watchdog returns the chip to stock.
+
+Step 2, Dec 19, with consent:
+- Written: Koza from 0x51000; the switch at 0x2e000, in place of the first sector
+  of stock copy B. Markers and slot A untouched; T1 at power-on is stock.
+- The switch in flash, started from a RAM session, copies and starts
+  Koza. It runs cleanly and marks itself healthy (log bring-up.md).
+- The switch's transition into stock is not checked (the "attempt" marker or
+  a held key). From the bench loader stock did not come up. The fallback path
+  in step 3 depends on this transition.
 
 ## Open questions
 

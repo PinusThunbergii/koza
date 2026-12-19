@@ -40,6 +40,9 @@ static void spin(uint32_t loops) {
 }
 
 static bool key_held(void) {
+#ifdef SWITCH_NO_KEY
+    return false;
+#endif
     // GPIO4 as a GPIO with its pull-up, as Koza sets it, then put back what
     // the loader left, so the stock firmware starts in the state it expects.
     const uint32_t mux = PAD_MUX, domain = PAD_DOMAIN, up = PAD_UP;
@@ -58,6 +61,19 @@ static bool key_held(void) {
     return low == 16;
 }
 
+// Whatever started the switch may have left interrupts enabled, with its own
+// handlers: the bench's download loader runs its USB this way. Koza polls and
+// enables nothing, and must not share the hardware with those handlers.
+static void quiet(void) {
+    __asm volatile("cpsid i");
+    for (unsigned i = 0; i < 8; i++) {
+        REG(0xe000e180u + 4 * i) = 0xffffffffu; // NVIC ICER: disable
+        REG(0xe000e280u + 4 * i) = 0xffffffffu; // NVIC ICPR: clear pending
+    }
+    REG(0xe000e010u) = 0; // SysTick off
+    __asm volatile("dsb\nisb\ncpsie i");
+}
+
 __attribute__((noreturn)) static void jump(uint32_t entry, uint32_t stack) {
     if (stack)
         __asm volatile("msr msp, %0" ::"r"(stack));
@@ -69,30 +85,49 @@ __attribute__((noreturn)) static void jump(uint32_t entry, uint32_t stack) {
 __attribute__((noreturn, used)) void switch_main(void);
 void koza_switch(void);
 
-// The entry, right after the header: move to our own stack, then decide.
+// The entry, right after the header: move to our own stack, copy the rest of
+// the switch to RAM (switch.ld) and continue there.
 __attribute__((section(".switch_entry"), naked, noreturn, used)) void koza_switch(void) {
     __asm volatile("ldr r0, =%c0\n"
                    "msr msp, r0\n"
-                   "b switch_main\n"
+                   "ldr r0, =__switch_flash\n"
+                   "ldr r1, =__switch_ram\n"
+                   "ldr r2, =__switch_ram_end\n"
+                   "1: cmp r1, r2\n"
+                   "bhs 2f\n"
+                   "ldr r3, [r0], #4\n"
+                   "str r3, [r1], #4\n"
+                   "b 1b\n"
+                   "2: ldr r0, =switch_main\n"
+                   "bx r0\n"
                    ".ltorg\n" ::"i"(SWITCH_STACK));
 }
 
 void switch_main(void) {
     const bool attempt = boot_mode() & BOOT_ATTEMPT;
     const bool key = key_held();
-    const struct koza_image_header *h =
-        (const struct koza_image_header *)(FLASH_DATA + KOZA_OFFSET);
-    const uint8_t *payload = (const uint8_t *)(h + 1);
-    if (switch_decide(key, attempt, koza_image_valid(h, payload)) == SWITCH_KOZA) {
+    // Flash is read once, in words: the header, then the payload straight to
+    // its load address; the payload CRC is computed over the RAM copy. Flash
+    // reads were slow from the bench's download loader (14 s for byte reads).
+    const uint32_t *from = (const uint32_t *)(FLASH_DATA + KOZA_OFFSET);
+    struct koza_image_header h;
+    uint32_t *words = (uint32_t *)&h;
+    for (unsigned i = 0; i < sizeof h / 4; i++)
+        words[i] = from[i];
+    bool ok = !key && !attempt && koza_header_valid(&h);
+    if (ok) {
+        uint32_t *to = (uint32_t *)h.load;
+        for (uint32_t i = 0; i < h.length / 4; i++)
+            to[i] = from[sizeof h / 4 + i];
+        ok = h.crc == koza_crc32(0, (const uint8_t *)h.load, h.length);
+    }
+    if (switch_decide(key, attempt, ok) == SWITCH_KOZA) {
         // Koza clears ATTEMPT once it is healthy; a hang before that ends in
         // the watchdog reset, and the next start goes to stock.
         boot_mode_change(BOOT_ATTEMPT, 0);
-        uint32_t *to = (uint32_t *)h->load;
-        const uint32_t *from = (const uint32_t *)payload;
-        for (uint32_t i = 0; i < h->length / 4; i++)
-            to[i] = from[i];
+        quiet();
         watchdog_start();
-        jump(h->entry, h->stack);
+        jump(h.entry, h.stack);
     }
     if (attempt)
         boot_mode_change(0, BOOT_ATTEMPT);

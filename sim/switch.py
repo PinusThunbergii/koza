@@ -38,10 +38,13 @@ class Board:
         self.cpu.mmio_map(0x40001000, 0x1000, self.gpio_read, None, lambda *a: None, None)
         self.cpu.mmio_map(0x40002000, 0x1000, lambda u, o, s, d: self.wdt.get(o, 0), None,
                           lambda u, o, s, v, d: self.wdt.__setitem__(o, v), None)
+        # NVIC and SysTick: written by the switch, never read back.
+        self.cpu.mmio_map(0xE000E000, 0x1000, lambda u, o, s, d: 0, None, lambda *a: None, None)
         self.cpu.mmio_map(0x4000D000, 0x1000, lambda u, o, s, d: self.pads.get(o, 0), None,
                           lambda u, o, s, v, d: self.pads.__setitem__(o, v), None)
         self.cpu.hook_add(UC_HOOK_CODE, self.stop, begin=STOCK_ENTRY, end=STOCK_ENTRY)
-        self.cpu.hook_add(UC_HOOK_CODE, self.stop, begin=RAM, end=RAM + 0x28000)
+        # Koza runs from 0x20006000 up; the switch itself copies its code to 0x20005000.
+        self.cpu.hook_add(UC_HOOK_CODE, self.stop, begin=RAM + 0x6000, end=RAM + 0x28000)
         self.result = None
 
     def cmu_read(self, uc, offset, size, data):
