@@ -41,7 +41,8 @@ uint32_t headset_transparency(void);
 // 1 on, 0 off. On from the start; a request is applied on the next poll.
 void headset_set_filter(uint32_t on);
 uint32_t headset_filter(void);
-// USB string descriptor HEADSET_STRING, readable while the session runs:
+// USB string descriptor HEADSET_COUNTERS, readable while the session runs and
+// in the short reconnect after it:
 // engine fault, analog fault, RX blocks, TX blocks, underruns (count, capped
 // at 255, | TX block of the last one << 8), dropped
 // frames, TX rate updates, mean playback queue depth, TX step, howl blocks
@@ -49,11 +50,11 @@ uint32_t headset_filter(void);
 // filter variant | equalizer preset << 16, loop count, DAC gain word, and double presses << 24 |
 // holds
 // << 16 | key taps << 8 | transparency level, in hex.
-// HEADSET_STRING is the serial number: the counters as of the host's first
-// read after each connect, then held, because a host bus reset re-reads the
-// serial and treats any change as new firmware, dropping the sound card.
-// HEADSET_LIVE (not referenced by any descriptor) always reads the current
-// counters.
-enum { HEADSET_STRING = 4, HEADSET_LIVE = 5 };
-const uint16_t *headset_string(bool live);
+// No descriptor refers to it; read it by index.
+// HEADSET_SERIAL is the serial number, "KOZA" and the unit's calibration CRC
+// in hex. It never changes: the host keys the device's name and settings on
+// it, and after a bus reset treats a changed serial as new firmware.
+enum { HEADSET_SERIAL = 4, HEADSET_COUNTERS = 5 };
+const uint16_t *headset_serial(void);
+const uint16_t *headset_counters(void);
 #endif

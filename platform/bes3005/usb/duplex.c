@@ -108,7 +108,7 @@ static const tusb_desc_device_t device = {.bLength = sizeof(tusb_desc_device_t),
                                           .iProduct = 1,
 #ifdef KOZA_USB_HEADSET
                                           // Live counters, read by the host at enumeration.
-                                          .iSerialNumber = HEADSET_STRING,
+                                          .iSerialNumber = HEADSET_SERIAL,
 #endif
                                           .bNumConfigurations = 1};
 static const uint8_t config[] = {
@@ -214,8 +214,10 @@ const uint16_t *tud_descriptor_string_cb(uint8_t index, uint16_t lang) {
     if (!index)
         return language;
 #ifdef KOZA_USB_HEADSET
-    if ((index == HEADSET_STRING || index == HEADSET_LIVE) && lang == language[1])
-        return headset_string(index == HEADSET_LIVE);
+    if (index == HEADSET_SERIAL && lang == language[1])
+        return headset_serial();
+    if (index == HEADSET_COUNTERS && lang == language[1])
+        return headset_counters();
 #endif
     return index == 1 && lang == language[1] ? product : NULL;
 }

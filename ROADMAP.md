@@ -24,7 +24,7 @@
 4. **Acceptance 0.1.** 30 minutes of duplex each on Linux and Pixel 7a without dropouts or buffer drift. Linux, output closed: 30 minutes without errors, losses or underruns (2026-12-18, `headset_soak_dry`). Linux through PipeWire (playback and recording as an application does them): 30 minutes without errors, underruns, losses or recording gaps (2026-12-19). 30 cycles of opening and closing streams through PipeWire and 8 USB resets in a row in one session — no errors (2026-12-19). The earlier 1024-frame jumps came from the old bridge firmware and the host side; not yet checked with the output open or on the Pixel 7a.
 5. **Processing.** Noise suppression for recording. A limiter is not needed: the input is 16-bit, equalizer presets do not exceed the input peak (test `equalizer`), DAC gain is at most −7.6 dB, so the digital path does not reach full scale (2026-12-19). The mains hum filter on recording is done: notches at 50/100/150 Hz and an 80 Hz cutoff by the codec filter, hum lines 13–21 dB lower (2026-12-19). In transparency the hum cannot be removed: it bypasses the codec filters, and it is electrical pickup whose level depends on the hand.
 6. **Control.** Settings protocol, HID media keys, gestures. Transparency level, hum filter and mic volume from the host: HID reports 3 and 5, USB control (`tools/koza_ctl.py`, 2026-12-19).
-7. **Permanent installation and app.** A permanent USB serial number: it currently holds session counters, so PipeWire sees a new device each time and does not remember its volume.
+7. **Permanent installation and app.** A permanent USB serial number is done: `KOZA` and the unit's CRC; PipeWire remembers the volume between sessions (2026-12-19).
 
 ## How we test
 

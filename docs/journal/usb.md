@@ -1147,3 +1147,15 @@ after each reset, so the host never re-enumerated Koza as a new device.
 The first client exits 1 because the first reset cut its stream; all eight
 streams after a reset passed. Final counters: no fault, 0 underruns, 0
 dropped frames, 7,497 RX blocks for 300 s.
+
+### Fixed serial number, 2026-12-19
+
+The serial (string 4) is now `KOZA` and the unit's calibration CRC; the
+counters moved to string 5 only, which the bench reads over usbfs. Four
+20 s `headset_out_dry` sessions on T1: the serial read `KOZAa0fd56f6` each
+time and PipeWire named the source `alsa_input.usb-cafe_Koza_Duplex_KOZAa0fd56f6-00.mono-fallback`
+in every session. With the old counter serial every session was a new
+device and WirePlumber started the microphone at 100 % (+20 dB). A volume
+written to the ALSA control directly (`koza_ctl.py mic 0`) was not kept by
+WirePlumber; one set through it (`wpctl set-volume … 0.5`, +1 dB on the
+control) came back in the next session.

@@ -285,9 +285,10 @@ events; they go into different report words.
 
 ## Diagnostics
 
-While a session runs, the USB device serial number is 14 hexadecimal
-words separated by spaces (`headset_string`). The bench client reads them at the start and at the
-end of the session:
+The counters are served by string descriptor 5 (`headset_counters`): 14
+hexadecimal words separated by spaces. No descriptor refers to it;
+it is read by index. The bench reads it at the start of a session and in a short
+reconnect after the end:
 
 | No. | Word |
 |---|---|
@@ -310,16 +311,13 @@ No more words fit: the string descriptor length is set by one
 byte, checked by `_Static_assert`. The same report sits in memory in
 `koza_report` and is available to the simulation after the session.
 
-The serial number (string 4) is built on the first read after connection and
-does not change until reconnection: on a bus reset the host rereads
-the serial number and, if it changed, treats the device as new firmware and
-reconnects it along with the sound card. Live counters are served by string 5;
-no descriptor refers to it; the bench reads it directly.
-
-Because of the counters in the serial number, PipeWire sees each session as a new
-device (the serial number is part of the node name) and sets its volume to the
-default, for the microphone 100 %, that is +20 dB. For permanent firmware
-the serial number must be made constant, and the counters kept in string 5.
+The serial number (string 4, `headset_serial`) is permanent: `KOZA` and the CRC
+of the T1 unit's calibration record, for example `KOZAa0fd56f6`. It must stay
+unchanged for two reasons: on a bus reset the host rereads the serial
+number and treats the device as new if it changed, and PipeWire uses it to name
+nodes and store volume. On T1 the mic volume set through PipeWire
+(`wpctl set-volume`) in one session was restored in the next. Volume
+written bypassing PipeWire (`koza_ctl.py mic`) is not remembered by it.
 
 **Diagnostic image `headset_peek`** (and `_dry`) adds HID report 4:
 reading and writing codec words (0x40300000–0x4030ffff), the first CMU words, the
