@@ -39,7 +39,8 @@ static const uint8_t media_report[] = {
 // Diagnostic register access for finding the codec's IIR coefficient memory.
 // Setting report 4 to {address, value} (little endian) reads the word, or
 // writes the value first when address bit 0 is set; getting report 4 returns
-// {address, word}. Only the codec block and the first CMU words are reachable.
+// {address, word}. Only the codec block, the first CMU words and the GPIO
+// output word (the LEDs, to mark test phases for a listener) are reachable.
 static uint32_t peek_at, peek_word;
 static void peek(const uint8_t *buf) {
     uint32_t at = 0, value = 0;
@@ -49,7 +50,8 @@ static void peek(const uint8_t *buf) {
     }
     const bool write = at & 1u;
     at &= ~3u;
-    if (!((at >= 0x40300000u && at < 0x40310000u) || (at >= 0x40000000u && at < 0x40000100u)))
+    if (!((at >= 0x40300000u && at < 0x40310000u) || (at >= 0x40000000u && at < 0x40000100u) ||
+          at == 0x40001000u))
         return;
     volatile uint32_t *const word = (volatile uint32_t *)at;
     if (write)
