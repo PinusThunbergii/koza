@@ -138,6 +138,7 @@ else()
     add_executable(pcm_test tests/pcm_test.c core/pcm.c)
     add_executable(volume_test tests/volume_test.c core/volume.c)
     add_executable(mic_pcm_test tests/mic_pcm_test.c)
+    add_executable(flash_image_test tests/flash_image_test.c core/flash_image.c)
     add_executable(mic_filter_test tests/mic_filter_test.c core/mic_filter.c)
     target_link_libraries(mic_filter_test PRIVATE m)
     add_executable(eq_demo_test tests/eq_demo_test.c core/eq_demo.c)
@@ -157,7 +158,7 @@ else()
     target_include_directories(calibration_test PRIVATE boards/kz-t1)
     foreach(test_target
         continuity_test
-        eq_demo_test equalizer_test core_test pcm_test volume_test mic_pcm_test mic_filter_test output_test muted_test tone_test cadence_test
+        eq_demo_test equalizer_test core_test pcm_test volume_test mic_pcm_test mic_filter_test flash_image_test output_test muted_test tone_test cadence_test
         tx_rate_test tx_rate441_test calibration_test)
         target_compile_options(${test_target} PRIVATE -fsanitize=address,undefined
             -fno-sanitize-recover=all -fno-omit-frame-pointer -UNDEBUG)
@@ -168,6 +169,7 @@ else()
     add_test(NAME volume COMMAND volume_test)
     add_test(NAME mic_pcm COMMAND mic_pcm_test)
     add_test(NAME mic_filter COMMAND mic_filter_test)
+    add_test(NAME flash_image COMMAND flash_image_test)
     add_test(NAME eq_demo COMMAND eq_demo_test)
     add_test(NAME continuity COMMAND continuity_test)
     add_test(NAME equalizer COMMAND equalizer_test)
@@ -221,10 +223,29 @@ if(CMAKE_CROSSCOMPILING AND KOZA_TINYUSB_DIR)
         add_custom_target(${name}_bin DEPENDS ${name}.bin)
         add_dependencies(headset_images ${name}_bin)
     endfunction()
+    # The flash switch for slot B and the headset image wrapped for it
+    # (docs/standalone-boot.md). Nothing here is written to flash by the build.
+    set(switch_script ${CMAKE_CURRENT_SOURCE_DIR}/platform/bes3005/boot/switch.ld)
+    add_executable(flash_switch.elf platform/bes3005/boot/switch.c core/flash_image.c)
+    target_compile_options(flash_switch.elf PRIVATE -Os -ffreestanding -ffunction-sections
+        -fdata-sections -fno-stack-protector)
+    target_link_options(flash_switch.elf PRIVATE -nostdlib -T${switch_script} -Wl,--gc-sections)
+    set_property(TARGET flash_switch.elf PROPERTY LINK_DEPENDS ${switch_script})
+    add_custom_command(OUTPUT flash_switch.bin
+        COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:flash_switch.elf> flash_switch.bin
+        DEPENDS flash_switch.elf VERBATIM)
+    add_custom_target(flash_switch_bin DEPENDS flash_switch.bin)
+    add_dependencies(headset_images flash_switch_bin)
     # M1: output gate closed. M2+: this unit's DRE words, gate open, sidetone,
     # USB volume and the transparency key. _dry keeps the gate closed.
     headset_image(headset 20000)
     headset_image(headset_out 20000 KOZA_HEADSET_OUTPUT)
+    add_custom_command(OUTPUT koza_flash.bin
+        COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/tools/flash_image.py
+            $<TARGET_FILE:headset_out.elf> headset_out.bin koza_flash.bin
+        DEPENDS headset_out_bin ${CMAKE_CURRENT_SOURCE_DIR}/tools/flash_image.py VERBATIM)
+    add_custom_target(koza_flash_bin DEPENDS koza_flash.bin)
+    add_dependencies(headset_images koza_flash_bin)
     headset_image(headset_out_dry 20000 KOZA_HEADSET_OUTPUT KOZA_GATE_MS=1000000u)
     # Long silent session: five minutes, needs the bench's long guard.
     headset_image(headset_long_dry 300000 KOZA_HEADSET_OUTPUT KOZA_GATE_MS=1000000000u)

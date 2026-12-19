@@ -215,6 +215,9 @@ for name in headset headset_out headset_out_dry headset_long_dry headset_soak_dr
     arm-none-eabi-size "$out/$name.elf"
     sha256sum "$out/$name.bin"
 done
+cp build/headset/flash_switch.{elf,bin} build/headset/koza_flash.bin "$out/"
+arm-none-eabi-size "$out/flash_switch.elf"
+python3 tools/flash_image.py --check "$out/koza_flash.bin"
 # headset.ld's RAM region ends at 0x20018000, where the RX slots start.
 arm-none-eabi-nm "$out/headset.elf" | grep ' D koza_report$'
 
