@@ -280,6 +280,36 @@ def main():
     board.analog.loader_state(0)
     print("PASS headset hum filter: 4 stages loaded, IIR_A on, then the microphone routed; all undone")
 
+    # Standalone build, as the flash switch starts it with boot mode bit 31
+    # set: the watchdog is fed throughout, the bit is cleared once the engine
+    # has run for 3 s, and the end of the session sets it again and resets
+    # the chip so that this power-up continues in the stock firmware.
+    board = Board(build("-DKOZA_HEADSET_OUTPUT", "-DKOZA_STANDALONE", session=4000))
+    board.cpu.mem_map(0x40002000, 4096)
+    board.put(0x40000050, 0x80000002)
+    writes = {"mode": [], "feed": 0, "reset": []}
+    def on_mode(cpu, access, address, size, value, data):
+        writes["mode"].append((board.ms, value))
+    def on_feed(cpu, access, address, size, value, data):
+        writes["feed"] += 1
+    def on_reset(cpu, access, address, size, value, data):
+        writes["reset"].append(value)
+        cpu.emu_stop()
+    board.cpu.hook_add(UC_HOOK_MEM_WRITE, on_mode, begin=0x40000050, end=0x40000053)
+    board.cpu.hook_add(UC_HOOK_MEM_WRITE, on_feed, begin=0x4000200c, end=0x4000200f)
+    board.cpu.hook_add(UC_HOOK_MEM_WRITE, on_reset, begin=0x4000003c, end=0x4000003f)
+    board.cpu.reg_write(UC_ARM_REG_SP, STACK)
+    board.cpu.reg_write(UC_ARM_REG_LR, engine.STOP | 1)
+    board.cpu.emu_start(ENTRY | 1, engine.STOP, count=900_000_000)
+    assert writes["reset"] == [1 << 15], writes["reset"]
+    (healthy_ms, cleared), (_, attempt) = writes["mode"]
+    # 3 s from the start of serving, which follows the USB start.
+    assert cleared == 0 and 3000 <= healthy_ms < 3600, writes["mode"]
+    assert attempt == (1 << 31) >> 2, hex(attempt)  # stored two bits higher: bit 31
+    assert writes["feed"] > 1000 and board.word("koza_report", 0) == 0x4b5a4853
+    print(f"PASS headset standalone: watchdog fed {writes['feed']} times, healthy at "
+          f"{healthy_ms} ms, attempt set again and chip reset at the end")
+
     # Latency and listening builds: every step is applied in order, none faults.
     for flag, count in (("-DKOZA_HEADSET_LATENCY", 7), ("-DKOZA_HEADSET_AB", 9)):
         board = Board(build("-DKOZA_HEADSET_OUTPUT", flag, "-DKOZA_STEP_SCALE=50u", session=1500))

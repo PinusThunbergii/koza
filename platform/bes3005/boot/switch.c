@@ -3,6 +3,7 @@
 // slot A, so that the stock firmware, and with it the download loader, stays
 // reachable whatever Koza does. Facts: docs/codec-interface.md section 10;
 // design: docs/standalone-boot.md.
+#include "boot.h"
 #include "flash_image.h"
 #include <stdint.h>
 
@@ -14,13 +15,8 @@
 enum {
     FLASH_DATA = 0x3c000000u,
     KOZA_OFFSET = 0x51000u,
-    // Boot mode register: written two bits lower than it reads (T1).
-    ATTEMPT = 1u << 31,
-    // About 4 s to the reset at 16 kHz, two periods of LOAD.
-    WATCHDOG_LOAD = 32000u,
 };
 #define REG(a) (*(volatile uint32_t *)(a))
-#define BOOTMODE REG(0x40000050u)
 #define PAD_MUX REG(0x4000d004u)
 #define PAD_DOMAIN REG(0x4000d008u)
 #define PAD_UP REG(0x4000d02cu)
@@ -35,10 +31,6 @@ struct boot_struct {
 // The update loader checks only the magic (T1).
 __attribute__((section(".boot_struct"), used)) static const struct boot_struct header = {
     .magic = 0xbe57ec1cu};
-
-static void bootmode(uint32_t set, uint32_t clear) {
-    BOOTMODE = ((BOOTMODE | set) & ~clear & 0xfffffff0u) >> 2;
-}
 
 static void spin(uint32_t loops) {
     for (volatile uint32_t i = 0; i < loops; i++) {
@@ -74,7 +66,7 @@ __attribute__((noreturn)) static void jump(uint32_t entry, uint32_t stack) {
 
 __attribute__((noreturn)) void koza_switch(void);
 __attribute__((section(".switch_entry"), noreturn, used)) void koza_switch(void) {
-    const bool attempt = BOOTMODE & ATTEMPT;
+    const bool attempt = boot_mode() & BOOT_ATTEMPT;
     const bool key = key_held();
     const struct koza_image_header *h =
         (const struct koza_image_header *)(FLASH_DATA + KOZA_OFFSET);
@@ -82,17 +74,15 @@ __attribute__((section(".switch_entry"), noreturn, used)) void koza_switch(void)
     if (switch_decide(key, attempt, koza_image_valid(h, payload)) == SWITCH_KOZA) {
         // Koza clears ATTEMPT once it is healthy; a hang before that ends in
         // the watchdog reset, and the next start goes to stock.
-        bootmode(ATTEMPT, 0);
+        boot_mode_change(BOOT_ATTEMPT, 0);
         uint32_t *to = (uint32_t *)h->load;
         const uint32_t *from = (const uint32_t *)payload;
         for (uint32_t i = 0; i < h->length / 4; i++)
             to[i] = from[i];
-        REG(0x40002c00u) = 0x1acce551u;
-        REG(0x40002000u) = WATCHDOG_LOAD;
-        REG(0x40002008u) = 3u;
+        watchdog_start();
         jump(h->entry, h->stack);
     }
     if (attempt)
-        bootmode(0, ATTEMPT);
+        boot_mode_change(0, BOOT_ATTEMPT);
     jump(SWITCH_STOCK_ENTRY, 0);
 }
