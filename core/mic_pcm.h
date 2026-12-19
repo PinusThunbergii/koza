@@ -8,9 +8,8 @@
 // capture path did before it had a volume control.
 enum {
     MIC_PCM_PLAIN = 4096,
-    // The host's 0 dB: +20 dB over the plain top bits. The codec's ADC gain
-    // is 409 (-20 dB of the stock table), so this is the stock firmware's
-    // full microphone volume.
+    // The top of the host's volume range: +20 dB over the plain top bits,
+    // which are the level at 0 dB.
     MIC_PCM_TOP = 40960,
 };
 

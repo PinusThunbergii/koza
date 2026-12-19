@@ -4,7 +4,7 @@
     tools/koza_ctl.py                 print the equalizer preset and transparency level
     tools/koza_ctl.py eq warm         select flat, warm or clear (or 0, 1, 2)
     tools/koza_ctl.py level 12        transparency off, 6, 12 or 18 dB (or 0, 1, 2, 3)
-    tools/koza_ctl.py mic -10         microphone volume in dB, -60 to 0, or mute / unmute
+    tools/koza_ctl.py mic -10         microphone volume in dB, -60 to +20 (0 is the stock level), or mute / unmute
 
 The settings are one-byte HID feature reports on the headset's hidraw node
 (cafe:4b5c): report 2 the equalizer preset, report 3 the transparency level.
