@@ -1129,3 +1129,21 @@ while either stream is active. A write of the current rate is idempotent.
 The DWC2 EP0 status callback must rearm setup reception after a clock write.
 The build checks its presence in the linked ARM image. Host tests exercise
 four transitions and reject changes with one or both streams active.
+
+### Stream cycles and repeated resets on T1, 2026-12-19
+
+`headset_long_dry` (output closed), two sessions.
+
+PipeWire cycles (device 50): 30 cycles in 210 s, one every 7 s, rotating
+playback only (`pw-cat`, 5 s tone), capture only (`pw-record`, 5 s) and
+both at once. Final counters: no fault, 0 underruns, 0 dropped frames,
+1,327 TX step updates. All 20 recordings are about 5 s long with no zero run
+of 1 ms or more after the first 100 ms.
+
+Repeated resets (device 62, bench mode `resets_dry`): eight USB port resets,
+one every 20 s, each followed by a new 20 s capture and playback stream.
+The device number stayed 62 and the held serial was read back unchanged
+after each reset, so the host never re-enumerated Koza as a new device.
+The first client exits 1 because the first reset cut its stream; all eight
+streams after a reset passed. Final counters: no fault, 0 underruns, 0
+dropped frames, 7,497 RX blocks for 300 s.
