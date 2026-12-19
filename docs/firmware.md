@@ -160,8 +160,12 @@ Mic → bias and gain (analog) → ADC → hum filter (IIR_A) → RX resampler �
   with four stages from `core/mic_filter.c`: an 80 Hz low cut (2nd-order
   Butterworth) and notches at 50, 100 and 150 Hz with a Q of 5. The engine writes
   the stages to codec memory +0x3000 before enabling IIR_A (0xe0); the mic goes
-  through the filter via bit 30 of register 0x84. On from the start of the session, turned off
-  by HID report 5: `tools/koza_ctl.py hum off`. On the T1 in a quiet room the
+  through the filter at bit 30 of register 0x84. Off by default, turned on
+  by HID report 5: `tools/koza_ctl.py hum on` (a build with `KOZA_HUM_FILTER=1`
+  enables it from the start of the session). On Dec 19, after reconnecting T1, turning on
+  the filter every time drove recording into saturation, and the session stopped on
+  howl protection (error 68). This happened with the same image that in the morning
+  had run for 30 minutes, and with stage 0 at −6 dB. The cause was not found. In the morning on T1 the line
   50 Hz line in the recording is 21 dB lower, 100 Hz 15 dB, 150 Hz 13 dB, the speech
   band is unchanged. The filter does not affect transparency: transparency takes the signal
   before the filter.

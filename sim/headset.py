@@ -258,7 +258,7 @@ def main():
     # Hum filter: the stages are in the codec's IIR_A memory before IIR_A is
     # enabled, the microphone is routed through them only after that, and both
     # are undone at the end.
-    board = Board(build("-DKOZA_HEADSET_OUTPUT"))
+    board = Board(build("-DKOZA_HEADSET_OUTPUT", "-DKOZA_HUM_FILTER=1"))
     events = []
     for name, address in (("adc0", engine.ADC0), ("iir", engine.CODEC + 0xe0)):
         board.cpu.hook_add(UC_HOOK_MEM_WRITE, lambda *a, n=name: events.append((n, a[4])),

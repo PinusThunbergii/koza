@@ -100,6 +100,20 @@ flowchart LR
 | 3 | The loader jumps somewhere other than we think, and the switch does not start | T1 does not boot; recovery only over UART, the plug must be opened |
 | 3 | Koza hangs | Watchdog → switch → stock A |
 
+## Status
+
+Step 1:
+- Done: the switch (`platform/bes3005/boot/switch.c`), the image format
+  (`core/flash_image.c`) and packing of `build/usb/koza_flash.bin`
+  (`tools/flash_image.py`) with checks in simulation (`sim/switch.py`).
+- Done: the standalone Koza build (`KOZA_STANDALONE`). It feeds
+  the watchdog, clears bit 31 after 3 s of clean running, and at the end of a session
+  or on error sets bit 31 and restarts the chip into stock.
+- On T1 from RAM: the session ran with the watchdog armed; at the end the chip
+  returned to stock by itself (log bring-up.md).
+- Not checked: starting Koza after the update loader, without the bench. Currently
+  Koza relies on the bench's download loader having set up clocks, USB PHY and pins.
+
 ## Open questions
 
 - **Slot entry address.** By SDK convention it is the slot start + 0x20, right
