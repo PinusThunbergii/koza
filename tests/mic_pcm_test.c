@@ -22,7 +22,7 @@ int main(void) {
     assert(mic_pcm(0xfff00000u | 160u, MIC_PCM_TOP) == 100);      // upper bits ignored
     assert(mic_pcm(0x7ffff, 0) == 0 && mic_pcm(0x80000, 0) == 0); // mute
     assert(mic_pcm_gain(32768) == MIC_PCM_TOP);
-    assert(mic_pcm_gain(3277) == 4096); // -20 dB of the host scale is the plain conversion
+    assert(mic_pcm_gain(3277) == 4096); // 20 dB below the top is the plain conversion
     assert(mic_pcm_gain(0) == 0 && mic_pcm_gain(40000) == MIC_PCM_TOP);
     puts("PASS mic_pcm keeps the plain conversion at 4096, scales and saturates");
     return 0;

@@ -151,17 +151,19 @@ Microphone → bias and gain (analog) → ADC → RX resampler → DMA channel 0
 ```
 
 - **Microphone.** Power and bias are set by analog registers 0x73 and 0x79.
-  ADC digital gain is register 0x84, 409 of 4096 (−20 dB, as in the stock
-  firmware table). No analog gain control was found: the PGA fields from the
+  ADC digital gain is register 0x84, 4096 = 0 dB (in the stock firmware
+  table 409 is −20 dB; the engine simulation starts with it). No analog gain control was found: the PGA fields from the
   SDK do not change the recording on this chip ([codec-interface.md](codec-interface.md), section 9).
 - **DMA.** A chain of 8 nodes, one per 40-millisecond slot; the engine
   keeps 6 nodes ahead. Words are 32-bit, the ADC sample is the low 20 bits.
 - **Mic volume.** The USB control (feature unit 8 between the mic and the
-  stream) gives 0 to −60 dB in 1 dB steps and mute, like the stock firmware.
-  The gain is applied when converting the 20-bit sample to PCM16
-  (`mic_pcm`, `core/mic_pcm.h`): sample × gain / 65536 with saturation.
-  0 dB is +20 dB over the upper 16 bits, that is, the full volume of the stock firmware;
-  −20 dB is the earlier recording without the control. Start at 0 dB. Register 0x84 is not
+  stream) gives −60 to +20 dB in 1 dB steps and mute. The gain is applied when
+  converting the 20-bit sample to PCM16 (`mic_pcm`, `core/mic_pcm.h`): sample ×
+  gain / 65536 with saturation. 0 dB is the earlier level (upper 16 bits with
+  0x84 = 0 dB), with +20 dB of headroom on top: a recording in a quiet room is about 6 units
+  RMS at 0 dB and about 70 at +20. The firmware starts at 0 dB, but the host
+  may restore its own value: after the range change PipeWire set
+  the saved 100 %, that is, +20 dB. Register 0x84 is not
   touched, so the mic volume does not change transparency. From the host:
   `tools/koza_ctl.py mic -10`, `mic mute`, `mic unmute`.
 - **USB.** `capture_poll` delivers mono PCM16 in packets of 48 samples per

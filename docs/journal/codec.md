@@ -1735,5 +1735,12 @@ dB over the previous top-16-bit conversion. Silent `long_dry` session on T1
 (device 36), steps set through ALSA with `tools/koza_ctl.py mic`: 0 dB gave
 59 rms in the quiet room; −20, −40 and −6 dB measured −19.6, −38.7 and −5.7
 dB from it; mute gave exact zeros for 6.1 s (the bench client then reports
-a capture gap, as expected). The host kept the 0 dB start: neither ALSA nor
-PipeWire changed it at enumeration.
+a capture gap, as expected).
+
+Correction the same night: the headset image writes 4096 (0 dB) to 0x84,
+not the stock table's 409; only the engine simulator starts with 409. The
+old capture was already at the ADC's 0 dB, so +20 dB over it is not the
+stock level. The range is now −60 to +20 dB with 0 dB at the old level.
+Second silent session (device 40): +20 to 0 dB −22.8 dB, 0 to −20 dB −18.9
+dB, +10 dB +9 to +12 dB (the room varied), mute exact. PipeWire restored its
+saved 100 % at enumeration, which is now +20 dB.
