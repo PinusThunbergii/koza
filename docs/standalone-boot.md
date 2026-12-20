@@ -133,7 +133,7 @@ Now Koza starts at T1 power-on. Stock:
 - `python3 tools/koza_ctl.py stock` — Koza ends the session, the chip
   restarts into stock for this power cycle;
 - an error or no host for 10 s — the same, by itself;
-- key held at power-on — not checked on T1;
+- key held at power-on — checked on T1 Dec 20;
 - permanently: `koza_flash.py --boot-a` (marker 0x5004 → zeros, no erase).
 
 `koza_flash.py` sets the attempt bit before its reset, so after it T1
@@ -149,6 +149,6 @@ is always stock.
 - **State after the update loader** — closed Dec 20: snapshots
   of registers on entry to Koza, after the bench loader and after
   power-on (log bring-up.md, hardware.md).
-- **Key at power-on.** Exit to stock with a held key is not checked.
+- **Key at power-on** — closed Dec 20: a held key gives stock.
 - **Boot register on BEST3005** — closed: a write lands 2 bits higher
   than it reads (T1, codec-interface.md section 10).

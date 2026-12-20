@@ -283,3 +283,17 @@ Only digital counters were checked. Nobody has listened to the flash build
 yet. RAM 0x20026400–0x20026f1f survives the stock firmware; 0x20018000–
 0x200263ff does not.
 
+### Key escape and first listening from flash — 2026-12-20
+
+- **Key held at power-up:** T1 came up as stock. The switch trail reads key
+  1, all 16 samples low, attempt 0, header and CRC ok. So the key alone
+  chose stock.
+- **Power-up without the key, earbuds in the ears:** Koza Duplex, music from
+  the host, the user spoke with transparency at +12 dB. After about 3.6
+  minutes: engine and analog faults 0, 5394 RX blocks, no underruns or drops,
+  196 rate updates, a mean playback queue of 192 frames.
+- **Listener:** volume roughly fine. Their own voice was audible, with a
+  noticeable delay. No clicks, crackle or dropouts, also at connect.
+
+`koza_ctl.py stock` then returned stock.
+

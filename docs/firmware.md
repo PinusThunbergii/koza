@@ -391,8 +391,6 @@ Builds differ by macros: `KOZA_HEADSET_OUTPUT`, `KOZA_GATE_MS`,
 
 ## Not yet done
 
-- **Listening tests of the flash build.** After power-on only
-  digital counters were checked, not by ear.
 - **Other T1 units.** The output opens only on the headset whose
   calibration the image knows.
 - **44.1 kHz.**
