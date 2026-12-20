@@ -28,7 +28,7 @@ and [hardware.md](hardware.md); they are not repeated here.
    |---|---|
    | 0x20006400–0x200077ff | Entry and the code that runs only at start and stop: analog part, DRE, ISPI, engine start and stop |
    | 0x2000a000–0x20017fff | Remaining code, constants and all state. Zero values of variables are part of the image itself: there is no C runtime, nobody clears BSS. Until 2026-12-19 the region ended at 0x2000ffff and was almost completely full |
-   | 0x20018000–0x2001f7ff | Four ADC capture slots of 40 ms each (outside the image) |
+   | 0x20018000–0x2001f7ff | 32 recording slots from the ADC, 5 ms each, 160 ms total (outside the image) |
    | 0x2001f800–0x20027fff | Free. A memory test on the T1 confirmed that the RAM here is real |
 
 4. Koza does not use interrupts; everything works by polling in one loop.
@@ -150,15 +150,20 @@ Host → USB OUT 0x02 → 512-frame queue → 48-frame blocks → DMA channel 1
 
 ```
 Mic → bias and gain (analog) → ADC → hum filter (IIR_A) → RX resampler → DMA channel 0
-   → slots 4 × 40 ms → 20 bits → mic volume → PCM16 → USB IN 0x81 → host
+   → slots 32 × 5 ms → 20 bits → mic volume → PCM16 → USB IN 0x81 → host
 ```
 
 - **Microphone.** Power and bias are set by analog registers 0x73 and 0x79.
   ADC digital gain is register 0x84, 4096 = 0 dB (in the stock firmware
   table 409 is −20 dB; the engine simulation starts with it). No analog gain control was found: the PGA fields from the
   SDK do not change the recording on this chip ([codec-interface.md](codec-interface.md), section 9).
-- **DMA.** A chain of 8 nodes, one per 40-millisecond slot; the engine
-  keeps 6 nodes ahead. Words are 32-bit, the ADC sample is the low 20 bits.
+- **DMA.** A chain of 8 nodes, one per slot of length `KOZA_CAPTURE_MS`
+  (5 ms; before Dec 20 it was 40 ms); the engine keeps 6 nodes ahead. Words
+  are 32-bit; the ADC sample is the low 20 bits.
+- **Headroom and latency.** Only completed blocks go to USB. Reading
+  starts when `CAPTURE_TARGET` packets are collected (two blocks, but at least
+  20 ms), and the RX rate controller holds this headroom. Recording latency is about
+  the headroom plus half a block: at 40 ms it was about 100 ms, at 5 ms about 22 ms.
 - **Mains hum filter.** The codec filter on the mic (IIR_A, channel 0)
   with four stages from `core/mic_filter.c`: an 80 Hz low cut (2nd-order
   Butterworth) and notches at 50, 100 and 150 Hz with a Q of 5. The engine writes

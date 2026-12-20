@@ -130,10 +130,10 @@ def main():
     assert (fault, afault, usb) == (0, 0, 0), report
     assert 1500 <= ms < 1600 and loops > 1000, report
     # The first 250 ms go to the USB detach before the engine starts.
-    assert rx >= 29 and tx >= 1200 and dropped == 0, report
-    # Each 40 ms RX block becomes 40 USB packets of 48 samples.
+    assert rx >= 1160 // engine.CAPTURE_MS and tx >= 1200 and dropped == 0, report
+    # Each RX block of CAPTURE_MS becomes CAPTURE_MS USB packets of 48 samples.
     blocks = board.word("sim_blocks")
-    assert blocks >= 40 * (rx - 3), (blocks, rx)
+    assert blocks >= engine.CAPTURE_MS * (rx - 120 // engine.CAPTURE_MS), (blocks, rx)
     assert (board.word("sim_connects"), board.word("sim_disconnects")) == (1, 2)
     board.baseline()
     board.analog.loader_state(0)

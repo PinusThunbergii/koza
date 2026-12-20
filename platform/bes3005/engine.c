@@ -57,9 +57,9 @@ enum {
     QUEUE = 512,
     QUEUE_TARGET = 192,
     TX_PERIOD = 50,
-    // RX nodes are 40 ms long, so the RX chain needs the longest drain.
+    // RX nodes are CAPTURE_MS long; the drain lets the whole RX chain run out.
     STALL_MS = 20,
-    DRAIN_TICKS = 16 * 40 * (RX_AHEAD + 2),
+    DRAIN_TICKS = 16 * CAPTURE_MS * (RX_AHEAD + 2),
 };
 _Static_assert(RX_AHEAD + 1 < RX_NODES && TX_AHEAD + 1 < TX_NODES, "ring aliasing");
 _Static_assert(RX_AHEAD > GUARD && TX_AHEAD > GUARD, "relink margin");
@@ -68,7 +68,7 @@ static volatile uint32_t *const d = (volatile uint32_t *)0x40300000u;
 static volatile uint32_t *const dma = (volatile uint32_t *)0x40130000u;
 static volatile uint32_t *const rx_ch = (volatile uint32_t *)0x40130100u;
 static volatile uint32_t *const tx_ch = (volatile uint32_t *)0x40130120u;
-// RX slots live outside the image, as on the bench (40 ms each).
+// RX slots live outside the image, as on the bench (CAPTURE_MS each).
 static volatile uint32_t *const rx_slots = (volatile uint32_t *)0x20018000u;
 
 struct node {
@@ -413,12 +413,12 @@ static bool sidetone_on(uint32_t adc_cfg) {
 }
 
 // Feedback guard. Without the CPU in the loop, feedback can only run through
-// the codec sidetone, so two consecutive 40 ms RX blocks with a sample above
+// the codec sidetone, so 80 ms of consecutive RX blocks with a sample above
 // half of the 20-bit range mute the sidetone and the session goes on; loud
 // music leaking into the microphone must not end playback. With the sidetone
-// already off, only HOWL_STOP consecutive loud blocks (1 s) end the session,
-// which closes the output gate.
-enum { HOWL_MUTE = 2, HOWL_STOP = 25 };
+// already off, only 1 s of consecutive loud blocks ends the session, which
+// closes the output gate.
+enum { HOWL_MUTE = 80 / CAPTURE_MS, HOWL_STOP = 1000 / CAPTURE_MS };
 static bool howl(void) {
     if (!rx_active || howl_checked == rx_active)
         return true;
