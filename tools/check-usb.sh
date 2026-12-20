@@ -210,7 +210,8 @@ cmake -G Ninja -S . -B build/headset -DCMAKE_TOOLCHAIN_FILE="$PWD/cmake/arm.cmak
 cmake --build build/headset --target headset_images
 for name in headset headset_out headset_out_dry headset_long_dry headset_soak_dry headset_music \
     headset_memtest_dry headset_peek_dry headset_peek headset_latency \
-    headset_latency_dry headset_ab headset_ab_dry headset_standalone headset_standalone_dry; do
+    headset_latency_dry headset_ab headset_ab_dry headset_standalone headset_standalone_dry \
+    headset_hs_dry; do
     cp build/headset/"$name".{elf,bin} "$out/"
     arm-none-eabi-size "$out/$name.elf"
     sha256sum "$out/$name.bin"

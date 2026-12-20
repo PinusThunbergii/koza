@@ -1165,3 +1165,38 @@ requested dB below the control's +20 dB top. On T1 (two 20 s sessions)
 −10, +10, −40, mute, unmute and 0 dB read back exactly from ALSA, and the
 next session started at 0 dB. The mute made the client exit 1 for its zero
 run, as expected.
+
+## High-speed attempt — 2026-12-20
+
+`headset_hs_dry` (`KOZA_USB_HS`) follows the SDK's high-speed path for a
+part without the DCO. In order:
+
+- PMU 0x21 bit 11 (USB digital PHY clock).
+- The SDK's high-speed PHY open over ISPI. PHY 0x01 reads 0x70ef afterwards.
+- USB clock from the PLL's 60 MHz output (SYS_DIV SEL_USB_SRC 0), with
+  HCLK USBC and USBH.
+- Reset of the USB modules (HRESET bits 9 and 12; ORESET bits 2 and 14,
+  counted from O_SLEEP).
+- The core: PHYSEL clear, DCFG speed 0, the loader's FIFOs, DMA.
+- Endpoints: bInterval 4 (1 ms) for the isochronous endpoints, 7 for HID.
+  The device qualifier is answered.
+
+Five silent RAM sessions, with a RAM trail at 0x20026400:
+
+- The core's soft reset never completes: CSRST stays set, AHB idle. The
+  same reset completes on the 48 MHz source in the full-speed cold start.
+  So no 60 MHz USB clock reaches the core.
+- Opening the PHY first and waiting 2 ms before moving the clock changed
+  nothing.
+- The core voltage is already 1.1 V (PMU 0x13 = 0x33aa, VCORE code 3), the
+  SDK's high-speed level.
+- Without a working core reset, Koza fell back to enumerating at full
+  speed. Analog stopped with fault 30, because ISPI was left on the
+  high-speed PHY words.
+
+The SDK ships no BES3001 board with USB_HIGH_SPEED; only best2300p targets
+set it. How the 60 MHz output is enabled on this part is not in the SDK.
+The stock firmware does enumerate at high speed through the same hub, so
+the part can do it. High speed is parked. The full-speed images are
+unchanged.
+

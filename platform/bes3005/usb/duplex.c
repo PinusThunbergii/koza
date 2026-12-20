@@ -22,6 +22,13 @@ enum {
 enum { FEATURE_BYTES = 0, SPEAKER_SOURCE = 5, MIC_SOURCE = 1 };
 #endif
 enum { IN_EP = 0x81, OUT_EP = 2, MONO = 96, STEREO = 192, FRAMES = 48, CLOCK_ID = 4 };
+// One packet per millisecond at either speed: bInterval counts frames at full
+// speed and 2^(n-1) microframes at high speed. HID polls about every 8-10 ms.
+#ifdef KOZA_USB_HS
+enum { ISO_INTERVAL = 4, HID_INTERVAL = 7 };
+#else
+enum { ISO_INTERVAL = 1, HID_INTERVAL = 10 };
+#endif
 #ifdef KOZA_USB_HEADSET
 // HID on interface 3. EP2 IN uses the fixed TX2 FIFO. Report 1: consumer-
 // control media keys, IN. Reports 2 and 3: the equalizer preset and the
@@ -137,17 +144,17 @@ static const uint8_t config[] = {
     TUD_AUDIO20_DESC_CS_AS_INT(3, 0, AUDIO20_FORMAT_TYPE_I, AUDIO20_DATA_FORMAT_TYPE_I_PCM, 1, 0,
                                0),
     TUD_AUDIO20_DESC_TYPE_I_FORMAT(2, 16),
-    TUD_AUDIO20_DESC_STD_AS_ISO_EP(IN_EP, SYNC_DATA, MONO, 1),
+    TUD_AUDIO20_DESC_STD_AS_ISO_EP(IN_EP, SYNC_DATA, MONO, ISO_INTERVAL),
     TUD_AUDIO20_DESC_CS_AS_ISO_EP(0, 0, 0, 0),
     TUD_AUDIO20_DESC_STD_AS_INT(2, 0, 0, 0),
     TUD_AUDIO20_DESC_STD_AS_INT(2, 1, 1, 0),
     TUD_AUDIO20_DESC_CS_AS_INT(5, 0, AUDIO20_FORMAT_TYPE_I, AUDIO20_DATA_FORMAT_TYPE_I_PCM, 2, 3,
                                0),
     TUD_AUDIO20_DESC_TYPE_I_FORMAT(2, 16),
-    TUD_AUDIO20_DESC_STD_AS_ISO_EP(OUT_EP, SYNC_DATA, STEREO, 1),
+    TUD_AUDIO20_DESC_STD_AS_ISO_EP(OUT_EP, SYNC_DATA, STEREO, ISO_INTERVAL),
     TUD_AUDIO20_DESC_CS_AS_ISO_EP(0, 0, 0, 0),
 #ifdef KOZA_USB_HEADSET
-    TUD_HID_DESCRIPTOR(3, 0, HID_ITF_PROTOCOL_NONE, sizeof media_report, MEDIA_EP, 8, 10),
+    TUD_HID_DESCRIPTOR(3, 0, HID_ITF_PROTOCOL_NONE, sizeof media_report, MEDIA_EP, 8, HID_INTERVAL),
 #endif
 };
 _Static_assert(sizeof config == TOTAL, "Duplex descriptor length");
@@ -201,6 +208,22 @@ uint32_t headset_eq(void) {
 }
 #endif
 
+#ifdef KOZA_USB_HS
+// A high-speed device answers the qualifier: the same device at full speed.
+const uint8_t *tud_descriptor_device_qualifier_cb(void) {
+    static const tusb_desc_device_qualifier_t qualifier = {
+        .bLength = sizeof(tusb_desc_device_qualifier_t),
+        .bDescriptorType = TUSB_DESC_DEVICE_QUALIFIER,
+        .bcdUSB = 0x0200,
+        .bDeviceClass = 0xef,
+        .bDeviceSubClass = 2,
+        .bDeviceProtocol = 1,
+        .bMaxPacketSize0 = 64,
+        .bNumConfigurations = 1,
+        .bReserved = 0};
+    return (const uint8_t *)&qualifier;
+}
+#endif
 const uint8_t *tud_descriptor_device_cb(void) {
     return (const uint8_t *)&device;
 }
