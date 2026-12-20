@@ -333,7 +333,7 @@ static void standalone(uint32_t began, bool audio) {
 #ifdef KOZA_STANDALONE
 // Diagnostic trail for starts without the bench: the stage reached, then at
 // the end the whole report, in RAM that the next start leaves alone (the
-// stock firmware kept 0x20026e00-0x20026f1f on T1); the bench reads it from its loader.
+// stock firmware keeps 0x20026400-0x20026f1f on T1); the bench reads it from its loader.
 #define TRAIL ((volatile uint32_t *)0x20026c00u) // 169 words, below the switch trail at 0x20026f00
 enum { TRAIL_MAGIC = 0x4b5a4b31u };              // "1KZK"
 static void stage(uint32_t n) {
@@ -365,9 +365,6 @@ static unsigned probe_regs(unsigned at, enum ispi_device device, uint8_t first, 
     return at;
 }
 __attribute__((noinline)) static void snapshot(void) {
-    // Which RAM the stock firmware leaves alone: a pattern it may overwrite.
-    for (uint32_t a = 0x20018000u; a < 0x20026c00u; a += 4)
-        *(volatile uint32_t *)a = a ^ 0x5a5a5a5au;
     static const uint8_t raw[] = {0, 1, 3, 4, 5, 6, 7, 9};
     for (unsigned i = 0; i < sizeof raw; i++)
         TRAIL[22 + i] = ispi_raw(raw[i]);

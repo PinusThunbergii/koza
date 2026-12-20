@@ -5,9 +5,12 @@ the T1 into a USB headset: stereo playback and mono recording at 48 kHz, volume
 from the host, transparency (sidetone) and media keys from the headset
 key.
 
-Status as of 2026-12-18. The firmware runs only as a temporary image in RAM:
-the T1 stock download loader loads and starts it. A session lasts 20 seconds,
-then the T1 returns to the stock firmware. Nothing is written to flash.
+Status as of 2026-12-20. There are two ways to start. A temporary image in RAM
+is loaded and started by the T1 stock download loader from the bench; the session lasts
+20 seconds, then T1 returns to the stock firmware. The build
+`headset_standalone` is written to flash and starts at T1 power-on through
+the switch ([standalone-boot.md](standalone-boot.md)); `koza_ctl.py stock`
+returns to stock for this power cycle.
 Values in the tables were checked on one T1 unless marked otherwise. Facts about
 registers and their sources are collected in [codec-interface.md](codec-interface.md)
 and [hardware.md](hardware.md); they are not repeated here.
@@ -382,14 +385,14 @@ Builds differ by macros: `KOZA_HEADSET_OUTPUT`, `KOZA_GATE_MS`,
 | `boards/kz-t1/dre.c`, `calibration.c` | board | DRE words of this unit, calibration check by CRC |
 | `boards/kz-t1/pads.c`, `io.c` | board | Pads, key, LED |
 | `core/volume.c`, `mic_pcm.h`, `button.c`, `gesture.c`, `equalizer.c`, `rx_rate.h`, `tx_rate.h` | core | Pure logic without registers, with host tests |
-| `tools/koza_ctl.py` | host | Equalizer preset, transparency level and hum filter over hidraw; mic volume over ALSA |
+| `tools/koza_ctl.py` | host | Equalizer preset, transparency level and hum filter over hidraw; mic volume over ALSA; `stock` — exit to stock from the flash build |
 | `tools/koza_peek.py` | host | Reading and writing registers in the `headset_peek` image |
 | `core/mic_pcm.h`, `core/mic_filter.c` | core | Mic volume during conversion to PCM16; hum filter stages |
 
 ## Not yet done
 
-- **Operation without the bench.** The image does not start from reset and is not written to
-  flash. The session is limited to 20 seconds.
+- **Listening tests of the flash build.** After power-on only
+  digital counters were checked, not by ear.
 - **Other T1 units.** The output opens only on the headset whose
   calibration the image knows.
 - **44.1 kHz.**

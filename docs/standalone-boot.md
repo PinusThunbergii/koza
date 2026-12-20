@@ -124,12 +124,20 @@ Step 2, Dec 19, with consent:
   real starts.
 
 Step 3, Dec 20, with consent: marker BBBB at 0x5004, the loader starts
-the switch. Now every start goes like this: switch → Koza attempt →
-Koza does not bring up USB from a cold start → reset → stock. T1 works as
-stock. Undo without erasing: `koza_flash.py --boot-a`.
+the switch. Koza's cold start (`platform/bes3005/boot/cold.h`,
+`dcd_init` in `usb/port.c`) enables USB PLL and the system clock, configures
+ISPI, the PHY bit, the USB core, PMU and codec words. On T1 after power-on
+Koza came up by itself and ran 38 s without errors (log bring-up.md).
 
-Next, Koza needs a cold start: USB PLL and system clock, ISPI, USB
-PHY, power and codec without the stock firmware (log bring-up.md).
+Now Koza starts at T1 power-on. Stock:
+- `python3 tools/koza_ctl.py stock` — Koza ends the session, the chip
+  restarts into stock for this power cycle;
+- an error or no host for 10 s — the same, by itself;
+- key held at power-on — not checked on T1;
+- permanently: `koza_flash.py --boot-a` (marker 0x5004 → zeros, no erase).
+
+`koza_flash.py` sets the attempt bit before its reset, so after it T1
+is always stock.
 
 ## Open questions
 
@@ -138,8 +146,9 @@ PHY, power and codec without the stock firmware (log bring-up.md).
   entry is now 0x0c02e010, and the jump into stock is to 0x0c006011.
   At first I assumed a 32-byte header, and such a switch would not have
   started from flash.
-- **State after the update loader.** Which clocks, USB power and
-  pads it leaves. So far Koza has only started after the stock
-  firmware, which had already enabled all of this.
+- **State after the update loader** — closed Dec 20: snapshots
+  of registers on entry to Koza, after the bench loader and after
+  power-on (log bring-up.md, hardware.md).
+- **Key at power-on.** Exit to stock with a held key is not checked.
 - **Boot register on BEST3005** — closed: a write lands 2 bits higher
   than it reads (T1, codec-interface.md section 10).
