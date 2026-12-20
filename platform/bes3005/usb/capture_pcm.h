@@ -11,9 +11,24 @@
 bool capture_set_step(uint32_t step_q30);
 #endif
 
-// Four contiguous slots. The board supplies a monotonic active block index.
-// UINT32_MAX signals a stopped or invalid chain. Only completed blocks are read.
-enum { CAPTURE_SLOTS = 4, CAPTURE_WORDS = 1920, CAPTURE_PACKET = 48 };
+// Contiguous slots of CAPTURE_MS each, 160 ms in all. The board supplies a
+// monotonic active block index. UINT32_MAX signals a stopped or invalid
+// chain. Only completed blocks are read. The reader starts once
+// CAPTURE_TARGET packets are complete and the rate control keeps that many
+// unread: two blocks, but at least 20 ms, because the proportional control
+// settles below its target by about 13 packets at a 2 % rate error. The
+// recording latency is about CAPTURE_TARGET plus half a block.
+#ifndef KOZA_CAPTURE_MS
+#define KOZA_CAPTURE_MS 5
+#endif
+enum {
+    CAPTURE_MS = KOZA_CAPTURE_MS,
+    CAPTURE_PACKET = 48,
+    CAPTURE_WORDS = CAPTURE_PACKET * CAPTURE_MS,
+    CAPTURE_SLOTS = 160 / CAPTURE_MS,
+    CAPTURE_TARGET = 2 * CAPTURE_MS > 20 ? 2 * CAPTURE_MS : 20, // packets
+};
+_Static_assert(160 % CAPTURE_MS == 0 && CAPTURE_SLOTS >= 4, "capture slots");
 uint32_t capture_active_block(void);
 const volatile uint32_t *capture_slot(unsigned slot);
 #endif

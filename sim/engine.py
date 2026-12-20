@@ -1,13 +1,14 @@
 """Run the continuous codec duplex engine on a synthetic Cortex-M4 and DMA.
 
 The model follows docs/codec-interface.md sections 3 and 4: RX on DMA
-channel 0 with 1920-word nodes, TX on channel 1 with 1 ms nodes, linked
+channel 0 with CAPTURE_MS-long nodes, TX on channel 1 with 1 ms nodes, linked
 lists that end in a terminal node, and the codec status words the start
 sequence checks. Model time advances with TIMER0 reads, so the engine's own
 waits move the DMA. The USB clock runs 0.2 percent fast to exercise rate
 tracking. No T1 is involved.
 """
 from pathlib import Path
+import re
 import struct
 import subprocess
 import tempfile
@@ -27,6 +28,10 @@ DMA = 0x40130000
 CLOCK = 0x40000000
 TIMER = 0x40004004
 RX_SLOTS = 0x20018000
+_capture = (Path(__file__).resolve().parent.parent / "platform/bes3005/usb/capture_pcm.h").read_text()
+CAPTURE_MS = int(re.search(r"#define KOZA_CAPTURE_MS (\d+)", _capture).group(1))
+RX_WORDS = 48 * CAPTURE_MS
+RX_SLOT_COUNT = 160 // CAPTURE_MS
 FIFO = CODEC + 0x1c
 OFF = 0x150200
 TC, ERROR, ENABLED = (DMA + 4*i for i in (5, 6, 7))
@@ -245,7 +250,7 @@ def duplex(image, ratio, seconds, pause=None):
     audio = left[first - 1:]
     # Contiguous ramp: each frame follows the previous one unless TX underran.
     gaps = sum(1 for a, b in zip(audio, audio[1:]) if b and b != (a + 1) & 0x7fff)
-    assert stats["rx_blocks"] >= seconds * 25 - 10 and stats["tx_blocks"] >= seconds * 1000 - 200
+    assert stats["rx_blocks"] >= seconds * (1000 // CAPTURE_MS) - 10 * 40 // CAPTURE_MS and stats["tx_blocks"] >= seconds * 1000 - 200
     assert stats["rate_updates"] > 0 and stats["dropped"] == 0, stats
     # The host stops sending 400 ms before the end without closing the
     # stream: the empty queue then is not an underrun. A pause mid-stream is.
@@ -254,11 +259,11 @@ def duplex(image, ratio, seconds, pause=None):
     settled = [d for d in depth[80:] if d is not None]
     assert settled and max(abs(d - 192) for d in settled) <= 64, (min(settled), max(settled))
     # RX words arrive in order in the last completed slots.
-    last = board.rx_word // 1920  # the drain after stop keeps RX running
-    assert board.rx_word % 1920 == 0 and last >= stats["rx_blocks"]
+    last = board.rx_word // RX_WORDS  # the drain after stop keeps RX running
+    assert board.rx_word % RX_WORDS == 0 and last >= stats["rx_blocks"]
     for block in range(last - 4, last):
-        words = struct.unpack("<1920I", board.cpu.mem_read(RX_SLOTS + (block % 4) * 7680, 7680))
-        assert all(((block * 1920 + i) & 0x3ffff) == w for i, w in enumerate(words)), block
+        words = struct.unpack(f"<{RX_WORDS}I", board.cpu.mem_read(RX_SLOTS + (block % RX_SLOT_COUNT) * RX_WORDS * 4, RX_WORDS * 4))
+        assert all(((block * RX_WORDS + i) & 0x3ffff) == w for i, w in enumerate(words)), block
     ppm = round((ratio - 1) * 1e6)
     print(f"PASS engine {seconds} s duplex at {ppm:+d} ppm USB clock: depth "
           f"{min(settled)}..{max(settled)} after 4 s, step {stats['step']:#x}, gaps {gaps}")

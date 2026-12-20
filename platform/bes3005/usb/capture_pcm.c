@@ -85,7 +85,7 @@ void capture_poll(void) {
         int32_t excess = 0;
         if (primed) {
             unsigned unread = (active - block) * CAPTURE_WORDS - offset;
-            excess = (int32_t)(unread / CAPTURE_PACKET) - 2 * (CAPTURE_WORDS / CAPTURE_PACKET);
+            excess = (int32_t)(unread / CAPTURE_PACKET) - CAPTURE_TARGET;
         }
         if (!capture_set_step(rx_rate_q30(excess))) {
             stream = 0;
@@ -93,7 +93,8 @@ void capture_poll(void) {
         }
     }
 #endif
-    if (active <= block || (!primed && active - block < 2))
+    if (active <= block ||
+        (!primed && (active - block < 2 || (active - block) * CAPTURE_MS < CAPTURE_TARGET)))
         return;
 #ifdef KOZA_USB_CAPTURE_TRACK
     capture_adjust(&rate, active, block);
