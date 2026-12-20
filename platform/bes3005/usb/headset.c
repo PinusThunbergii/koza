@@ -541,6 +541,7 @@ __attribute__((section(".entry"))) void koza_usb_main(void) {
     koza_report.done = HEADSET_DONE;
     if (usb)
         report();
+    port_end();
 #ifdef KOZA_STANDALONE
     // The session ended on a fault: start the stock firmware on this power-up.
     stage(6);

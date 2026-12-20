@@ -65,21 +65,9 @@ static inline bool cold_phy(void) {
 }
 
 #ifdef KOZA_USB_HS
-// High speed: USB from the PLL's 60 MHz output (SYS_DIV SEL_USB_SRC 0) and
-// the USB host-side clock on, then the USB modules reset for 60 us, as the
-// SDK's USB clock enable does with USB_HIGH_SPEED (HCLK 9 USBC, 12 USBH;
-// OCLK bits count from O_SLEEP: 2 USB, 14 USB32K). The PLL must already run (cold_clocks).
-static inline void cold_usb_hs_clocks(void) {
-    enum { HCLK = 1u << 9 | 1u << 12, OCLK = 1u << 2 | 1u << 14 };
-    COLD_REG(COLD_SYS_DIV) = COLD_REG(COLD_SYS_DIV) & ~(uint32_t)COLD_USB_SRC_MASK;
-    COLD_REG(0x40000000u) = HCLK; // HCLK_ENABLE
-    COLD_REG(0x40000010u) = OCLK; // OCLK_ENABLE
-    COLD_REG(0x40000044u) = OCLK; // ORESET_SET
-    COLD_REG(0x40000034u) = HCLK; // HRESET_SET
-    cold_wait(2);
-    COLD_REG(0x40000038u) = HCLK; // HRESET_CLR
-    COLD_REG(0x40000048u) = OCLK; // ORESET_CLR
-}
+// High-speed USB bring-up as the stock firmware does it (docs/hardware.md,
+// "USB high speed"). The 60 MHz UTMI clock comes from the PHY, not from the
+// CMU USB PLL.
 
 static inline bool cold_phy_set(uint8_t reg, uint16_t clear, uint16_t set) {
     uint16_t v;
@@ -90,26 +78,129 @@ static inline bool cold_phy_set(uint8_t reg, uint16_t clear, uint16_t set) {
 // leaves alone; the bench reads them after the session.
 #define COLD_HS_DIAG ((volatile uint32_t *)0x20026400u)
 
-// The SDK's high-speed PHY open for a part without the DCO, on ISPI_PHY,
-// after the PMU's USB digital PHY clock (PMU 0x21 bit 11) as its USB
-// config enables it for high speed.
-static inline bool cold_phy_hs(void) {
-    if (!ispi_setup() || !ispi_select(ISPI_PMU) || !cold_phy_set(0x21, 0, 1u << 11))
+// The words the high-speed bring-up changes, saved first so the session can
+// hand the ROM loader back the full-speed state it left: its full-speed
+// enumeration after a chip reset fails while they stay in the high-speed state.
+static const uint8_t cold_hs_pmu_regs[] = {0x21, 0x2c, 0x2b, 0x0b};
+static const uint8_t cold_hs_phy_regs[] = {0x02, 0x05, 0x06, 0x07, 0x08, 0x09,
+                                           0x12, 0x13, 0x18, 0x22, 0x01};
+static struct {
+    bool valid;
+    uint32_t sys_div, usbif0, usbif8;
+    uint16_t pmu[sizeof cold_hs_pmu_regs], phy[sizeof cold_hs_phy_regs];
+} cold_hs_saved;
+
+static inline bool cold_hs_save(void) {
+    bool ok = ispi_select(ISPI_PMU);
+    for (unsigned i = 0; ok && i < sizeof cold_hs_pmu_regs; i++)
+        ok = ispi_read(cold_hs_pmu_regs[i], &cold_hs_saved.pmu[i]);
+    ok = ok && ispi_select(ISPI_PHY);
+    for (unsigned i = 0; ok && i < sizeof cold_hs_phy_regs; i++)
+        ok = ispi_read(cold_hs_phy_regs[i], &cold_hs_saved.phy[i]);
+    cold_hs_saved.sys_div = COLD_REG(COLD_SYS_DIV);
+    cold_hs_saved.usbif0 = COLD_REG(0x401c0000u);
+    cold_hs_saved.usbif8 = COLD_REG(0x401c0008u);
+    cold_hs_saved.valid = ok;
+    return ok;
+}
+
+// The reverse order: the PHY, the USB interface block, the PMU, then the USB
+// clock source. PHY 0x01 bit 0 is held low while the words go back and set
+// again a millisecond later, as the PHY open does, so the PHY starts over.
+static inline void cold_hs_restore(void) {
+    if (!cold_hs_saved.valid)
+        return;
+    enum { PHY_01 = sizeof cold_hs_phy_regs - 1 };
+    const uint16_t r01 = cold_hs_saved.phy[PHY_01];
+    if (ispi_select(ISPI_PHY)) {
+        (void)cold_phy_set(0x01, 1u << 0, 0);
+        for (unsigned i = 0; i < PHY_01; i++)
+            (void)ispi_write(cold_hs_phy_regs[i], cold_hs_saved.phy[i]);
+        (void)ispi_write(0x01, (uint16_t)(r01 & ~1u));
+        cold_wait(16);
+        (void)ispi_write(0x01, r01);
+    }
+    COLD_REG(0x401c0000u) = cold_hs_saved.usbif0;
+    COLD_REG(0x401c0008u) = cold_hs_saved.usbif8;
+    if (ispi_select(ISPI_PMU))
+        for (unsigned i = sizeof cold_hs_pmu_regs; i-- > 0;)
+            (void)ispi_write(cold_hs_pmu_regs[i], cold_hs_saved.pmu[i]);
+    (void)ispi_select(ISPI_PHY);
+    COLD_REG(COLD_SYS_DIV) = cold_hs_saved.sys_div;
+    cold_hs_saved.valid = false;
+}
+
+// PMU for USB: the USB digital PHY clock (0x21 bit 11), USB11 supplied from
+// vcore (0x2c: bit 10 off, bits 11 and 14 on), 0x2b bits 4:0, the USB LDO on
+// in manual and low-power mode (0x0b |= 0x2700). Vcore is already at the
+// 1.1 V codes on T1 (0x13 = 0x33aa, 0x08 = 0x2d7a).
+static inline bool cold_pmu_usb_hs(void) {
+    return ispi_select(ISPI_PMU) && cold_phy_set(0x21, 0, 1u << 11) &&
+           cold_phy_set(0x2c, 1u << 10, 1u << 11 | 1u << 14) && cold_phy_set(0x2b, 0, 0x1f) &&
+           cold_phy_set(0x0b, 0, 0x2700);
+}
+
+// Analog page 1 register 0x6b, bit 9: set while the chip runs from the DCO.
+static inline bool cold_dco_running(bool *dco) {
+    uint16_t v = 0;
+    const bool ok = ispi_select(ISPI_ANALOG) && ispi_write(0x60, 0xa010) && ispi_read(0x6b, &v);
+    const bool back = ispi_write(0x60, 0xa000);
+    *dco = (v & (1u << 9)) != 0;
+    return ok && back;
+}
+
+// USB clocks: device mode (SYS_DIV bit 9), the PHY's DCO-960M select (PHY
+// 0x18 bit 2), SEL_USB_SRC 0, then the USB modules on and reset for two
+// ticks (HCLK 9 USBC, 12 USBH; OCLK 2 USB, 14 USB32K).
+static inline bool cold_usb_hs_clocks(void) {
+    enum { HCLK = 1u << 9 | 1u << 12, OCLK = 1u << 2 | 1u << 14 };
+    COLD_REG(COLD_SYS_DIV) = COLD_REG(COLD_SYS_DIV) | 1u << 9;
+    if (!ispi_select(ISPI_PHY) || !cold_phy_set(0x18, 0, 1u << 2))
         return false;
-    uint16_t pmu21 = 0;
-    (void)ispi_read(0x21, &pmu21);
-    COLD_HS_DIAG[7] = pmu21;
+    COLD_REG(COLD_SYS_DIV) = COLD_REG(COLD_SYS_DIV) & ~(uint32_t)COLD_USB_SRC_MASK;
+    COLD_REG(0x40000000u) = HCLK; // HCLK_ENABLE
+    COLD_REG(0x40000010u) = OCLK; // OCLK_ENABLE
+    COLD_REG(0x40000044u) = OCLK; // ORESET_SET
+    COLD_REG(0x40000034u) = HCLK; // HRESET_SET
+    cold_wait(2);
+    COLD_REG(0x40000038u) = HCLK; // HRESET_CLR
+    COLD_REG(0x40000048u) = OCLK; // ORESET_CLR
+    return true;
+}
+
+// The PHY open for high speed. From the loader's state it leaves 0x01 at
+// 0x70ef and 0x07 at 0x0008.
+static inline bool cold_phy_hs(void) {
+    bool dco = false;
     if (!ispi_select(ISPI_PHY))
         return false;
     bool ok = cold_phy_set(0x01, 1u << 0 | 1u << 4 | 1u << 11, 0) &&
-              cold_phy_set(0x01, 0, 1u << 1 | 1u << 2 | 1u << 3 | 1u << 13) &&
-              cold_phy_set(0x02, 0x1fu << 10, 0xcu << 10) && cold_phy_set(0x05, 0, 1u << 8) &&
-              cold_phy_set(0x06, 0, 3u << 13) && cold_phy_set(0x07, 1u << 8, 0) &&
-              cold_phy_set(0x08, 0xff, 3u << 4 | 1u << 6) && cold_phy_set(0x09, 1u << 0, 1u << 3) &&
+              cold_phy_set(0x01, 0, 1u << 1 | 1u << 2 | 1u << 13) &&
+              cold_phy_set(0x02, 0x3fu << 10, 4u << 10) && cold_phy_set(0x05, 0, 1u << 8) &&
+              cold_phy_set(0x06, 0, 3u << 13) && cold_phy_set(0x07, 0x0ff0, 0) &&
+              cold_phy_set(0x08, 0xff, 0x70) && cold_phy_set(0x09, 0, 1u << 0 | 1u << 3) &&
               cold_phy_set(0x22, 0xf0, 3u << 10) && ispi_write(0x12, 0x0003);
     cold_wait(16);
-    return ok && cold_phy_set(0x01, 0, 1u << 0) && cold_phy_set(0x13, 0xfu << 3, 4u << 3) &&
-           ispi_phy_check();
+    ok = ok && cold_phy_set(0x01, 0, 1u << 0) && cold_dco_running(&dco) && ispi_select(ISPI_PHY) &&
+         cold_phy_set(0x18, dco ? 0 : 1u << 2, dco ? 1u << 2 : 0) &&
+         cold_phy_set(0x13, 0xfu << 3, 2u << 3);
+    uint16_t r18 = 0;
+    (void)ispi_read(0x18, &r18);
+    COLD_HS_DIAG[7] = r18 | (uint32_t)dco << 16;
+    return ok && ispi_phy_check();
+}
+
+// The USB interface block: release the PHY's forced suspend (0x401c0000
+// bits 25 and 17) and the 48 MHz select (0x401c0008 bit 11), which the ROM
+// loader sets for full speed; the PHY clock is ready two ticks later.
+static inline void cold_usbif_hs(void) {
+    COLD_HS_DIAG[8] = COLD_REG(0x401c0000u);
+    COLD_HS_DIAG[9] = COLD_REG(0x401c0008u);
+    COLD_REG(0x401c0000u) = COLD_REG(0x401c0000u) & ~(1u << 25 | 1u << 17);
+    COLD_REG(0x401c0008u) = COLD_REG(0x401c0008u) & ~(1u << 11);
+    COLD_HS_DIAG[10] = COLD_REG(0x401c0000u);
+    COLD_HS_DIAG[11] = COLD_REG(0x401c0008u);
+    cold_wait(2);
 }
 #endif
 
