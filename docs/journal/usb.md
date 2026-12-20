@@ -1247,3 +1247,24 @@ way to the stock firmware tries to enumerate. Once the stock firmware
 started and stopped answering control requests (-110). WirePlumber blocked
 in the kernel on it until T1 reset itself. The cause is open.
 
+## The device after a session was Koza from flash — 2026-12-20
+
+The "loader" that failed to enumerate after high-speed sessions was not
+the loader. The bench's guard payload resets the chip when the image
+returns, without BOOTMODE ATTEMPT. Since the marker 0x5004 = BBBB, a reset
+without ATTEMPT starts Koza from flash.
+
+- After a full-speed RAM session, the flash build started warm, stopped on
+  analog fault 32 and left to the stock firmware. This gave the bench two
+  extra enumerations, and the bench reported "expected two enumerations,
+  got 4".
+- After a high-speed session it could not enumerate at full speed with the
+  PHY in the high-speed state. Restoring the saved words did not change
+  that. The PMU reset made the flash build's start longer, 12 s.
+
+The bench now uses a guard that sets ATTEMPT before the reset
+(`usbval/payloads/koza_guard.S`). With it, `dry` and `hs_dry` both went
+straight from the session to the stock firmware, and both passed the bench
+(exit 0). The restore at the end of a high-speed session stays: it hands
+the next start a full-speed PHY.
+
