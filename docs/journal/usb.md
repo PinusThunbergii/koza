@@ -1237,9 +1237,13 @@ not seen in any full-speed session.
 
 Tried without success: saving the changed PMU, PHY, USB-interface and
 SYS_DIV words and restoring them before the reset, then additionally
-pulsing PHY 0x01 bit 0. The pulse was not run to the end: PipeWire hung
-after many hotplugs.
+pulsing PHY 0x01 bit 0 (still about 4 s). Adding the stock firmware's
+PMU reset (PMU 0x00 = 0xCAFE, then 0x5FEE) at the end made it worse:
+12 s. It was taken out again.
 
-The stock firmware resets the PMU before it reboots, which is the next
-thing to try.
+In full-speed sessions nothing enumerates between Koza and the stock
+firmware. Here a full-speed device appears and fails, so something on the
+way to the stock firmware tries to enumerate. Once the stock firmware
+started and stopped answering control requests (-110). WirePlumber blocked
+in the kernel on it until T1 reset itself. The cause is open.
 
