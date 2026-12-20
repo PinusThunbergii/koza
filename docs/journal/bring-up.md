@@ -235,3 +235,51 @@ must set up all of it: USB PLL and system clock, the ISPI controller, the USB
 PHY (the SDK's full-speed `usbphy_open`: PHY registers 0x01, 0x06 to 0x09 on
 chip select 2), the PMU supplies and the codec.
 
+## Cold start from flash — 2026-12-20
+
+Standalone Koza now records a probe at entry (0x20026c00). The probe holds
+the ISPI controller registers, then through ISPI the USB PHY (0x00–0x23), the
+PMU (0x00–0x3f) and analog pages 0 and 1 (0x61–0x90). It also holds USB core
+and CMU words. Three starts were compared:
+
+- **Bench loader** (RAM session): the reference.
+- **Soft reset from the bench loader** (the flash tool's reset): CMU and USB
+  core are cold, analog is warm. PMU 0x32 and 0x34 differ.
+- **Power-up:** everything above differs, plus the ISPI controller
+  (CR0 0x180100 against 0x180300, PMU selected, stale RX), PHY 0x01
+  (0x58f8 against 0x58f9), and about 35 analog words (page 0 0x62 reads
+  0x0002 against 0x10ea).
+
+After the bench loader's PRESET reset, the CMU can stay warm. The flash
+tool's reset and a power-up leave the USB PLL off.
+
+The cold start, in order:
+
+1. Clocks: PU_PLLUSB, about 1 ms, EN_PLLUSB, EN_CLK_USB48M. SYS_DIV
+   SEL_USB_SRC = 2 and CFG_DIV_SYS = 1, then RSTN_DIV_SYS and SEL_PLL_SYS.
+2. ISPI setup to the loader's frame format.
+3. PHY 0x01 bit 0. The SDK's full-speed open would also rewrite 0x06, 0x08
+   and 0x09 away from the loader's values, so it is not used.
+4. PMU 0x32 = 0x3303 and 0x34 = 0x1b80. When page 0 shows a cold codec,
+   the loader's page 1 words, then its page 0 words. On a power-up, page 1
+   0x6e–0x71 and 0x89 did not read back as written. These are status or
+   calibration bits and are no longer written.
+5. USB core, when GAHBCFG = 0: two soft resets around the PHY selection
+   (GUSBCFG 0x40001440), DCFG full speed with NZLSOHSK, the loader's FIFO
+   sizes, GAHBCFG DMA with 16-word bursts. B-valid is forced if not sensed.
+   Then the warm handoff as before, without the enumerated-speed check.
+
+Results on T1:
+
+- **Flash tool's reset:** Koza enumerated and ran 67 s with no faults. The
+  stock command (`koza_ctl.py stock`, level report 0xee) ended the session,
+  and stock came up 2 s later.
+- **Power-up by the user:** T1 started as Koza Duplex. All cold steps ran
+  (flags 7). It ran 38 s with engine and analog faults 0, no underruns and
+  level 2, until the stock command.
+- **Warm RAM session afterwards:** unchanged, 20 s clean.
+
+Only digital counters were checked. Nobody has listened to the flash build
+yet. RAM 0x20026400–0x20026f1f survives the stock firmware; 0x20018000–
+0x200263ff does not.
+
