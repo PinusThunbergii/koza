@@ -64,6 +64,55 @@ static inline bool cold_phy(void) {
     return ispi_read(0x01, &r01) && r01 == 0x58f8 && ispi_write(0x01, 0x58f9) && ispi_phy_check();
 }
 
+#ifdef KOZA_USB_HS
+// High speed: USB from the PLL's 60 MHz output (SYS_DIV SEL_USB_SRC 0) and
+// the USB host-side clock on, then the USB modules reset for 60 us, as the
+// SDK's USB clock enable does with USB_HIGH_SPEED (HCLK 9 USBC, 12 USBH;
+// OCLK bits count from O_SLEEP: 2 USB, 14 USB32K). The PLL must already run (cold_clocks).
+static inline void cold_usb_hs_clocks(void) {
+    enum { HCLK = 1u << 9 | 1u << 12, OCLK = 1u << 2 | 1u << 14 };
+    COLD_REG(COLD_SYS_DIV) = COLD_REG(COLD_SYS_DIV) & ~(uint32_t)COLD_USB_SRC_MASK;
+    COLD_REG(0x40000000u) = HCLK; // HCLK_ENABLE
+    COLD_REG(0x40000010u) = OCLK; // OCLK_ENABLE
+    COLD_REG(0x40000044u) = OCLK; // ORESET_SET
+    COLD_REG(0x40000034u) = HCLK; // HRESET_SET
+    cold_wait(2);
+    COLD_REG(0x40000038u) = HCLK; // HRESET_CLR
+    COLD_REG(0x40000048u) = OCLK; // ORESET_CLR
+}
+
+static inline bool cold_phy_set(uint8_t reg, uint16_t clear, uint16_t set) {
+    uint16_t v;
+    return ispi_read(reg, &v) && ispi_write(reg, (uint16_t)((v & ~clear) | set));
+}
+
+// Diagnostic words for high-speed bring-up, in RAM the stock firmware
+// leaves alone; the bench reads them after the session.
+#define COLD_HS_DIAG ((volatile uint32_t *)0x20026400u)
+
+// The SDK's high-speed PHY open for a part without the DCO, on ISPI_PHY,
+// after the PMU's USB digital PHY clock (PMU 0x21 bit 11) as its USB
+// config enables it for high speed.
+static inline bool cold_phy_hs(void) {
+    if (!ispi_setup() || !ispi_select(ISPI_PMU) || !cold_phy_set(0x21, 0, 1u << 11))
+        return false;
+    uint16_t pmu21 = 0;
+    (void)ispi_read(0x21, &pmu21);
+    COLD_HS_DIAG[7] = pmu21;
+    if (!ispi_select(ISPI_PHY))
+        return false;
+    bool ok = cold_phy_set(0x01, 1u << 0 | 1u << 4 | 1u << 11, 0) &&
+              cold_phy_set(0x01, 0, 1u << 1 | 1u << 2 | 1u << 3 | 1u << 13) &&
+              cold_phy_set(0x02, 0x1fu << 10, 0xcu << 10) && cold_phy_set(0x05, 0, 1u << 8) &&
+              cold_phy_set(0x06, 0, 3u << 13) && cold_phy_set(0x07, 1u << 8, 0) &&
+              cold_phy_set(0x08, 0xff, 3u << 4 | 1u << 6) && cold_phy_set(0x09, 1u << 0, 1u << 3) &&
+              cold_phy_set(0x22, 0xf0, 3u << 10) && ispi_write(0x12, 0x0003);
+    cold_wait(16);
+    return ok && cold_phy_set(0x01, 0, 1u << 0) && cold_phy_set(0x13, 0xfu << 3, 4u << 3) &&
+           ispi_phy_check();
+}
+#endif
+
 // PMU and analog words that differ between a cold start and the bench
 // loader's state on T1 (both read through ISPI by the standalone entry probe,
 // 2026-12-20). The loader's values are those the stock firmware leaves.

@@ -74,9 +74,19 @@ bool ispi_write(uint8_t reg, uint16_t value) {
 }
 
 bool ispi_phy_check(void) {
-    uint16_t id, mode;
-    return selected == ISPI_PHY && ispi_read(0x01, &id) && id == 0x58f9 && ispi_read(0x07, &mode) &&
-           mode == 0x0088;
+    uint16_t id = 0, mode = 0;
+#ifdef KOZA_USB_HS
+    // The high-speed PHY setup leaves 0x01 at 0x70ef (from the loader's 0x58f9).
+    const uint16_t want = 0x70ef;
+#else
+    const uint16_t want = 0x58f9;
+#endif
+    const bool ok = selected == ISPI_PHY && ispi_read(0x01, &id) && id == want &&
+                    ispi_read(0x07, &mode) && mode == 0x0088;
+#ifdef KOZA_USB_HS
+    ((volatile uint32_t *)0x20026400u)[2] = (uint32_t)id | (uint32_t)mode << 16;
+#endif
+    return ok;
 }
 
 bool ispi_begin(void) {

@@ -254,6 +254,8 @@ if(CMAKE_CROSSCOMPILING AND KOZA_TINYUSB_DIR)
     add_custom_target(koza_flash_bin DEPENDS koza_flash.bin)
     add_dependencies(headset_images koza_flash_bin)
     headset_image(headset_out_dry 20000 KOZA_HEADSET_OUTPUT KOZA_GATE_MS=1000000u)
+    # High speed, silent: 20 s with the output gate closed.
+    headset_image(headset_hs_dry 20000 KOZA_HEADSET_OUTPUT KOZA_USB_HS KOZA_GATE_MS=1000000u)
     # Long silent session: five minutes, needs the bench's long guard.
     headset_image(headset_long_dry 300000 KOZA_HEADSET_OUTPUT KOZA_GATE_MS=1000000000u)
     headset_image(headset_soak_dry 1800000 KOZA_HEADSET_OUTPUT KOZA_GATE_MS=1000000000u)
