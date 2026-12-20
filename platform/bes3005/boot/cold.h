@@ -79,8 +79,8 @@ static inline bool cold_phy_set(uint8_t reg, uint16_t clear, uint16_t set) {
 #define COLD_HS_DIAG ((volatile uint32_t *)0x20026400u)
 
 // The words the high-speed bring-up changes, saved first so the session can
-// hand the ROM loader back the full-speed state it left: its full-speed
-// enumeration after a chip reset fails while they stay in the high-speed state.
+// hand back the full-speed state it found: a chip reset keeps them, and a
+// full-speed start (Koza from flash) cannot enumerate in the high-speed state.
 static const uint8_t cold_hs_pmu_regs[] = {0x21, 0x2c, 0x2b, 0x0b};
 static const uint8_t cold_hs_phy_regs[] = {0x02, 0x05, 0x06, 0x07, 0x08, 0x09,
                                            0x12, 0x13, 0x18, 0x22, 0x01};
