@@ -4,6 +4,7 @@
 // 500 ms and the longest run of exact zeros, which marks a capture gap.
 #define _POSIX_C_SOURCE 200809L
 #include <alsa/asoundlib.h>
+#include <errno.h>
 #include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -210,6 +211,18 @@ static int set_volume(const char *card) {
     return err;
 }
 
+// The sound server probes a new card for a moment after it appears; a
+// high-speed device appears early enough to meet that probe.
+static int open_retry(snd_pcm_t **pcm, const char *name, snd_pcm_stream_t stream) {
+    int err = -EBUSY;
+    for (int i = 0; i < 30 && err == -EBUSY; ++i) {
+        err = snd_pcm_open(pcm, name, stream, 0);
+        if (err == -EBUSY)
+            nanosleep(&(struct timespec){.tv_nsec = 100000000}, NULL);
+    }
+    return err;
+}
+
 int main(int argc, char **argv) {
     if (argc == 2 && !strcmp(argv[1], "--self-test")) {
         for (int i = 0; i < WINDOW; i++)
@@ -238,9 +251,9 @@ int main(int argc, char **argv) {
     snprintf(name, sizeof name, "hw:%d,0", card);
     sine();
     snd_pcm_t *in = NULL, *out = NULL;
-    int err = snd_pcm_open(&in, name, SND_PCM_STREAM_CAPTURE, 0);
+    int err = open_retry(&in, name, SND_PCM_STREAM_CAPTURE);
     if (err >= 0)
-        err = snd_pcm_open(&out, name, SND_PCM_STREAM_PLAYBACK, 0);
+        err = open_retry(&out, name, SND_PCM_STREAM_PLAYBACK);
     if (err >= 0)
         err = snd_pcm_set_params(in, SND_PCM_FORMAT_S16_LE, SND_PCM_ACCESS_RW_INTERLEAVED, 1, RATE,
                                  0, 80000);

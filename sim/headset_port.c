@@ -39,6 +39,9 @@ void port_task(void) {
         headset_set_transparency(sim_level);
 }
 
+void port_end(void) {
+}
+
 void port_connect(bool on) {
     if (on)
         ++sim_connects;

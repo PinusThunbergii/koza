@@ -6,6 +6,8 @@
 void port_begin(void);
 // Run the DCD handler while TinyUSB has its interrupt enabled. Polling only.
 void port_poll(void);
+// Off the bus for good: with high speed, hand back the loader's USB state.
+void port_end(void);
 // Milliseconds since port_begin().
 uint32_t port_ms(void);
 // Start TinyUSB as a full-speed device on the warm controller.

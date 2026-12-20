@@ -1200,3 +1200,46 @@ The stock firmware does enumerate at high speed through the same hub, so
 the part can do it. High speed is parked. The full-speed images are
 unchanged.
 
+## High speed works — 2026-12-20
+
+The SDK path above failed because it is not what this part needs. The
+stock firmware's high-speed bring-up was recovered as logic (registers,
+values, order, waits; no code) and written into [hardware.md](../hardware.md#usb).
+Three differences from the SDK path mattered:
+
+- The ROM loader forces the PHY into suspend (0x401c0000 bits 25 and 17)
+  for its full-speed run. Clearing them lets the core's soft reset complete.
+- The 60 MHz clock comes through the PHY (0x18 bit 2), not from the CMU USB
+  PLL.
+- PHY values differ from the SDK's (0x02, 0x07, 0x09, 0x13). The stock
+  firmware also does the clocks and module reset before the PHY open.
+
+### Silent RAM sessions, `headset_hs_dry`
+
+- Linux: "new high-speed USB device ... Koza Duplex", both enumerations
+  of the session.
+- The core reset completes. GUSBCFG reads 0x40001400 and DCFG 0x08100004.
+  PHY 0x01 is 0x70ef, 0x07 is 0x0008, 0x18 is 0x6444.
+- WirePlumber remembers "Koza Duplex" (its serial is fixed) as the
+  configured default sink, so it opened the playback PCM as soon as the
+  device appeared. It played into it for 20 s with 0 underruns and 0 drops.
+  The bench's own ALSA client got EBUSY for that reason, not because of
+  high speed.
+- Analog, engine and the codec ran without faults. Packets are 1 ms
+  (bInterval 4) and the capture blocks are unchanged, so the recording
+  latency is still set by the 40 ms DMA blocks.
+
+### Open: the loader after a high-speed session
+
+After the session's chip reset, the ROM loader fails to enumerate at full
+speed for about 4 s, then the stock firmware boots at high speed. This was
+not seen in any full-speed session.
+
+Tried without success: saving the changed PMU, PHY, USB-interface and
+SYS_DIV words and restoring them before the reset, then additionally
+pulsing PHY 0x01 bit 0. The pulse was not run to the end: PipeWire hung
+after many hotplugs.
+
+The stock firmware resets the PMU before it reboots, which is the next
+thing to try.
+
