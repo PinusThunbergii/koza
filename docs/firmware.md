@@ -348,35 +348,34 @@ on pages 0 and 1, writing only the mic words p0 0x66, 0x67 and p1 0x73,
 
 ## In-line key
 
-The in-line key shorts the microphone. It has no separate wire to the chip,
-so the firmware recognizes it from the mic samples (`core/mic_key.c`,
-tests in `tests/mic_key_test.c`):
+The in-line key shorts the mic. It has no wire of its own, and
+the firmware recognizes it from the recording (`core/mic_key.c`, tests in
+`tests/mic_key_test.c`):
 
-- **press** — a jump from noise to nearly +32767 within two samples, then a decay
-  over about 4 ms; counted if 32 samples in a row stay above
-  6000;
-- **hold** — the recording is almost flat;
-- **release** — a sample below −12000; for the next 200 ms a new press is not
-  accepted (debounce).
+- **Press**: a jump from noise to above +20000 in less than two
+  samples, then a smooth decay: 32 samples in a row above +6000.
+- **Hold**: the recording is flat.
+- **Release**: a sample below −12000, with bounce. For 200 ms after
+  release a new press is not counted.
 
-Samples are read in the main loop from every DMA block, even when the host is not
-recording the mic. The active block is read as it fills: the destination register
-of the RX channel shows how many words are already written.
+Samples are read in the main loop from every RX DMA block, and in the active
+block up to where DMA has written. So the key works even when
+the host is not recording the mic.
 
 | Gesture | What it does |
 |---|---|
-| Press | Play/Pause |
-| Double | Next track |
-| Hold 0.65–2 s | Next transparency level |
-| Long hold, 2 s | Next equalizer preset |
+| press | Play/Pause |
+| double press | next track |
+| hold 0.65–2 s | next transparency level |
+| hold from 2 s | next equalizer preset |
 
-- **Click.** Transparency mixes the mic into the headphones in hardware,
-  so the short is heard at once. The firmware turns transparency off at the
-  first suspicious jump, before confirmation. If the jump is not
-  confirmed, transparency turns back on after 32 samples. After a
-  press it stays off while the key is held and for 300 ms after
-  release. Recording to the host is muted for the same time.
-- **Report.** Bits 8–15 of word 10 of the live counters are the press count.
+- **Muting.** While the key is pressed and for 300 ms after release, recording to the host
+  is muted and transparency is off. So clicks do not reach the other party, and
+  the release click does not reach the ears.
+- **Limitation.** The press click is audible in transparency mode. Transparency
+  in the codec takes the signal before the sample reaches memory, and the program
+  turns it off only after the click. Without transparency there is no click.
+- **Counter.** Presses are counted in bits 8–15 of word 10 of the live counters.
 
 ## Settings in flash
 
@@ -485,5 +484,10 @@ Builds differ by macros: `KOZA_HEADSET_OUTPUT`, `KOZA_GATE_MS`,
   (equalizer).
 - **A noise level report** for the mic and the output. The source of the rustle with
   the output open has not been found.
+- **A silent press of the in-line key in transparency mode**: the click
+  passes through the codec transparency before the program sees it.
+- **The causes of the four times Koza dropped off the bus** in the 2026-12-21 session with the output open
+  (220–483 s). The firmware did not disconnect from the bus; in the next session
+  there were no dropouts.
 - **The cause of a single queue underrun** in the 2026-12-18 session: in eight
   quiet runs after it there were no underruns.

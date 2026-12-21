@@ -392,3 +392,12 @@ the RX channel's destination register shows it written, and cuts the
 sidetone at the first suspicious rise, before confirmation. In-ear,
 `music` session at +6 dB: the click at the press is gone (user report).
 
+**Earlier sidetone cut** (db4a259). The loop now reads the active RX block
+as far as the RX channel's destination has advanced, and cuts the sidetone
+at the first rise. With transparency at +6 dB the firmware counted 10
+presses, but the user heard the press click "the same" as before. The
+sidetone carries the jump to the ears before the decimated sample reaches
+RAM, so software cannot hide the press click; the release click (sidetone
+off while held) and the clicks in the recording (muted) are hidden. Kept as
+a known limit.
+
