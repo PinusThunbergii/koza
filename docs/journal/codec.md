@@ -1815,3 +1815,31 @@ power-up). `pw-play` sent a 440 Hz tone at -60 dBFS to the Koza sink and
 - The 1,809.9 s recording has no zero run after the first 23 ms of the
   stream.
 
+## Why the hum filter saturated after power-up — 2026-12-21
+
+Reproduced first:
+
+- On Koza from flash (cold start), `koza_ctl.py hum on` gave fault 68 in
+  about 1 s (howl 0x100c8: the sidetone was muted, then 200 loud blocks).
+- The same in a RAM `peek_dry` session after the stock firmware had played
+  nothing.
+
+Tried, with no change:
+
+- The IIR clock from the crystal (CMU 0xa4 = 0x232, the IIR module held in
+  reset while switching; no hang).
+- The same stages copied into the +0x3200 bank. That bank does not change
+  by itself, so it is not state memory.
+
+The cause: stages 4–7 of +0x3000 held random words. With pass-through
+(b0 = 1.0) in stages 4–7 the filter ran clean. An unstable stage written at
+position 7 alone, with the count still 4, brought the saturation back at
+once. So IIR_A runs all eight stages, and the count in IIR_CFG does not limit
+them.
+
+The engine now writes all eight stages, pass-through after the configured
+ones, and the hum filter is on by default again (`KOZA_HUM_FILTER` 1). In
+`peek_dry` (device 50) the engine had written b0 = 0x08000000 into stages
+4–7, the route was on from the start, and there was no fault and no howl
+count for the first minute.
+
