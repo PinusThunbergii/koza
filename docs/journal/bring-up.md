@@ -322,3 +322,29 @@ With that build in flash (9ea4a32bfd94), the user reported that sound plays on
 the Pixel ("пока работает"). Subjective only: the phone's volume control,
 calls and the microphone on Android are not checked yet.
 
+## Settings in flash, first writes from Koza — 2026-12-21
+
+Before writing (silent `peek_dry`, reads only):
+
+- The flash controller read mode 0x00001000 (no continuous read), timing
+  0x02084084 (no quad or dual lines) and status 0x1082 (TX free count 16).
+- Sector 0x7c000 was erased in all 1024 words.
+
+With consent, `headset_settings` from RAM. The host set level 1, preset warm
+and hum off with `koza_ctl.py`.
+
+- **First image.** The live settings byte went to 0x6: writing was switched
+  off. A later read of the sector showed three records written as
+  01 00 00 00 00 00 00 00 53 00 00 00 4b 00 00 00. Each 32-bit store to the
+  TX FIFO (0x40140008) queued four bytes, so the FIFO filled after four
+  "bytes", the program ran, and the read-back failed three times.
+- **Fix.** Byte stores (`strb`), as the SDK and the bench use.
+- **Fixed image (5-minute session).**
+  - After the three changes: settings byte 0xa, one record written and read
+    back.
+  - After `eq clear`: 0x12, two records.
+  - Engine and analog fault 0, 0 underruns, 0 dropped frames.
+- **Next session.** It started with the settings byte 0x3 (loaded) and read
+  back preset clear, level 1 (+6 dB) and hum off. The three bad records stay
+  in slots 0-2 and are skipped.
+
