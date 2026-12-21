@@ -1767,3 +1767,22 @@ queue at its 192-frame target, no howl count. The 1,800.7 s capture has no
 zero run of 1 ms or more after the first 88 ms of the stream. The analog
 output stayed closed; the 1,024-frame jumps seen with the old bridge
 firmware were a host-side question and are not checked by this run.
+
+## Round trip with 5 ms capture blocks — 2026-12-21
+
+The same table measurement as on 2026-12-18 (`headset_latency`, white noise
+at -18 dB, earbud taped to the microphone), with `KOZA_CAPTURE_MS` 5. Device 12.
+
+- Direct-path lag from host playback to host capture: 81.5 ms. On
+  2026-12-18, with 40 ms blocks, it was 141.4-142.8 ms. The 60 ms gain is
+  what the change predicts: a backlog of 20 ms plus half a block, instead of
+  80 ms plus half a block.
+- What is left is mostly host buffering, not firmware. The bench client opens
+  both PCMs with 80 ms ALSA latency, and the playback queue target is
+  192 frames (4 ms).
+- After 8.3 s the session stopped on the feedback guard (fault 68,
+  `howl` 200): 1 s of consecutive blocks with a sample above half range. With
+  the earbud taped on, the played noise alone is that loud. The guard window
+  is the same 1 s as with 40 ms blocks. Seven 1 s windows were measured
+  before the stop.
+
