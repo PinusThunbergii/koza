@@ -16,6 +16,9 @@ bool capture_submit(const int16_t samples[48]);
 void capture_gain(uint32_t gain);
 // Mute the recording to the host while set, keeping the gain (the in-line key).
 void capture_hold(bool hold);
+// Noise reduction on the recording (core/noise_gate.h); off by default.
+void capture_noise(bool on);
+bool capture_noise_on(void);
 #ifdef KOZA_USB_44100
 // The board consumes 44 or 45 stereo frames synchronously. NULL signals a bad packet.
 void playback_packet(const int16_t *stereo, unsigned frames);

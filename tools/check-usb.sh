@@ -116,24 +116,24 @@ clang -std=c17 -Wall -Wextra -Werror -I"$board" -fsanitize=address,undefined -fn
     tests/usb/capture_stats_test.c "$board/capture_stats.c" -o "$out/capture_stats_test"
 "$out/capture_stats_test"
 clang -std=c17 -Wall -Wextra -Werror -I"$board" -fsanitize=address,undefined -fno-sanitize-recover=all \
-    -DKOZA_CAPTURE_MS=40 -DKOZA_USB_CAPTURE_STATS tests/usb/capture_pcm_test.c "$board"/{capture_pcm,capture_stats}.c -o "$out/capture_pcm_test"
+    -DKOZA_CAPTURE_MS=40 -DKOZA_USB_CAPTURE_STATS tests/usb/capture_pcm_test.c "$board"/{capture_pcm,capture_stats}.c core/noise_gate.c -o "$out/capture_pcm_test"
 "$out/capture_pcm_test"
 clang -std=c17 -Wall -Wextra -Werror -I"$board" -fsanitize=address,undefined -fno-sanitize-recover=all \
     -DKOZA_CAPTURE_MS=40 -DKOZA_USB_CAPTURE_TRACK -DKOZA_USB_CAPTURE_STATS tests/usb/capture_rate_test.c \
-    "$board"/{capture_pcm,capture_stats}.c -o "$out/capture_rate_test"
+    "$board"/{capture_pcm,capture_stats}.c core/noise_gate.c -o "$out/capture_rate_test"
 "$out/capture_rate_test"
 clang -std=c17 -Wall -Wextra -Werror -I"$board" -Icore -fsanitize=address,undefined -fno-sanitize-recover=all \
     -DKOZA_USB_CAPTURE_HW_RATE -DKOZA_USB_CAPTURE_STATS tests/usb/capture_hw_test.c \
-    "$board"/{capture_pcm,capture_stats}.c -o "$out/capture_hw_test"
+    "$board"/{capture_pcm,capture_stats}.c core/noise_gate.c -o "$out/capture_hw_test"
 # The same controller with 40 ms blocks, the length the T1 runs before 2026-12-20 used.
 clang -std=c17 -Wall -Wextra -Werror -I"$board" -Icore -fsanitize=address,undefined -fno-sanitize-recover=all \
     -DKOZA_CAPTURE_MS=40 -DKOZA_USB_CAPTURE_HW_RATE -DKOZA_USB_CAPTURE_STATS tests/usb/capture_hw_test.c \
-    "$board"/{capture_pcm,capture_stats}.c -o "$out/capture_hw40_test"
+    "$board"/{capture_pcm,capture_stats}.c core/noise_gate.c -o "$out/capture_hw40_test"
 "$out/capture_hw40_test"
 "$out/capture_hw_test"
 clang -std=c17 -Wall -Wextra -Werror -I"$board" -Icore -fsanitize=address,undefined -fno-sanitize-recover=all \
     -DKOZA_USB_44100 -DKOZA_TX_44100 -DKOZA_USB_CAPTURE_HW_RATE -DKOZA_USB_CAPTURE_STATS \
-    tests/usb/capture_hw_test.c "$board"/{capture_pcm,capture_stats}.c -o "$out/capture_hw441_test"
+    tests/usb/capture_hw_test.c "$board"/{capture_pcm,capture_stats}.c core/noise_gate.c -o "$out/capture_hw441_test"
 "$out/capture_hw441_test"
 # Capture-only test source. No physical microphone or playback.
 clang-format --dry-run --Werror "$board/capture_counter.c" tools/capture_check.c

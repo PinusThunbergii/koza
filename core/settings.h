@@ -12,6 +12,7 @@ struct settings {
     uint8_t level; // transparency level
     uint8_t eq;    // equalizer preset
     uint8_t hum;   // hum filter on the recording, 0 or 1
+    uint8_t noise; // noise gate on the recording, 0 or 1 (0 in older records)
 };
 
 enum {

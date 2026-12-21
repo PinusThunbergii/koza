@@ -230,6 +230,19 @@ uint32_t headset_filter(void) {
     return engine_mic_filtered();
 }
 
+void headset_set_noise(uint32_t on) {
+    if (on <= 1) {
+        capture_noise(on);
+#ifdef KOZA_SETTINGS
+        wanted.noise = (uint8_t)on;
+#endif
+    }
+}
+
+uint32_t headset_noise(void) {
+    return capture_noise_on();
+}
+
 static void filter(void) {
     if (filter_request != NO_REQUEST && engine_running()) {
         (void)engine_mic_filter(filter_request);
@@ -239,7 +252,8 @@ static void filter(void) {
 
 #ifdef KOZA_SETTINGS
 // Settings kept in flash (core/settings.h, platform/bes3005/flash.h): the
-// transparency level the user chose, the equalizer preset and the hum filter.
+// transparency level the user chose, the equalizer preset, the hum filter and
+// the noise gate.
 // A record is written SAVE_MS after the last change, one step per loop pass:
 // an erase or a program starts, the loop polls the flash status until it is
 // done (a 4 KB erase takes tens of milliseconds), then the record is read
@@ -259,7 +273,7 @@ static bool loaded, usable;
 __attribute__((noinline)) static void settings_load(void) {
     uint32_t mode, timing;
     usable = flash_usable(&mode, &timing);
-    wanted = (struct settings){START_LEVEL, EQ_FLAT, KOZA_HUM_FILTER};
+    wanted = (struct settings){START_LEVEL, EQ_FLAT, KOZA_HUM_FILTER, 0};
     loaded = settings_find((const uint32_t *)(0x38000000u + FLASH_SETTINGS), &limits, &wanted,
                            &next_slot);
     saved = seen = wanted;
@@ -267,6 +281,7 @@ __attribute__((noinline)) static void settings_load(void) {
     start_level = wanted.level;
     headset_set_eq(wanted.eq);
     filter_request = wanted.hum;
+    capture_noise(wanted.noise);
 }
 
 // Live report byte: loaded | usable << 1 | off << 2 | writes << 3 (to 31).
@@ -289,7 +304,7 @@ static void failed(void) {
 
 __attribute__((noinline)) static void settings_poll(void) {
     const uint32_t now = port_ms();
-    const struct settings current = {wanted.level, (uint8_t)headset_eq(), wanted.hum};
+    const struct settings current = {wanted.level, (uint8_t)headset_eq(), wanted.hum, wanted.noise};
     if (!settings_equal(&current, &seen)) {
         seen = current;
         changed_ms = now;
@@ -335,7 +350,7 @@ __attribute__((noinline)) static void settings_poll(void) {
             return;
         }
         saved = (struct settings){(uint8_t)record[1], (uint8_t)(record[1] >> 8),
-                                  (uint8_t)(record[1] >> 16)};
+                                  (uint8_t)(record[1] >> 16), (uint8_t)(record[1] >> 24)};
         ++writes;
         save_step = SAVE_IDLE;
         return;

@@ -353,6 +353,26 @@ GPIO output word (LEDs, for marking segments while listening) and, at address
 on pages 0 and 1, writing only the mic words p0 0x66, 0x67 and p1 0x73,
 0x79. The tool is `tools/koza_peek.py`. Working images have no report 4.
 
+## Recording noise suppression
+
+A simple noise gate on the recording to the host (`core/noise_gate.c`). Off
+by default. Turned on with `koza_ctl.py noise on` (HID report 6)
+and saved in flash with the other settings.
+
+- **Measurement.** Each 5 ms recording block is measured before
+  the volume control: the mean absolute value.
+- **Noise floor.** It drops at once to a quieter block, and rises at
+  3.4 dB per second, so it stays at the pauses between words.
+- **Opening.** A block 3 times louder than the floor (+9.5 dB) opens the gate. The next
+  block, if already written, is counted too, so the start of a word is not
+  cut off.
+- **Closing.** 200 ms after the last loud block the recording
+  is attenuated by 12 dB, at about 1 dB per 5 ms. Gain changes once per
+  millisecond in small steps, without clicks.
+
+This is not spectral suppression: noise under speech remains, the gate removes it
+only in pauses.
+
 ## In-line key
 
 The in-line key shorts the mic. It has no wire of its own, and
