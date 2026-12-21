@@ -358,3 +358,32 @@ and play/pause and next track work. The user asks for the controls on the
 headset's in-line microphone button: the key on the T1 itself is awkward to
 use.
 
+## In-line key on the microphone — 2026-12-21
+
+The user says the key on the in-line microphone block shorts the
+microphone.
+
+**Recording.** A silent session (`long_dry`) recorded 30 s while the user
+pressed the key three times. Each press is the same shape:
+
+- a jump from the noise to +28000…+32767 within two samples, decaying
+  with a time constant of about 92 samples (1.9 ms);
+- flat (±2) while held;
+- a bouncy swing to -25000…-27000 at release.
+
+Handling the block reached at most about 2400.
+
+**Detector.** `core/mic_key.c` found the three presses at the right times
+and nothing in the 30-minute PipeWire recording.
+
+**First listening session** (`music`, output open). The user heard a
+strong click in the ears at each press, through the codec's sidetone. The
+host lost the device four times (220, 239, 265 and 483 s) without the
+firmware disconnecting. The cause is not known.
+
+**Cued session** (`music`, transparency off). The firmware counted 9
+presses and sent 9 Play/Pause keys; Linux received each one (KEY_PLAYPAUSE,
+164) 0.5–1 s after the press (the double-press wait). There were no
+disconnects. With a player running, the key paused and resumed it (user
+report). In transparency the press click is still unpleasant.
+

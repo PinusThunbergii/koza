@@ -25,6 +25,12 @@ struct mic_key {
     bool down;
 };
 
+// A rise that may be the key: set from the jump until it is confirmed or
+// rejected (MIC_KEY_CONFIRM samples), so the sidetone can be cut at once.
+static inline bool mic_key_suspect(const struct mic_key *k) {
+    return k->confirm != 0;
+}
+
 // Feed one sample; returns whether the key is down.
 bool mic_key_sample(struct mic_key *k, int16_t x);
 #endif
