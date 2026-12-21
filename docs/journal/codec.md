@@ -1786,3 +1786,15 @@ at -18 dB, earbud taped to the microphone), with `KOZA_CAPTURE_MS` 5. Device 12.
   is the same 1 s as with 40 ms blocks. Seven 1 s windows were measured
   before the stop.
 
+## Volume clicks and the zero-cross gain update — 2026-12-21
+
+The listener heard clicks while changing the volume in the player. Koza
+wrote the DAC gain words 0x90/0x94 without bit 20. The SDK sets that bit at
+codec open as "DAC zero-crossing gain adjustment", so a new gain takes
+effect only where the signal crosses zero. The engine now ORs bit 20 into
+every gain it writes.
+
+On T1 (device 21, silent `dry` session with the volume set to -24 dB) the
+bit read back with the gain (engine fault 0, DAC word 0xfff94), and there
+were no underruns or drops. Not listened to yet.
+
