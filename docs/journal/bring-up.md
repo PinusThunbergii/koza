@@ -401,6 +401,3 @@ RAM, so software cannot hide the press click; the release click (sidetone
 off while held) and the clicks in the recording (muted) are hidden. Kept as
 a known limit.
 
-With consent, a89734cc8656 (in-line key, settings) was written to flash; the
-settings sector was left alone.
-
