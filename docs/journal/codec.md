@@ -1802,3 +1802,16 @@ The same build (dcd99124693f) was written to flash with consent. The owner
 listened to music through it while changing the volume in the player: no
 clicks any more.
 
+## 30 minutes of duplex through PipeWire from flash — 2026-12-21
+
+Koza from flash (dcd99124693f, output open, 5 ms capture blocks, started at
+power-up). `pw-play` sent a 440 Hz tone at -60 dBFS to the Koza sink and
+`pw-record` recorded its source. The live counters were read every 10 s
+(183 reads). Results:
+
+- Every read: engine and analog fault 0, 0 underruns, 0 dropped frames,
+  queue at 192 frames.
+- RX blocks 360,036 (1,800 s at 5 ms).
+- The 1,809.9 s recording has no zero run after the first 23 ms of the
+  stream.
+
