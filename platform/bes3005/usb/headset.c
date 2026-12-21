@@ -79,6 +79,7 @@ void headset_volume(uint32_t q15) {
 }
 
 static uint32_t settings_byte(void);
+static uint32_t inline_count(void);
 
 static void hex(uint16_t *out, uint32_t word) {
     for (int shift = 28; shift >= 0; shift -= 4)
@@ -102,19 +103,14 @@ const uint16_t *headset_counters(void) {
     struct engine_stats st;
     engine_stats(&st);
     const uint32_t words[WORDS] = {
-        engine_status(),
-        t1_analog_status(),
-        st.rx_blocks,
-        st.tx_blocks,
+        engine_status(), t1_analog_status(), st.rx_blocks, st.tx_blocks,
         st.underruns > 255u ? 255u | st.last_underrun << 8 : st.underruns | st.last_underrun << 8,
-        st.dropped,
-        st.rate_updates,
-        st.fifo,
-        st.step,
-        st.howl,
-        koza_report.variant | headset_eq() << 16 | settings_byte() << 24,
-        koza_report.loops,
-        dac_word,
+        st.dropped, st.rate_updates, st.fifo, st.step, st.howl,
+        // A small variant leaves bits 8-15 to the in-line key presses.
+        (koza_report.variant < 0x100u ? koza_report.variant | inline_count() << 8
+                                      : koza_report.variant) |
+            headset_eq() << 16 | settings_byte() << 24,
+        koza_report.loops, dac_word,
         (koza_report.media & 0xffffu) << 16 | (koza_report.taps & 0xffu) << 8 | koza_report.level};
     unsigned n = 1;
     for (unsigned w = 0; w < WORDS; w++) {
@@ -354,7 +350,8 @@ enum { INLINE_MUTE_MS = 300, INLINE_BLOCKS_MAX = 4 };
 static struct mic_key inline_key;
 static struct gesture_state inline_gestures = {.long_hold = true};
 static uint32_t inline_block, inline_up_ms;
-static bool inline_started, inline_pressed;
+static bool inline_started, inline_pressed, inline_was_down;
+static uint8_t inline_presses; // live report, word 10 bits 8-15
 
 __attribute__((noinline)) static void inline_keys(void) {
     const uint32_t active = capture_active_block();
@@ -371,9 +368,12 @@ __attribute__((noinline)) static void inline_keys(void) {
     }
     const uint32_t now = port_ms();
     if (inline_key.down) {
+        if (!inline_was_down)
+            ++inline_presses;
         inline_up_ms = now;
         inline_pressed = true;
     }
+    inline_was_down = inline_key.down;
     // The press click reaches the ears through the codec's sidetone before
     // the block is read; the sidetone is off from then until INLINE_MUTE_MS
     // after the release, which hides the release click.
@@ -766,4 +766,8 @@ static uint32_t settings_byte(void) {
 #else
     return 0;
 #endif
+}
+
+static uint32_t inline_count(void) {
+    return inline_presses;
 }
