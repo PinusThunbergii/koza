@@ -355,9 +355,11 @@ on pages 0 and 1, writing only the mic words p0 0x66, 0x67 and p1 0x73,
 
 ## Recording noise suppression
 
-A simple noise gate on the recording to the host (`core/noise_gate.c`). Off
-by default. Turned on with `koza_ctl.py noise on` (HID report 6)
-and saved in flash with the other settings.
+A simple noise gate on the recording to the host (`core/noise_gate.c`). Since
+2026-12-22 it is on by default. Turned off with `koza_ctl.py noise off`
+(HID report 6); the choice is saved in flash with the other settings.
+Version 1 settings records (without this field) get the default, and new ones
+are written as version 2.
 
 - **Measurement.** Each 5 ms recording block is measured before
   the volume control: the mean absolute value.
@@ -416,7 +418,8 @@ The flash build (`headset_standalone`) and the test RAM build
 - the transparency level chosen with the key or from the host (switching off
   by howl protection is not saved);
 - the equalizer preset;
-- the hum filter on recording.
+- hum filter on the recording;
+- recording noise suppression (since record version 2, 2026-12-22).
 
 Other RAM builds do not touch flash.
 
