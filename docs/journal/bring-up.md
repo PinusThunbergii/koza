@@ -310,3 +310,15 @@ live counters showed:
 - TX about 1000 per second;
 - engine and analog faults 0, no underruns, no drops.
 
+## Android: no sound until the speaker starts unmuted — 2026-12-21
+
+On the Pixel 7a, Koza from flash (707c37fca723) played nothing (user report).
+The speaker feature unit started muted, and only a host's SET_CUR unmuted it.
+PipeWire sends one at once; Android keeps its own software volume and did not.
+Since 0ca1fec the headset starts unmuted at 0 dB (the bridge build still starts
+muted). The Linux behaviour is unchanged.
+
+With that build in flash (9ea4a32bfd94), the user reported that sound plays on
+the Pixel ("works so far"). Subjective only: the phone's volume control,
+calls and the microphone on Android are not checked yet.
+
