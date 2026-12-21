@@ -1843,3 +1843,17 @@ ones, and the hum filter is on by default again (`KOZA_HUM_FILTER` 1). In
 4–7, the route was on from the start, and there was no fault and no howl
 count for the first minute.
 
+### Hum filter from flash after a power cycle — 2026-12-21
+
+The fixed build (707c37fca723) was written to flash with consent. T1 was
+unplugged and plugged back in, so the codec memory was random again.
+
+- Koza started with the hum filter on. For the first minute: no fault, no
+  howl, no underruns or drops.
+- Captures through PipeWire, 4 s each, filter on / off / on (dB re 1 LSB):
+  - 50 Hz: -10.7 / +12.4 / -8.4
+  - 100 Hz: -9.7 / +2.7 / -14.6
+  - 150 Hz: -12.1 / -0.7 / -10.7
+
+  1 kHz varied with the room (-19 to -11 dB).
+
