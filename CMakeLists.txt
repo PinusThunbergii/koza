@@ -140,6 +140,8 @@ else()
     add_executable(mic_pcm_test tests/mic_pcm_test.c)
     add_executable(flash_image_test tests/flash_image_test.c core/flash_image.c)
     add_executable(settings_test tests/settings_test.c core/settings.c core/flash_image.c)
+    add_executable(mic_key_test tests/mic_key_test.c core/mic_key.c)
+    target_link_libraries(mic_key_test PRIVATE m)
     add_executable(mic_filter_test tests/mic_filter_test.c core/mic_filter.c)
     target_link_libraries(mic_filter_test PRIVATE m)
     add_executable(eq_demo_test tests/eq_demo_test.c core/eq_demo.c)
@@ -159,7 +161,7 @@ else()
     target_include_directories(calibration_test PRIVATE boards/kz-t1)
     foreach(test_target
         continuity_test
-        eq_demo_test equalizer_test core_test pcm_test volume_test mic_pcm_test mic_filter_test flash_image_test settings_test output_test muted_test tone_test cadence_test
+        eq_demo_test equalizer_test core_test pcm_test volume_test mic_pcm_test mic_filter_test flash_image_test settings_test mic_key_test output_test muted_test tone_test cadence_test
         tx_rate_test tx_rate441_test calibration_test)
         target_compile_options(${test_target} PRIVATE -fsanitize=address,undefined
             -fno-sanitize-recover=all -fno-omit-frame-pointer -UNDEBUG)
@@ -172,6 +174,7 @@ else()
     add_test(NAME mic_filter COMMAND mic_filter_test)
     add_test(NAME flash_image COMMAND flash_image_test)
     add_test(NAME settings COMMAND settings_test)
+    add_test(NAME mic_key COMMAND mic_key_test)
     add_test(NAME eq_demo COMMAND eq_demo_test)
     add_test(NAME continuity COMMAND continuity_test)
     add_test(NAME equalizer COMMAND equalizer_test)
@@ -206,7 +209,7 @@ if(CMAKE_CROSSCOMPILING AND KOZA_TINYUSB_DIR)
         add_executable(${name}.elf ${usb}/headset.c ${usb}/port.c ${usb}/duplex.c
             ${usb}/capture_pcm.c ${usb}/speaker.c ${usb}/audio_clock.c
             core/volume.c core/button.c core/gesture.c core/equalizer.c core/mic_filter.c
-            core/settings.c core/flash_image.c platform/bes3005/flash.c
+            core/settings.c core/flash_image.c core/mic_key.c platform/bes3005/flash.c
             boards/kz-t1/pads.c boards/kz-t1/io.c boards/kz-t1/analog.c boards/kz-t1/dre.c
             boards/kz-t1/calibration.c platform/bes3005/engine.c platform/bes3005/ispi.c
             ${tusb_sources})
