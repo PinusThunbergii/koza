@@ -30,5 +30,7 @@ enum {
 };
 _Static_assert(160 % CAPTURE_MS == 0 && CAPTURE_SLOTS >= 4, "capture slots");
 uint32_t capture_active_block(void);
+// Words the DMA has written so far into the active block (0 if unknown).
+uint32_t capture_written(void);
 const volatile uint32_t *capture_slot(unsigned slot);
 #endif

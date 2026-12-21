@@ -236,6 +236,15 @@ uint32_t capture_active_block(void) {
     return running && !stopping && !status ? rx_active : UINT32_MAX;
 }
 
+uint32_t capture_written(void) {
+    if (capture_active_block() == UINT32_MAX)
+        return 0;
+    // The RX channel's destination advances through the active slot as the
+    // DMA writes it (PL080 layout, docs/codec-interface.md).
+    const uint32_t at = rx_ch[DST], base = rx_slot(rx_active);
+    return at >= base && at < base + 4u * CAPTURE_WORDS ? (at - base) / 4u : 0;
+}
+
 const volatile uint32_t *capture_slot(unsigned slot) {
     return rx_slots + (slot % CAPTURE_SLOTS) * CAPTURE_WORDS;
 }

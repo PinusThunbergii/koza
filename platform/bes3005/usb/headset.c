@@ -349,9 +349,14 @@ __attribute__((noinline)) static void settings_poll(void) {
 enum { INLINE_MUTE_MS = 300, INLINE_BLOCKS_MAX = 4 };
 static struct mic_key inline_key;
 static struct gesture_state inline_gestures = {.long_hold = true};
-static uint32_t inline_block, inline_up_ms;
+static uint32_t inline_block, inline_offset, inline_up_ms;
 static bool inline_started, inline_pressed, inline_was_down;
 static uint8_t inline_presses; // live report, word 10 bits 8-15
+
+static void inline_scan(const volatile uint32_t *words, unsigned from, unsigned to) {
+    for (unsigned i = from; i < to; i++)
+        (void)mic_key_sample(&inline_key, mic_pcm(words[i], MIC_PCM_PLAIN));
+}
 
 __attribute__((noinline)) static void inline_keys(void) {
     const uint32_t active = capture_active_block();
@@ -360,11 +365,22 @@ __attribute__((noinline)) static void inline_keys(void) {
     if (!inline_started || active - inline_block > CAPTURE_SLOTS / 2) {
         inline_started = true; // start, or the loop fell behind: skip to now
         inline_block = active;
+        inline_offset = 0;
     }
-    for (unsigned n = 0; n < INLINE_BLOCKS_MAX && inline_block != active; n++, inline_block++) {
-        const volatile uint32_t *words = capture_slot(inline_block % CAPTURE_SLOTS);
-        for (unsigned i = 0; i < CAPTURE_WORDS; i++)
-            (void)mic_key_sample(&inline_key, mic_pcm(words[i], MIC_PCM_PLAIN));
+    // Completed blocks first, then the active block as far as the DMA has
+    // written it: the loop passes every few tens of microseconds, so a press
+    // is seen within a fraction of a millisecond.
+    for (unsigned n = 0; n < INLINE_BLOCKS_MAX && inline_block != active; n++) {
+        inline_scan(capture_slot(inline_block % CAPTURE_SLOTS), inline_offset, CAPTURE_WORDS);
+        ++inline_block;
+        inline_offset = 0;
+    }
+    if (inline_block == active) {
+        const uint32_t written = capture_written();
+        if (written > inline_offset) {
+            inline_scan(capture_slot(active % CAPTURE_SLOTS), inline_offset, written);
+            inline_offset = written;
+        }
     }
     const uint32_t now = port_ms();
     if (inline_key.down) {
@@ -374,10 +390,12 @@ __attribute__((noinline)) static void inline_keys(void) {
         inline_pressed = true;
     }
     inline_was_down = inline_key.down;
-    // The press click reaches the ears through the codec's sidetone before
-    // the block is read; the sidetone is off from then until INLINE_MUTE_MS
-    // after the release, which hides the release click.
-    const bool quiet = inline_key.down || (inline_pressed && now - inline_up_ms < INLINE_MUTE_MS);
+    // The press click reaches the ears through the codec's sidetone: it is
+    // cut at the first suspicious rise (a rejected one turns it back on
+    // MIC_KEY_CONFIRM samples later) and stays off until INLINE_MUTE_MS after
+    // the release, which hides the release click.
+    const bool quiet = inline_key.down || mic_key_suspect(&inline_key) ||
+                       (inline_pressed && now - inline_up_ms < INLINE_MUTE_MS);
     capture_hold(quiet);
     if (OUTPUT && quiet != inline_quiet && koza_report.level != NO_PADS && !MUTED_START) {
         if (quiet)
