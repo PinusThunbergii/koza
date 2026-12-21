@@ -346,6 +346,38 @@ GPIO output word (LEDs, for marking segments while listening) and, at address
 on pages 0 and 1, writing only the mic words p0 0x66, 0x67 and p1 0x73,
 0x79. The tool is `tools/koza_peek.py`. Working images have no report 4.
 
+## In-line key
+
+The in-line key shorts the microphone. It has no separate wire to the chip,
+so the firmware recognizes it from the mic samples (`core/mic_key.c`,
+tests in `tests/mic_key_test.c`):
+
+- **press** — a jump from noise to nearly +32767 within two samples, then a decay
+  over about 4 ms; counted if 32 samples in a row stay above
+  6000;
+- **hold** — the recording is almost flat;
+- **release** — a sample below −12000; for the next 200 ms a new press is not
+  accepted (debounce).
+
+Samples are read in the main loop from every DMA block, even when the host is not
+recording the mic. The active block is read as it fills: the destination register
+of the RX channel shows how many words are already written.
+
+| Gesture | What it does |
+|---|---|
+| Press | Play/Pause |
+| Double | Next track |
+| Hold 0.65–2 s | Next transparency level |
+| Long hold, 2 s | Next equalizer preset |
+
+- **Click.** Transparency mixes the mic into the headphones in hardware,
+  so the short is heard at once. The firmware turns transparency off at the
+  first suspicious jump, before confirmation. If the jump is not
+  confirmed, transparency turns back on after 32 samples. After a
+  press it stays off while the key is held and for 300 ms after
+  release. Recording to the host is muted for the same time.
+- **Report.** Bits 8–15 of word 10 of the live counters are the press count.
+
 ## Settings in flash
 
 The flash build (`headset_standalone`) and the test RAM build
