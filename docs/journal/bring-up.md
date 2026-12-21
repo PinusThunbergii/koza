@@ -452,3 +452,19 @@ was written to flash (SUCCESS; settings sector left alone).
 `koza_ctl.py stock` does not work in a RAM session (no `KOZA_STANDALONE`):
 the request is ignored until the session ends.
 
+## Noise gate on T1 — 2026-12-22
+
+The first attempt recorded the stock T1: the bench refused the `music` image
+because its hash was not repinned after the build, and the toggles went
+nowhere. The A/B script now stops if Koza does not answer.
+
+Second attempt: `music` session, host microphone volume 38 %, the user
+speaking with pauses; the gate toggled every 15 s. The first "on" segment
+lowered the pauses by 11 dB, the next two by 0–1 dB. In the pauses,
+consecutive 5 ms blocks differed by up to about 2.5 times, and the floor
+followed the quietest single block, so ordinary noise held the gate open.
+The gate now averages 20 ms and lets the floor settle on quiet windows.
+Run offline over the "off" segments of the same recording, it lowers the
+quietest tenth of 50 ms windows by 12–13 dB and leaves the loudest 2 %
+unchanged. Not yet run on T1.
+

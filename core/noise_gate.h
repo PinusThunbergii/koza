@@ -14,14 +14,16 @@ enum {
     NOISE_GATE_UNITY = 32768,
     NOISE_GATE_DEPTH = 8231, // -12 dB
     NOISE_GATE_OPEN = 3,     // x3 (+9.5 dB) over the floor is speech
+    NOISE_GATE_PEAK = 6,     // or one block x6 (+15.6 dB), for an early open
     NOISE_GATE_HOLD = 40,    // blocks (200 ms)
     NOISE_GATE_FLOOR_MIN = 2,
 };
 
 struct noise_gate {
-    uint32_t floor; // noise level in the block measure's units, q8
-    uint32_t gain;  // q15, now
-    uint16_t hold;  // blocks left open
+    uint32_t floor;   // noise level in the block measure's units, q8
+    uint32_t gain;    // q15, now
+    uint32_t last[2]; // the two blocks before
+    uint16_t hold;    // blocks left open
     bool primed;
 };
 

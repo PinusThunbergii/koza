@@ -361,11 +361,15 @@ and saved in flash with the other settings.
 
 - **Measurement.** Each 5 ms recording block is measured before
   the volume control: the mean absolute value.
-- **Noise floor.** It drops at once to a quieter block, and rises at
-  3.4 dB per second, so it stays at the pauses between words.
-- **Opening.** A block 3 times louder than the floor (+9.5 dB) opens the gate. The next
-  block, if already written, is counted too, so the start of a word is not
-  cut off.
+- **Noise floor.** The level is averaged over 20 ms: this is the period of 50 Hz mains
+  hum, and on average noise blocks differ little from it. The floor drops
+  quickly (1/16 of the difference per block), and rises at 3.4 dB per second, so it
+  stays near the quietest windows in pauses. The first version dropped the floor at once
+  to the quietest block. Noise blocks differed almost 3 times, and the gate on
+  T1 almost never closed (2026-12-22).
+- **Opening.** A 20 ms level 3 times above the floor (+9.5 dB) or a single block
+  6 times above (+15.6 dB) opens the gate. The next block, if already written,
+  is counted too, so the start of a word is not cut off.
 - **Closing.** 200 ms after the last loud block the recording
   is attenuated by 12 dB, at about 1 dB per 5 ms. Gain changes once per
   millisecond in small steps, without clicks.
