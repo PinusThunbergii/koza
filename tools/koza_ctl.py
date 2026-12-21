@@ -32,6 +32,7 @@ SETTINGS = {
     "eq": (2, ("flat", "warm", "clear")),
     "level": (3, ("off", "6", "12", "18")),
     "hum": (5, ("off", "on")),
+    "noise": (6, ("off", "on")),
 }
 
 
@@ -189,7 +190,7 @@ def main(argv):
             got = get(dev, report)
             print(args[0], show(args[0], got))
             # The level is applied on the device's next poll.
-            return 0 if got == value or args[0] in ("level", "hum") else 1
+            return 0 if got == value or args[0] in ("level", "hum", "noise") else 1
         for name, (report, _) in SETTINGS.items():
             print(name, show(name, get(dev, report)))
     return 0

@@ -44,6 +44,9 @@ uint32_t headset_transparency(void);
 // 1 on, 0 off. On from the start; a request is applied on the next poll.
 void headset_set_filter(uint32_t on);
 uint32_t headset_filter(void);
+// The noise gate on the recording, 0 or 1 (HID report 6).
+void headset_set_noise(uint32_t on);
+uint32_t headset_noise(void);
 // USB string descriptor HEADSET_COUNTERS, readable while the session runs and
 // in the short reconnect after it:
 // engine fault, analog fault, RX blocks, TX blocks, underruns (count, capped

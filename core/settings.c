@@ -2,7 +2,7 @@
 #include "flash_image.h"
 
 static uint32_t packed(const struct settings *s) {
-    return s->level | (uint32_t)s->eq << 8 | (uint32_t)s->hum << 16;
+    return s->level | (uint32_t)s->eq << 8 | (uint32_t)s->hum << 16 | (uint32_t)s->noise << 24;
 }
 
 void settings_encode(const struct settings *s, uint32_t record[SETTINGS_WORDS]) {
@@ -20,11 +20,11 @@ static bool erased(const uint32_t *r) {
 }
 
 static bool decode(const uint32_t *r, const struct settings_limits *limits, struct settings *s) {
-    if (r[0] != SETTINGS_MAGIC || r[2] != ~r[1] || r[1] >> 24 ||
-        koza_crc32(0, (const uint8_t *)r, 12) != r[3])
+    if (r[0] != SETTINGS_MAGIC || r[2] != ~r[1] || koza_crc32(0, (const uint8_t *)r, 12) != r[3])
         return false;
-    const struct settings got = {(uint8_t)r[1], (uint8_t)(r[1] >> 8), (uint8_t)(r[1] >> 16)};
-    if (got.level >= limits->levels || got.eq >= limits->presets || got.hum > 1)
+    const struct settings got = {(uint8_t)r[1], (uint8_t)(r[1] >> 8), (uint8_t)(r[1] >> 16),
+                                 (uint8_t)(r[1] >> 24)};
+    if (got.level >= limits->levels || got.eq >= limits->presets || got.hum > 1 || got.noise > 1)
         return false;
     *s = got;
     return true;

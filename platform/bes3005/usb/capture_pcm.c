@@ -1,6 +1,7 @@
 #include "capture_pcm.h"
 #include "capture.h"
 #include "../../../core/mic_pcm.h"
+#include "../../../core/noise_gate.h"
 #ifdef KOZA_USB_CAPTURE_HW_RATE
 #include "rx_rate.h"
 #endif
@@ -20,12 +21,43 @@ void capture_gain(uint32_t value) {
 }
 #else
 static uint32_t gain = MIC_PCM_PLAIN;
-static bool held;
+static bool held, gate_on, gate_ready;
+static struct noise_gate gate;
+static uint32_t gate_gain; // for the packet being sent, kept across retries
 
 void capture_gain(uint32_t value) {
     gain = value;
 }
+
+// The block's level for the noise gate, before the volume.
+static uint32_t block_level(uint32_t block) {
+    const volatile uint32_t *src = capture_slot(block % CAPTURE_SLOTS);
+    uint32_t sum = 0;
+    for (unsigned i = 0; i < CAPTURE_WORDS; i++) {
+        const int32_t v = mic_pcm(src[i], MIC_PCM_PLAIN);
+        sum += (uint32_t)(v < 0 ? -v : v);
+    }
+    return sum / CAPTURE_WORDS;
+}
 #endif
+
+void capture_noise(bool on) {
+#ifndef KOZA_USB_CAPTURE_TRACK
+    gate_on = on;
+    gate = (struct noise_gate){0};
+    gate_ready = false;
+#else
+    (void)on;
+#endif
+}
+
+bool capture_noise_on(void) {
+#ifndef KOZA_USB_CAPTURE_TRACK
+    return gate_on;
+#else
+    return false;
+#endif
+}
 
 void capture_hold(bool hold) {
 #ifndef KOZA_USB_CAPTURE_TRACK
@@ -80,6 +112,8 @@ void capture_poll(void) {
         rate = (struct capture_rate){0};
 #else
         offset = 0;
+        gate = (struct noise_gate){0};
+        gate_ready = false;
 #endif
 #ifdef KOZA_USB_CAPTURE_HW_RATE
         boundary = active;
@@ -113,10 +147,24 @@ void capture_poll(void) {
 #else
     if (!capture_ready())
         return;
+    // The noise gate decides per block, looking at the next block too when
+    // it is complete, and moves its gain per packet.
+    // A retried packet keeps its gain, so the gate advances once per packet.
+    if (gate_on && !gate_ready) {
+        if (!offset) {
+            const uint32_t level = block_level(block);
+            noise_gate_block(&gate, level, block + 1 < active ? block_level(block + 1) : level);
+        }
+        gate_gain = noise_gate_step(&gate);
+        gate_ready = true;
+    }
+    const uint32_t packet_gain = held      ? 0
+                                 : gate_on ? (uint32_t)(((uint64_t)gain * gate_gain) >> 15)
+                                           : gain;
     const volatile uint32_t *src = capture_slot(block % CAPTURE_SLOTS) + offset;
     int16_t pcm[CAPTURE_PACKET];
     for (unsigned i = 0; i < CAPTURE_PACKET; i++)
-        pcm[i] = mic_pcm(src[i], held ? 0 : gain);
+        pcm[i] = mic_pcm(src[i], packet_gain);
 #endif
     if (capture_active_block() != active) {
 #ifdef KOZA_USB_CAPTURE_STATS
@@ -137,6 +185,7 @@ void capture_poll(void) {
         ++block;
     }
 #else
+    gate_ready = false;
     offset += CAPTURE_PACKET;
     if (offset == CAPTURE_WORDS) {
         offset = 0;
