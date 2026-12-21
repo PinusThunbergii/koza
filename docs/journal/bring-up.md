@@ -441,3 +441,14 @@ counted 9 presses where the user remembered "a couple"; they came in a
 regular rhythm and were not reproduced. With consent, 9bc3ee1db7eb was
 written to flash (SUCCESS; settings sector left alone).
 
+## Transparency back after a shout — 2026-12-21
+
+`music` session, in-ear, starting at +6 dB. The howl guard muted the
+sidetone twice and the level came back both times; no faults or underruns.
+The user: "все ок, вернулся". Both mutes came before the level monitor
+started, so the restore times were not logged. With consent, c0654259a911
+was written to flash (SUCCESS; settings sector left alone).
+
+`koza_ctl.py stock` does not work in a RAM session (no `KOZA_STANDALONE`):
+the request is ignored until the session ends.
+
