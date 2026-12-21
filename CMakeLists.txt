@@ -249,6 +249,8 @@ if(CMAKE_CROSSCOMPILING AND KOZA_TINYUSB_DIR)
     # Started by the flash switch: no session limit, feeds the watchdog,
     # reports itself healthy, resets to stock on a fault.
     headset_image(headset_standalone 4000000000 KOZA_HEADSET_OUTPUT KOZA_STANDALONE KOZA_SETTINGS)
+    # Diagnostic: the in-line key without muting the recording, to capture false triggers.
+    headset_image(headset_keyrec 300000 KOZA_HEADSET_OUTPUT KOZA_INLINE_NO_MUTE)
     # RAM test of the stored settings: the same flash sector as the flash build.
     headset_image(headset_settings 300000 KOZA_HEADSET_OUTPUT KOZA_SETTINGS)
     # RAM test on T1: arms the watchdog and the attempt bit itself, 20 s, gate closed.

@@ -408,3 +408,27 @@ stopped on a permission error, 3 s after the stock firmware enumerated
 WirePlumber was stuck in D state opening the stock T1. A replug cleared it.
 Nothing was written in either.
 
+## False in-line key presses from loud sound — 2026-12-21
+
+The user reported that loud sounds trigger the key; the stock firmware
+turned the volume down on them. A diagnostic build (`headset_keyrec`, the
+recording not muted on a press) recorded the microphone with loud sound.
+From 38.9 s the microphone clipped at both rails for seconds. The detector
+reported 4 presses inside it (one Play/Pause, one Next). Every false jump
+had a full-scale sample in the 20 ms before it and no silence in the
+100 ms after it. The three real presses had at most 1966 before the jump
+and settled below 2700 from 10 ms on.
+
+**Change.** The detector now also requires no sample above 16000 in the
+20 ms before the jump, and none above 6000 from 10 to 40 ms after it; the
+press counts at 40 ms. A tap shorter than 40 ms is not counted.
+
+**Check on recordings.** The real presses: 3 of 3. The loud recording:
+0 presses. 40 earlier bench microphone recordings (about 2 h): 0 presses,
+at most one rejected jump each.
+
+**Second finding.** At 50.3 s, after about 1 s of continuous clipping with
+the sidetone already off (the howl guard had muted it at 39 s), the engine
+stopped with fault 68 and the session ended. Loud sound at the microphone
+stops playback.
+
