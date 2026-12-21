@@ -12,12 +12,18 @@
 // +20. The microphone's 0 dB is the plain capture level the stock firmware
 // gives at full volume; +20 dB is headroom above it.
 enum { MUTE = 0x100, VOLUME = 0x200, CUR = 1, RANGE = 2, MAX_ATTENUATION = 60, MIC_MAX = 20 };
-// Playback starts muted until the host sets it; the microphone starts at 0 dB.
+// The headset's playback starts unmuted at 0 dB: a host that keeps its own
+// volume, like Android, never sets it (Linux sets it at once). The bridge's
+// starts muted until the host sets it. The microphone starts at 0 dB.
 struct unit {
     uint8_t id, muted;
     int8_t db, max;
 };
+#ifdef KOZA_USB_HEADSET
+static struct unit units[] = {{SPEAKER_UNIT, 0, 0, 0}, {MIC_UNIT, 0, 0, MIC_MAX}};
+#else
 static struct unit units[] = {{SPEAKER_UNIT, 1, 0, 0}, {MIC_UNIT, 0, 0, MIC_MAX}};
+#endif
 
 static struct unit *unit_for(uint16_t index) {
     for (unsigned i = 0; i < sizeof units / sizeof units[0]; i++)

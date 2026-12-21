@@ -42,6 +42,10 @@ void port_task(void) {
 void port_end(void) {
 }
 
+// The real speaker control is TinyUSB code; the sim sets the volume itself.
+void speaker_apply(void) {
+}
+
 void port_connect(bool on) {
     if (on)
         ++sim_connects;
