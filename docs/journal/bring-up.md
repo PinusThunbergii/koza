@@ -474,3 +474,6 @@ of 50 ms windows was -73.1, -73.4 and -74.2 dBFS with the gate off and
 The loudest 2 % stayed within 1–2 dB, as the speech varied. The user
 listened to the offline version and found it fine ("норм").
 
+With consent, 29b031404c11 (noise gate on by default, settings record
+version 2) was written to flash (SUCCESS; settings sector left alone).
+
