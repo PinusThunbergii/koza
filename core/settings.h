@@ -12,14 +12,15 @@ struct settings {
     uint8_t level; // transparency level
     uint8_t eq;    // equalizer preset
     uint8_t hum;   // hum filter on the recording, 0 or 1
-    uint8_t noise; // noise gate on the recording, 0 or 1 (0 in older records)
+    uint8_t noise; // noise gate on the recording, 0 or 1 (not in version 1 records)
 };
 
 enum {
     SETTINGS_WORDS = 4,                          // one record
     SETTINGS_SECTOR_BYTES = 4096,                //
     SETTINGS_SLOTS = SETTINGS_SECTOR_BYTES / 16, // records per sector
-    SETTINGS_MAGIC = 0x4b530001u,                // "KS", version 1
+    SETTINGS_MAGIC = 0x4b530002u,                // "KS", version 2: with the noise gate
+    SETTINGS_MAGIC_V1 = 0x4b530001u,             // without it; read, never written
 };
 
 // Upper bounds a stored record must respect to be used.
@@ -30,7 +31,8 @@ struct settings_limits {
 // The record for these settings.
 void settings_encode(const struct settings *s, uint32_t record[SETTINGS_WORDS]);
 // The last valid record of a sector into *s (unchanged if there is none),
-// and the slot for the next record: SETTINGS_SLOTS if the sector is full.
+// and the slot for the next record: SETTINGS_SLOTS if the sector is full. A
+// version 1 record takes s->noise as it was on entry, the default.
 // Returns whether a valid record was found.
 bool settings_find(const uint32_t *sector, const struct settings_limits *limits, struct settings *s,
                    unsigned *next);

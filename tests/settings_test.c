@@ -1,4 +1,5 @@
 #include "settings.h"
+#include "flash_image.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -55,6 +56,23 @@ int main(void) {
     assert(settings_find(sector, &limits, &s, &next) && next == 2 && s.noise == 1);
     put(2, &(struct settings){1, 2, 1, 0});
     assert(settings_find(sector, &limits, &s, &next) && s.noise == 0);
+    // A version 1 record (before the noise gate) keeps the caller's default.
+    uint32_t *v1 = sector + 3 * SETTINGS_WORDS;
+    v1[0] = SETTINGS_MAGIC_V1;
+    v1[1] = 3u | 4u << 8 | 1u << 16;
+    v1[2] = ~v1[1];
+    v1[3] = koza_crc32(0, (const uint8_t *)v1, 12);
+    s.noise = 1;
+    assert(settings_find(sector, &limits, &s, &next) && next == 4);
+    assert(settings_equal(&s, &(struct settings){3, 4, 1, 1}));
+    s.noise = 0;
+    assert(settings_find(sector, &limits, &s, &next) && s.noise == 0 && s.eq == 4);
+    // A version 1 record with a top byte is not one.
+    v1[1] |= 1u << 24;
+    v1[2] = ~v1[1];
+    v1[3] = koza_crc32(0, (const uint8_t *)v1, 12);
+    s.noise = 1;
+    assert(settings_find(sector, &limits, &s, &next) && s.eq == 2 && s.noise == 0);
 
     // A full sector reports SETTINGS_SLOTS, with the last record found.
     memset(sector, 0xff, sizeof sector);

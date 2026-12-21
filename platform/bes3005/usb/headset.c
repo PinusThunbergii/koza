@@ -216,6 +216,10 @@ enum { NO_REQUEST = 0xff };
 #define KOZA_HUM_FILTER 1
 #endif
 static uint8_t filter_request = KOZA_HUM_FILTER;
+// The noise gate on the recording is on by default from 2026-12-22.
+#ifndef KOZA_NOISE_GATE
+#define KOZA_NOISE_GATE 1
+#endif
 
 void headset_set_filter(uint32_t on) {
     if (on <= 1) {
@@ -273,7 +277,7 @@ static bool loaded, usable;
 __attribute__((noinline)) static void settings_load(void) {
     uint32_t mode, timing;
     usable = flash_usable(&mode, &timing);
-    wanted = (struct settings){START_LEVEL, EQ_FLAT, KOZA_HUM_FILTER, 0};
+    wanted = (struct settings){START_LEVEL, EQ_FLAT, KOZA_HUM_FILTER, KOZA_NOISE_GATE};
     loaded = settings_find((const uint32_t *)(0x38000000u + FLASH_SETTINGS), &limits, &wanted,
                            &next_slot);
     saved = seen = wanted;
@@ -784,6 +788,7 @@ __attribute__((section(".entry"))) void koza_usb_main(void) {
     // loader's pad state, run without them.
     const bool pads = t1_begin(ports);
     stage(pads ? 2 : 0x12);
+    capture_noise(KOZA_NOISE_GATE); // a stored setting overrides it
 #ifdef KOZA_SETTINGS
     settings_load();
 #endif
