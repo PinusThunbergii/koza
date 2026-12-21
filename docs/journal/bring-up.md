@@ -433,4 +433,11 @@ stopped with fault 68 and the session ended. Loud sound at the microphone
 stops playback. The user was shouting into the microphone. The engine no longer
 stops on loud capture with the sidetone off; the howl guard still mutes
 the sidetone after 80 ms of loud capture.
+**On T1** (`music` session, the new detector and engine): 40 s of shouting
+gave no presses, and neither did shouting over loud music. Three real
+presses counted 3. The microphone clipped for 1.4 s and 2.1 s in a row;
+playback went on, with no fault and no underruns. An earlier session
+counted 9 presses where the user remembered "a couple"; they came in a
+regular rhythm and were not reproduced. With consent, 9bc3ee1db7eb was
+written to flash (SUCCESS; settings sector left alone).
 
