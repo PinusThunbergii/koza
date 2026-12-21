@@ -401,3 +401,10 @@ RAM, so software cannot hide the press click; the release click (sidetone
 off while held) and the clicks in the recording (muted) are hidden. Kept as
 a known limit.
 
+With consent, a89734cc8656 (in-line key, settings) was written to flash,
+SUCCESS on the third try. The settings sector was left alone. The first try
+stopped on a permission error, 3 s after the stock firmware enumerated
+(udev not done). The second timed out at the loader's first command:
+WirePlumber was stuck in D state opening the stock T1. A replug cleared it.
+Nothing was written in either.
+
