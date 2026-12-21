@@ -477,3 +477,37 @@ listened to the offline version and found it fine ("OK").
 With consent, 29b031404c11 (noise gate on by default, settings record
 version 2) was written to flash (SUCCESS; settings sector left alone).
 
+## FPU and FFT timing — 2026-12-22
+
+A probe run from the download loader's RAM (code and data at 0x20020000,
+about 10.7 KB, no flash access) read the FPU registers, timed FFTs and
+copied its results to 0x20026400, which survives a reset. Then it set boot
+mode bit 7 and made a global reset; the bench caught the fresh download
+loader within its 5 s and read the results with READ.
+
+| Register | Value | Meaning |
+|---|---|---|
+| MVFR0 | 0x10110021 | single precision, divide, square root |
+| MVFR1 | 0x11000011 | FPv4-SP |
+| FPCCR | 0xc0000078 | automatic and lazy stacking |
+| CPACR | 0x00f00000 | CP10 and CP11 already granted by the loader |
+
+The loader leaves SysTick off (CSR and RVR 0); the probe ran it at the core
+clock. The DWT cycle counter stayed at 0 even with DEMCR.TRCENA set. A plain
+radix-2 complex FFT (bit reversal, table twiddles, -O2):
+
+| Points | float, cycles | q15, cycles |
+|---|---|---|
+| 256 | 90,813 | 97,479 |
+| 512 | 201,390 | 214,714 |
+
+At about 80 MHz that is 1.1 ms and 2.5 ms for float, about 90 cycles per
+butterfly: several times slower than a tuned FFT on a Cortex-M4F usually
+runs. The code ran from 0x2002xxxx, fetched over the system bus with the
+data; the SRAM's code alias at 0x00200000 was not tried. Koza runs from
+0x2000xxxx too.
+
+The first two attempts read nothing: the loader answers one RUN per
+session, and READ after it timed out (as noted for the boot primitives);
+each left the loader hung until a replug.
+
