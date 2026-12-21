@@ -430,5 +430,7 @@ at most one rejected jump each.
 **Second finding.** At 50.3 s, after about 1 s of continuous clipping with
 the sidetone already off (the howl guard had muted it at 39 s), the engine
 stopped with fault 68 and the session ended. Loud sound at the microphone
-stops playback.
+stops playback. The user was shouting into the microphone. The engine no longer
+stops on loud capture with the sidetone off; the howl guard still mutes
+the sidetone after 80 ms of loud capture.
 

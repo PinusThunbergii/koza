@@ -268,10 +268,11 @@ Mic → bias and gain (analog) → ADC → hum filter (IIR_A) → RX resampler �
   transparency. If two consecutive 40 ms capture blocks contain
   a sample above half of ADC full scale while transparency is on, the engine turns
   it off and the music keeps playing; the count of such turn-offs is in the upper 16 bits
-  of the `howl` word. If transparency is already off, a loud recording (for example,
-  music from the earbud next to the mic) stops the engine with error 68 only
-  after one second of continuous full scale. The earlier protection (immediate stop)
-  triggered on the desk when the earbud lay next to the mic.
+  the `howl` word. If transparency is already off, a loud recording does not stop
+  the engine: a shout into the mic held full scale for about a second and
+  cut off the music (T1, 2026-12-21). A loop through the host is the
+  host's business, as with any headset. Error 68 is left only for
+  a failed codec write when transparency is turned off.
 - **DMA stall.** If TX has not advanced within 20 ms, that is error 67.
   Terminal nodes ensure that DMA stops rather than looping.
 - **Read-back after write.** Every write to the codec and the analog section

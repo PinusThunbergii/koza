@@ -433,11 +433,11 @@ static bool sidetone_on(uint32_t adc_cfg) {
 
 // Feedback guard. Without the CPU in the loop, feedback can only run through
 // the codec sidetone, so 80 ms of consecutive RX blocks with a sample above
-// half of the 20-bit range mute the sidetone and the session goes on; loud
-// music leaking into the microphone must not end playback. With the sidetone
-// already off, only 1 s of consecutive loud blocks ends the session, which
-// closes the output gate.
-enum { HOWL_MUTE = 80 / CAPTURE_MS, HOWL_STOP = 1000 / CAPTURE_MS };
+// half of the 20-bit range mute the sidetone and the session goes on. With
+// the sidetone off, loud capture does not stop the engine: a shout into the
+// microphone clipped it for about a second and ended playback (T1,
+// 2026-12-21). A loop through the host is the host's, as with any headset.
+enum { HOWL_MUTE = 80 / CAPTURE_MS };
 static bool howl(void) {
     if (!rx_active || howl_checked == rx_active)
         return true;
@@ -461,9 +461,6 @@ static bool howl(void) {
         if (stats.howl < 0xffff0000u)
             stats.howl += 0x10000u;
         howl_blocks = 0;
-    } else if (howl_blocks >= HOWL_STOP) {
-        fail(68);
-        return false;
     }
     return true;
 }

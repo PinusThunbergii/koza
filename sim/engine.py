@@ -308,19 +308,17 @@ def main():
     board.baseline()
     print(f"PASS engine mutes the sidetone on a full-scale howl at {muted} ms and plays on")
 
-    # With the sidetone off, loud capture (music leaking into the microphone)
-    # ends the session only after a second of full scale.
+    # With the sidetone off, loud capture (a shout, music leaking into the
+    # microphone) never stops the engine.
     board = Board(image)
     assert board.call("start", 0) == 0
     board.loud = True
-    status = 0
-    while board.ms < 2000 and not status:
+    while board.ms < 3000:
         board.advance(16)
-        status = board.call("poll")
-    detected = board.ms
-    assert status == 68 and 900 <= detected <= 1200 and board.call("stop") == 68, (status, detected)
+        assert board.call("poll") == 0, board.ms
+    assert board.call("stop") == 0
     board.baseline()
-    print(f"PASS engine stops at {detected} ms of full-scale capture without sidetone (68)")
+    print("PASS engine plays on through 3 s of full-scale capture without sidetone")
 
 
 if __name__ == "__main__":
