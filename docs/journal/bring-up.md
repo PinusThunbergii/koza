@@ -468,3 +468,9 @@ Run offline over the "off" segments of the same recording, it lowers the
 quietest tenth of 50 ms windows by 12–13 dB and leaves the loudest 2 %
 unchanged. Not yet run on T1.
 
+Third attempt, the fixed gate on T1 (same procedure): the quietest tenth
+of 50 ms windows was -73.1, -73.4 and -74.2 dBFS with the gate off and
+-85.5, -85.0 and -86.3 dBFS with it on, 12 dB lower in every "on" segment.
+The loudest 2 % stayed within 1–2 dB, as the speech varied. The user
+listened to the offline version and found it fine ("норм").
+
