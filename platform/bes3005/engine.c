@@ -319,13 +319,20 @@ static bool start_dma(void) {
 
 // The IIR stages go in before IIR_A is enabled, so it never runs on the
 // memory's previous contents; the route stays off until engine_mic_filter.
+// IIR_A runs all eight stages whatever the count in IIR_CFG (T1, 2026-12-21:
+// an unstable stage 7 saturated the capture with the count at 4), so the
+// stages after the configured ones are written as pass-through (b0 = 1.0).
+// The memory keeps random contents after power-up.
 // Kept out of engine_start, whose code must fit the start region.
 __attribute__((noinline)) static bool load_mic_iir(void) {
     bool loaded = true;
-    for (unsigned s = 0; s < cfg.mic_stages; s++)
+    for (unsigned s = 0; s < IIR_STAGES; s++)
         for (unsigned k = 0; k < 5; k++) {
-            d[IIR_A + 5 * s + k] = (uint32_t)cfg.mic_iir[s][k];
-            loaded = loaded && d[IIR_A + 5 * s + k] == (uint32_t)cfg.mic_iir[s][k];
+            const uint32_t word = s < cfg.mic_stages ? (uint32_t)cfg.mic_iir[s][k]
+                                  : k == 4           ? 0x08000000u
+                                                     : 0;
+            d[IIR_A + 5 * s + k] = word;
+            loaded = loaded && d[IIR_A + 5 * s + k] == word;
         }
     return loaded && (!cfg.mic_stages || set(IIR_CFG, IIR_A_ON | cfg.mic_stages << 15));
 }

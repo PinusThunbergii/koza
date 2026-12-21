@@ -186,11 +186,11 @@ uint32_t headset_transparency(void) {
 // The hum filter on the recording is on from the start; a host request is
 // applied on the next poll. NO_REQUEST once applied.
 enum { NO_REQUEST = 0xff };
-// Off by default: with the four stages the codec IIR saturated the capture
-// (fault 68) after a power cycle on 2026-12-19, though it had worked in the
-// morning. Under investigation; `koza_ctl.py hum on` still enables it.
+// On by default. It was off from 2026-12-19 to 2026-12-21 because the codec
+// IIR saturated the capture after power-up: IIR_A runs all eight stages and
+// the unused ones held random memory (the engine now writes them).
 #ifndef KOZA_HUM_FILTER
-#define KOZA_HUM_FILTER 0
+#define KOZA_HUM_FILTER 1
 #endif
 static uint8_t filter_request = KOZA_HUM_FILTER;
 
