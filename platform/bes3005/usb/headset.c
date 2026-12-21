@@ -14,6 +14,7 @@
 #include "headset.h"
 #include "mic_filter.h"
 #include "mic_key.h"
+#include "sidetone_guard.h"
 #include "mic_pcm.h"
 #include "capture_pcm.h"
 #include "io.h"
@@ -134,7 +135,8 @@ const uint16_t *headset_counters(void) {
 // the level: off, blue, green, red. The session starts at +12 dB. +18 dB was
 // dropped after a quiet listening run and restored when +12 dB was too weak
 // under loud music. The howl guard may mute the sidetone; the level then
-// reads off. The key and LEDs need the pads from t1_begin.
+// reads off until the microphone has been quiet for 2 s, when it comes back
+// (core/sidetone_guard.h). The key and LEDs need the pads from t1_begin.
 static const uint16_t transparency[] = {0x10ff, 0x107f, 0x1067, 0x104f};
 enum { LEVELS = sizeof transparency / sizeof transparency[0], START_LEVEL = 2, NO_PADS = 0xff };
 _Static_assert((unsigned)LEVELS == (unsigned)HEADSET_LEVELS, "transparency levels");
@@ -171,8 +173,12 @@ static struct settings wanted;
 #endif
 // The in-line key holds the sidetone off; the level applies when it ends.
 static bool inline_quiet;
+// Turns the sidetone back on after the howl guard muted it (core/sidetone_guard.h).
+static struct sidetone_guard guard;
+static bool mic_loud; // a sample at half of full scale since the last loop
 
 static void set_level(uint32_t level) {
+    sidetone_guard_reset(&guard);
     if (!OUTPUT || inline_quiet || engine_sidetone(transparency[level])) {
         koza_report.level = level;
         show_level();
@@ -354,8 +360,11 @@ static bool inline_started, inline_pressed, inline_was_down;
 static uint8_t inline_presses; // live report, word 10 bits 8-15
 
 static void inline_scan(const volatile uint32_t *words, unsigned from, unsigned to) {
-    for (unsigned i = from; i < to; i++)
-        (void)mic_key_sample(&inline_key, mic_pcm(words[i], MIC_PCM_PLAIN));
+    for (unsigned i = from; i < to; i++) {
+        const int16_t x = mic_pcm(words[i], MIC_PCM_PLAIN);
+        mic_loud |= x >= 16384 || x <= -16384; // the howl guard's level, 1 << 18 of 20 bits
+        (void)mic_key_sample(&inline_key, x);
+    }
 }
 
 __attribute__((noinline)) static void inline_keys(void) {
@@ -426,16 +435,28 @@ __attribute__((noinline)) static void inline_keys(void) {
 __attribute__((noinline)) static void keys(void) {
     if (koza_report.level == NO_PADS || MUTED_START)
         return;
+    const uint32_t now = port_ms();
+    if (mic_loud) {
+        sidetone_guard_loud(&guard, now);
+        mic_loud = false;
+    }
     if (OUTPUT && koza_report.level && !inline_quiet &&
         engine_adc_cfg() != transparency[koza_report.level]) {
+        sidetone_guard_muted(&guard, (uint8_t)koza_report.level, now);
         koza_report.level = 0; // the howl guard muted the sidetone
         show_level();
+    }
+    if (OUTPUT && !koza_report.level && !inline_quiet) {
+        const uint8_t back = sidetone_guard_restore(&guard, now);
+        if (back && engine_sidetone(transparency[back])) {
+            koza_report.level = back;
+            show_level();
+        }
     }
     if (level_request != NO_PADS) {
         set_level(level_request);
         level_request = NO_PADS;
     }
-    const uint32_t now = port_ms();
     (void)button_sample(&key, board_pressed(), now);
     const enum gesture gesture = gesture_sample(&gestures, key.stable, now);
     if (gesture == GESTURE_LONG)
