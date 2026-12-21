@@ -1796,5 +1796,9 @@ every gain it writes.
 
 On T1 (device 21, silent `dry` session with the volume set to -24 dB) the
 bit read back with the gain (engine fault 0, DAC word 0xfff94), and there
-were no underruns or drops. Not listened to yet.
+were no underruns or drops.
+
+The same build (dcd99124693f) was written to flash with consent. The owner
+listened to music through it while changing the volume in the player: no
+clicks any more.
 
