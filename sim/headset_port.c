@@ -86,6 +86,13 @@ bool headset_media_send(uint16_t usage) {
     return true;
 }
 
+// The preset a long hold selects; the sim reads it back.
+uint32_t sim_eq;
+void headset_set_eq(uint32_t preset) {
+    if (preset < HEADSET_PRESETS)
+        sim_eq = preset;
+}
+
 uint32_t headset_eq(void) {
-    return 0;
+    return sim_eq;
 }

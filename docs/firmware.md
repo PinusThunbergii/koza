@@ -228,10 +228,16 @@ Mic → bias and gain (analog) → ADC → hum filter (IIR_A) → RX resampler �
 - **Gestures** are recognized by `core/gesture.c`:
   - double press: a second press within 0.3 s after releasing the
     first;
-  - hold: the key is pressed for longer than 0.65 s.
-- **What is sent:**
+  - hold — the key was held from 0.65 to 2 s; counted on
+    release;
+  - long hold — the key is held for 2 s; counted immediately, releasing
+    after it does nothing.
+- **What it does:**
   - double press: Play/Pause (usage 0xcd);
-  - hold: next track (0xb5).
+  - hold — next track (0xb5);
+  - long hold — next equalizer preset in a cycle (flat,
+    warm, clear). This way the preset changes even where there is no `koza_ctl.py`,
+    for example on Android.
 
   HID consumer control report on interface 3, endpoint 0x82, polled
   every 10 ms. Each action is two reports: press and release. If
@@ -340,6 +346,45 @@ GPIO output word (LEDs, for marking segments while listening) and, at address
 on pages 0 and 1, writing only the mic words p0 0x66, 0x67 and p1 0x73,
 0x79. The tool is `tools/koza_peek.py`. Working images have no report 4.
 
+## Settings in flash
+
+The flash build (`headset_standalone`) and the test RAM build
+`headset_settings` remember settings after power is removed:
+
+- the transparency level chosen with the key or from the host (switching off
+  by howl protection is not saved);
+- the equalizer preset;
+- the hum filter on recording.
+
+Other RAM builds do not touch flash.
+
+- **Where.** Sector 0x7c000–0x7cfff, free in the stock copy, right below
+  the codec calibration (0x7d000). The bench `koza_flash.py` does not erase it and
+  does not compare it with the copy.
+- **Format** (`core/settings.c`, tests in `tests/settings_test.c`). A log
+  of 16-byte records: magic `KS` with a version, packed values, their
+  complement and CRC-32. A new record goes into the first erased slot; at
+  start the last intact one is taken. Records with a bad CRC or values out of
+  range are skipped; a record half-written when power was lost is skipped
+  too. When 256 slots are used, the sector is erased, and the log starts
+  over: one erase per 256 changes.
+- **When.** 3 s after the last change, if the values differ
+  from the stored ones. Writing proceeds in steps of the main loop (`settings_poll`):
+  an erase or write command is only started, then the loop once per
+  pass reads the flash status. Erasing 4 KB takes tens of milliseconds and
+  does not stop sound. After writing, the slot is read back through
+  the uncached address 0x38000000.
+- **Failure.** If the controller is not in a mode the driver knows
+  (continuous read or multi-line commands), or three writes in a row did not
+  read back, or flash did not become free within 1 s, writing is disabled until the end
+  of the session. Sound does not depend on this.
+- **Driver** — `platform/bes3005/flash.c`. It repeats the sequence
+  of the bench utility, tested on T1 ([codec-interface.md](codec-interface.md)),
+  and refuses to work with addresses outside the settings sector.
+- **Report.** The high byte of word 10 of the live counters: bit 0 — settings
+  read, bit 1 — controller in a known mode, bit 2 — writing
+  disabled, bits 3–7 — how many writes were made (up to 31).
+
 ## Builds
 
 CMake builds all images, target `headset_images`. It is run by
@@ -355,6 +400,8 @@ CMake builds all images, target `headset_images`. It is run by
 | `headset_peek`, `_dry` | Diagnostics: register access over HID report 4, 5-minute session |
 | `headset_latency`, `_dry` | Diagnostics: a schedule of filter modes for measuring latency on the desk |
 | `headset_ab`, `_dry` | Diagnostics: A/B listening to filters |
+| `headset_settings` | Like `headset_out`, but with settings in flash, 5-minute session: checking settings writes from RAM |
+| `headset_standalone` | Build for flash: starts by itself, with settings in flash |
 
 Builds differ by macros: `KOZA_HEADSET_OUTPUT`, `KOZA_GATE_MS`,
 `KOZA_HEADSET_LATENCY`, `KOZA_HEADSET_AB` and `KOZA_SESSION_MS`.

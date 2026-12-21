@@ -17,6 +17,11 @@
 #include "pads.h"
 #include "port.h"
 #include "volume.h"
+#ifdef KOZA_SETTINGS
+#include "../flash.h"
+#include "equalizer.h"
+#include "settings.h"
+#endif
 #ifdef KOZA_STANDALONE
 #include "../boot/boot.h"
 #include "../boot/cold.h"
@@ -70,6 +75,8 @@ void headset_volume(uint32_t q15) {
         (void)engine_dac_gain(dac_word);
 }
 
+static uint32_t settings_byte(void);
+
 static void hex(uint16_t *out, uint32_t word) {
     for (int shift = 28; shift >= 0; shift -= 4)
         *out++ = (uint16_t)"0123456789abcdef"[(word >> shift) & 15u];
@@ -102,7 +109,7 @@ const uint16_t *headset_counters(void) {
         st.fifo,
         st.step,
         st.howl,
-        koza_report.variant | headset_eq() << 16,
+        koza_report.variant | headset_eq() << 16 | settings_byte() << 24,
         koza_report.loops,
         dac_word,
         (koza_report.media & 0xffffu) << 16 | (koza_report.taps & 0xffu) << 8 | koza_report.level};
@@ -132,11 +139,12 @@ const uint16_t *headset_counters(void) {
 static const uint16_t transparency[] = {0x10ff, 0x107f, 0x1067, 0x104f};
 enum { LEVELS = sizeof transparency / sizeof transparency[0], START_LEVEL = 2, NO_PADS = 0xff };
 _Static_assert((unsigned)LEVELS == (unsigned)HEADSET_LEVELS, "transparency levels");
-static uint8_t level_request = NO_PADS; // from the host, NO_PADS if none
+static uint8_t level_request = NO_PADS;   // from the host, NO_PADS if none
+static uint8_t start_level = START_LEVEL; // the stored level in a build with settings
 static const struct t1_ports ports = {(volatile uint32_t *)0x40001000u,
                                       (volatile uint32_t *)0x4000d000u};
 static struct button key;
-static struct gesture_state gestures;
+static struct gesture_state gestures = {.long_hold = true};
 // Media keys: a double press is Play/Pause, a hold is Next Track. Each sends
 // the usage, then a release, as separate HID reports.
 enum { PLAY_PAUSE = 0xcd, NEXT_TRACK = 0xb5 };
@@ -158,10 +166,18 @@ static void show_level(void) {
     board_rgb(colours[koza_report.level]);
 }
 
+#ifdef KOZA_SETTINGS
+// What the user chose last; the howl guard's mute is not a choice.
+static struct settings wanted;
+#endif
+
 static void set_level(uint32_t level) {
     if (!OUTPUT || engine_sidetone(transparency[level])) {
         koza_report.level = level;
         show_level();
+#ifdef KOZA_SETTINGS
+        wanted.level = (uint8_t)level;
+#endif
     }
 }
 
@@ -195,8 +211,12 @@ enum { NO_REQUEST = 0xff };
 static uint8_t filter_request = KOZA_HUM_FILTER;
 
 void headset_set_filter(uint32_t on) {
-    if (on <= 1)
+    if (on <= 1) {
         filter_request = (uint8_t)on;
+#ifdef KOZA_SETTINGS
+        wanted.hum = (uint8_t)on;
+#endif
+    }
 }
 
 uint32_t headset_filter(void) {
@@ -210,7 +230,117 @@ static void filter(void) {
     }
 }
 
-static void keys(void) {
+#ifdef KOZA_SETTINGS
+// Settings kept in flash (core/settings.h, platform/bes3005/flash.h): the
+// transparency level the user chose, the equalizer preset and the hum filter.
+// A record is written SAVE_MS after the last change, one step per loop pass:
+// an erase or a program starts, the loop polls the flash status until it is
+// done (a 4 KB erase takes tens of milliseconds), then the record is read
+// back. After FAILS_MAX failed records, or if the controller is in a mode the
+// driver does not handle, nothing more is written in this session.
+enum { SAVE_MS = 3000, ERASE_MS = 1000, PROGRAM_MS = 50, FAILS_MAX = 3 };
+enum save_step { SAVE_IDLE, SAVE_ERASING, SAVE_PROGRAMMING, SAVE_OFF };
+static const struct settings_limits limits = {LEVELS, EQ_COUNT};
+static struct settings saved, seen;
+static uint32_t record[SETTINGS_WORDS];
+static unsigned next_slot, fails, writes;
+static enum save_step save_step;
+static uint32_t changed_ms, step_ms;
+static bool loaded, usable;
+
+// Kept out of koza_usb_main, whose code must fit the start region.
+__attribute__((noinline)) static void settings_load(void) {
+    uint32_t mode, timing;
+    usable = flash_usable(&mode, &timing);
+    wanted = (struct settings){START_LEVEL, EQ_FLAT, KOZA_HUM_FILTER};
+    loaded = settings_find((const uint32_t *)(0x38000000u + FLASH_SETTINGS), &limits, &wanted,
+                           &next_slot);
+    saved = seen = wanted;
+    save_step = usable ? SAVE_IDLE : SAVE_OFF;
+    start_level = wanted.level;
+    headset_set_eq(wanted.eq);
+    filter_request = wanted.hum;
+}
+
+// Live report byte: loaded | usable << 1 | off << 2 | writes << 3 (to 31).
+static uint32_t settings_report(void) {
+    return (uint32_t)loaded | (uint32_t)usable << 1 | (uint32_t)(save_step == SAVE_OFF) << 2 |
+           (writes > 31u ? 31u : writes) << 3;
+}
+
+static bool program_next(uint32_t now) {
+    if (!flash_program(FLASH_SETTINGS + 16u * next_slot, record, SETTINGS_WORDS))
+        return false;
+    save_step = SAVE_PROGRAMMING;
+    step_ms = now;
+    return true;
+}
+
+static void failed(void) {
+    save_step = ++fails >= FAILS_MAX ? SAVE_OFF : SAVE_IDLE;
+}
+
+__attribute__((noinline)) static void settings_poll(void) {
+    const uint32_t now = port_ms();
+    const struct settings current = {wanted.level, (uint8_t)headset_eq(), wanted.hum};
+    if (!settings_equal(&current, &seen)) {
+        seen = current;
+        changed_ms = now;
+    }
+    switch (save_step) {
+    case SAVE_IDLE:
+        if (settings_equal(&seen, &saved) || now - changed_ms < SAVE_MS)
+            return;
+        settings_encode(&seen, record);
+        if (next_slot < SETTINGS_SLOTS) {
+            if (!program_next(now))
+                failed();
+        } else if (flash_erase_settings()) {
+            save_step = SAVE_ERASING;
+            step_ms = now;
+        } else {
+            failed();
+        }
+        return;
+    case SAVE_ERASING:
+        if (flash_busy()) {
+            if (now - step_ms > ERASE_MS)
+                save_step = SAVE_OFF; // the flash never finished
+            return;
+        }
+        next_slot = 0;
+        if (!program_next(now))
+            failed();
+        return;
+    case SAVE_PROGRAMMING: {
+        if (flash_busy()) {
+            if (now - step_ms > PROGRAM_MS)
+                save_step = SAVE_OFF;
+            return;
+        }
+        const volatile uint32_t *got = FLASH_UNCACHED(FLASH_SETTINGS + 16u * next_slot);
+        bool same = true;
+        for (unsigned i = 0; i < SETTINGS_WORDS; i++)
+            same = same && got[i] == record[i];
+        ++next_slot; // a bad record stays and is skipped
+        if (!same) {
+            failed();
+            return;
+        }
+        saved = (struct settings){(uint8_t)record[1], (uint8_t)(record[1] >> 8),
+                                  (uint8_t)(record[1] >> 16)};
+        ++writes;
+        save_step = SAVE_IDLE;
+        return;
+    }
+    case SAVE_OFF:
+        return;
+    }
+}
+#endif
+
+// Out of line: the start region holds koza_usb_main and what it inlines.
+__attribute__((noinline)) static void keys(void) {
     if (koza_report.level == NO_PADS || MUTED_START)
         return;
     if (OUTPUT && koza_report.level && engine_adc_cfg() != transparency[koza_report.level]) {
@@ -224,6 +354,8 @@ static void keys(void) {
     const uint32_t now = port_ms();
     (void)button_sample(&key, board_pressed(), now);
     const enum gesture gesture = gesture_sample(&gestures, key.stable, now);
+    if (gesture == GESTURE_LONG)
+        headset_set_eq((headset_eq() + 1u) % HEADSET_PRESETS);
     if (gesture == GESTURE_DOUBLE || gesture == GESTURE_HOLD) {
         media_pending = gesture == GESTURE_DOUBLE ? PLAY_PAUSE : NEXT_TRACK;
         koza_report.media += gesture == GESTURE_DOUBLE ? 0x100u : 1u;
@@ -236,7 +368,7 @@ static void keys(void) {
 
 static struct engine_config config(void) {
     return (struct engine_config){.adc_cfg = MUTED_START ? 0x10ff
-                                             : OUTPUT    ? transparency[START_LEVEL]
+                                             : OUTPUT    ? transparency[start_level]
                                                          : 0x187f,
                                   .mic_gain = 4096,
                                   .dac_gain = LATENCY ? 0xffe00 : dac_word,
@@ -435,6 +567,9 @@ static void serve(uint32_t until_ms, bool audio) {
             filter();
             keys();
             media();
+#ifdef KOZA_SETTINGS
+            settings_poll();
+#endif
         }
         ++koza_report.loops;
     }
@@ -528,7 +663,10 @@ __attribute__((section(".entry"))) void koza_usb_main(void) {
     // loader's pad state, run without them.
     const bool pads = t1_begin(ports);
     stage(pads ? 2 : 0x12);
-    koza_report.level = pads ? START_LEVEL : NO_PADS;
+#ifdef KOZA_SETTINGS
+    settings_load();
+#endif
+    koza_report.level = pads ? start_level : NO_PADS;
     if (pads)
         show_level();
     const bool usb = run();
@@ -554,5 +692,13 @@ __attribute__((section(".entry"))) void koza_usb_main(void) {
     trail_report();
     boot_mode_change(BOOT_ATTEMPT, 0);
     chip_reset();
+#endif
+}
+
+static uint32_t settings_byte(void) {
+#ifdef KOZA_SETTINGS
+    return settings_report();
+#else
+    return 0;
 #endif
 }

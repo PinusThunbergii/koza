@@ -57,7 +57,8 @@ static const uint8_t media_report[] = {
 // Setting report 4 to {address, value} (little endian) reads the word, or
 // writes the value first when address bit 0 is set; getting report 4 returns
 // {address, word}. Only the codec block, the first CMU words and the GPIO
-// output word (the LEDs, to mark test phases for a listener) are reachable.
+// output word (the LEDs, to mark test phases for a listener) are reachable,
+// and for reading also the flash controller's first words and the flash.
 // 0x50000000 | page << 10 | reg << 2 is an analog register (16 bits); a
 // failed analog access reads 0xffffffff.
 static uint32_t peek_at, peek_word;
@@ -77,8 +78,12 @@ static void peek(const uint8_t *buf) {
         peek_word = ok ? v : 0xffffffffu;
         return;
     }
-    if (!((at >= 0x40300000u && at < 0x40310000u) || (at >= 0x40000000u && at < 0x40000100u) ||
-          at == 0x40001000u))
+    // Read only: the flash controller's mode and status words (not 0x10, the
+    // RX FIFO, which a read pops) and the flash through its uncached alias.
+    const bool look = !write && ((at >= 0x40140000u && at < 0x40140020u && at != 0x40140010u) ||
+                                 (at >= 0x38000000u && at < 0x38080000u));
+    if (!look && !((at >= 0x40300000u && at < 0x40310000u) ||
+                   (at >= 0x40000000u && at < 0x40000100u) || at == 0x40001000u))
         return;
     volatile uint32_t *const word = (volatile uint32_t *)at;
     if (write)
@@ -193,8 +198,8 @@ void tud_hid_set_report_cb(uint8_t instance, uint8_t id, hid_report_type_t type,
 #endif
     if (instance || type != HID_REPORT_TYPE_FEATURE || length != 1)
         return;
-    if (id == EQ_ID && buf[0] < EQ_COUNT)
-        eq.preset = (enum preset)buf[0];
+    if (id == EQ_ID)
+        headset_set_eq(buf[0]);
     if (id == LEVEL_ID)
         headset_set_transparency(buf[0]);
     if (id == FILTER_ID)
@@ -202,6 +207,11 @@ void tud_hid_set_report_cb(uint8_t instance, uint8_t id, hid_report_type_t type,
 }
 bool headset_media_send(uint16_t usage) {
     return tud_hid_ready() && tud_hid_report(MEDIA_ID, &usage, sizeof usage);
+}
+_Static_assert((unsigned)EQ_COUNT == (unsigned)HEADSET_PRESETS, "equalizer presets");
+void headset_set_eq(uint32_t preset) {
+    if (preset < EQ_COUNT)
+        eq.preset = (enum preset)preset;
 }
 uint32_t headset_eq(void) {
     return eq.preset;

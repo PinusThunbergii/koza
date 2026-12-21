@@ -192,8 +192,9 @@ def main():
     # +6 dB, the LED follows, and the pads return to the loader state at the
     # end. Then a double press sends Play/Pause and a hold Next Track, each
     # with a release.
-    board = Board(build("-DKOZA_HEADSET_OUTPUT", session=3500))
-    board.presses = [(300, 380), (800, 880), (1300, 1380), (1800, 1860), (1940, 2000), (2400, 3100)]
+    board = Board(build("-DKOZA_HEADSET_OUTPUT", session=6000))
+    board.presses = [(300, 380), (800, 880), (1300, 1380), (1800, 1860), (1940, 2000), (2400, 3100),
+                     (3400, 5700)]
     adc = []
     board.cpu.hook_add(UC_HOOK_MEM_WRITE, lambda *a: adc.append(a[4]) if a[2] == engine.ADC else None,
                        begin=engine.ADC, end=engine.ADC + 3)
@@ -206,6 +207,8 @@ def main():
     # Press then release for each: 0xcd, 0, 0xb5, 0 as four 16-bit reports.
     media = [board.word("sim_media", i) for i in range(2)]
     assert media == [0xcd, 0xb5] and board.word("sim_media_count", 0) == 4, [hex(v) for v in media]
+    # The last press, held past 2 s, selects the next preset and sends nothing.
+    assert board.word("sim_eq", 0) == 1, board.word("sim_eq", 0)
     levels = [v for v in adc if v in (0x10ff, 0x107f, 0x1067, 0x104f)]
     assert levels == [0x1067, 0x104f, 0x10ff, 0x107f], [hex(v) for v in adc]
     # Green at start, red, off, blue; the last write turns the LEDs off.
@@ -215,7 +218,7 @@ def main():
     board.baseline()
     board.analog.loader_state(0)
     print("PASS headset key taps step the sidetone +12 -> +18 dB -> off -> +6 dB, LED follows, pads restored;"
-          " double press sends Play/Pause and hold Next Track")
+          " double press sends Play/Pause, hold Next Track, long hold the next preset")
 
     # USB volume: muted until the host sets it, then the DAC gain follows,
     # capped at the ceiling (1704, -7.6 dB).
