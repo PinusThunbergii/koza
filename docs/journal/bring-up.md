@@ -348,3 +348,13 @@ and hum off with `koza_ctl.py`.
   back preset clear, level 1 (+6 dB) and hum off. The three bad records stay
   in slots 0-2 and are skipped.
 
+### Flash build with settings — 2026-12-21
+
+With consent, e971b408ad02 was written to flash. The bench left the settings
+sector alone.
+
+On the phone, after a replug (user report): the stored settings came back,
+and play/pause and next track work. The user asks for the controls on the
+headset's in-line microphone button: the key on the T1 itself is awkward to
+use.
+

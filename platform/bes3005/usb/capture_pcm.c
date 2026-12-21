@@ -20,11 +20,20 @@ void capture_gain(uint32_t value) {
 }
 #else
 static uint32_t gain = MIC_PCM_PLAIN;
+static bool held;
 
 void capture_gain(uint32_t value) {
     gain = value;
 }
 #endif
+
+void capture_hold(bool hold) {
+#ifndef KOZA_USB_CAPTURE_TRACK
+    held = hold;
+#else
+    (void)hold;
+#endif
+}
 
 void capture_poll(void) {
     static uint32_t stream, block;
@@ -107,7 +116,7 @@ void capture_poll(void) {
     const volatile uint32_t *src = capture_slot(block % CAPTURE_SLOTS) + offset;
     int16_t pcm[CAPTURE_PACKET];
     for (unsigned i = 0; i < CAPTURE_PACKET; i++)
-        pcm[i] = mic_pcm(src[i], gain);
+        pcm[i] = mic_pcm(src[i], held ? 0 : gain);
 #endif
     if (capture_active_block() != active) {
 #ifdef KOZA_USB_CAPTURE_STATS

@@ -39,7 +39,7 @@ def build(*flags, session=1500):
                         "platform/bes3005/engine.c", "platform/bes3005/ispi.c",
                         "boards/kz-t1/analog.c", "boards/kz-t1/dre.c",
                         "boards/kz-t1/calibration.c", "core/volume.c", "core/button.c",
-                        "core/gesture.c", "core/mic_filter.c", "boards/kz-t1/pads.c",
+                        "core/gesture.c", "core/mic_filter.c", "core/mic_key.c", "boards/kz-t1/pads.c",
                         "boards/kz-t1/io.c", "-lc", "-lgcc", "-o", elf],
                        cwd=ROOT, check=True)
         sections = subprocess.check_output(["arm-none-eabi-objdump", "-h", elf], text=True)

@@ -58,7 +58,8 @@ static const uint8_t media_report[] = {
 // writes the value first when address bit 0 is set; getting report 4 returns
 // {address, word}. Only the codec block, the first CMU words and the GPIO
 // output word (the LEDs, to mark test phases for a listener) are reachable,
-// and for reading also the flash controller's first words and the flash.
+// and for reading also the flash controller's first words, the flash, the
+// GPIO input word (0x40001050) and the PMU (0x50010000 | reg << 2).
 // 0x50000000 | page << 10 | reg << 2 is an analog register (16 bits); a
 // failed analog access reads 0xffffffff.
 static uint32_t peek_at, peek_word;
@@ -70,6 +71,13 @@ static void peek(const uint8_t *buf) {
     }
     const bool write = at & 1u;
     at &= ~3u;
+    if (!write && at >= 0x50010000u && at < 0x50010400u) { // PMU, read only
+        uint16_t v = 0;
+        const bool ok = t1_peek_pmu((uint8_t)((at >> 2) & 0xffu), &v);
+        peek_at = at;
+        peek_word = ok ? v : 0xffffffffu;
+        return;
+    }
     if (at >= 0x50000000u && at < 0x50000800u) {
         uint16_t v = 0;
         const bool ok = t1_peek_analog((at >> 10) & 1u, (uint8_t)((at >> 2) & 0xffu), write,
@@ -81,7 +89,7 @@ static void peek(const uint8_t *buf) {
     // Read only: the flash controller's mode and status words (not 0x10, the
     // RX FIFO, which a read pops) and the flash through its uncached alias.
     const bool look = !write && ((at >= 0x40140000u && at < 0x40140020u && at != 0x40140010u) ||
-                                 (at >= 0x38000000u && at < 0x38080000u));
+                                 (at >= 0x38000000u && at < 0x38080000u) || at == 0x40001050u);
     if (!look && !((at >= 0x40300000u && at < 0x40310000u) ||
                    (at >= 0x40000000u && at < 0x40000100u) || at == 0x40001000u))
         return;

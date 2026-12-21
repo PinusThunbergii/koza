@@ -13,6 +13,9 @@
 #include "gesture.h"
 #include "headset.h"
 #include "mic_filter.h"
+#include "mic_key.h"
+#include "mic_pcm.h"
+#include "capture_pcm.h"
 #include "io.h"
 #include "pads.h"
 #include "port.h"
@@ -170,9 +173,11 @@ static void show_level(void) {
 // What the user chose last; the howl guard's mute is not a choice.
 static struct settings wanted;
 #endif
+// The in-line key holds the sidetone off; the level applies when it ends.
+static bool inline_quiet;
 
 static void set_level(uint32_t level) {
-    if (!OUTPUT || engine_sidetone(transparency[level])) {
+    if (!OUTPUT || inline_quiet || engine_sidetone(transparency[level])) {
         koza_report.level = level;
         show_level();
 #ifdef KOZA_SETTINGS
@@ -339,11 +344,70 @@ __attribute__((noinline)) static void settings_poll(void) {
 }
 #endif
 
+// The in-line key on the microphone (core/mic_key.h), read from every
+// completed RX block whether or not the host records: a tap is Play/Pause,
+// a double press Next Track, a hold the next transparency level and a long
+// hold the next preset. The recording to the host is muted while the key is
+// down and for INLINE_MUTE_MS after, which hides both clicks: the capture
+// path converts blocks at least 20 ms after they complete.
+enum { INLINE_MUTE_MS = 300, INLINE_BLOCKS_MAX = 4 };
+static struct mic_key inline_key;
+static struct gesture_state inline_gestures = {.long_hold = true};
+static uint32_t inline_block, inline_up_ms;
+static bool inline_started, inline_pressed;
+
+__attribute__((noinline)) static void inline_keys(void) {
+    const uint32_t active = capture_active_block();
+    if (active == UINT32_MAX)
+        return;
+    if (!inline_started || active - inline_block > CAPTURE_SLOTS / 2) {
+        inline_started = true; // start, or the loop fell behind: skip to now
+        inline_block = active;
+    }
+    for (unsigned n = 0; n < INLINE_BLOCKS_MAX && inline_block != active; n++, inline_block++) {
+        const volatile uint32_t *words = capture_slot(inline_block % CAPTURE_SLOTS);
+        for (unsigned i = 0; i < CAPTURE_WORDS; i++)
+            (void)mic_key_sample(&inline_key, mic_pcm(words[i], MIC_PCM_PLAIN));
+    }
+    const uint32_t now = port_ms();
+    if (inline_key.down) {
+        inline_up_ms = now;
+        inline_pressed = true;
+    }
+    // The press click reaches the ears through the codec's sidetone before
+    // the block is read; the sidetone is off from then until INLINE_MUTE_MS
+    // after the release, which hides the release click.
+    const bool quiet = inline_key.down || (inline_pressed && now - inline_up_ms < INLINE_MUTE_MS);
+    capture_hold(quiet);
+    if (OUTPUT && quiet != inline_quiet && koza_report.level != NO_PADS && !MUTED_START) {
+        if (quiet)
+            (void)engine_sidetone(transparency[0]);
+        inline_quiet = quiet;
+        if (!quiet && !engine_sidetone(transparency[koza_report.level])) {
+            koza_report.level = 0;
+            show_level();
+        }
+    }
+    const enum gesture gesture = gesture_sample(&inline_gestures, inline_key.down, now);
+    if (gesture == GESTURE_TAP || gesture == GESTURE_DOUBLE) {
+        if (!media_pending && !media_down) {
+            media_pending = gesture == GESTURE_TAP ? PLAY_PAUSE : NEXT_TRACK;
+            koza_report.media += gesture == GESTURE_TAP ? 0x100u : 1u;
+        }
+    } else if (gesture == GESTURE_HOLD) {
+        if (koza_report.level != NO_PADS && !MUTED_START)
+            set_level((koza_report.level + 1) % LEVELS);
+    } else if (gesture == GESTURE_LONG) {
+        headset_set_eq((headset_eq() + 1u) % HEADSET_PRESETS);
+    }
+}
+
 // Out of line: the start region holds koza_usb_main and what it inlines.
 __attribute__((noinline)) static void keys(void) {
     if (koza_report.level == NO_PADS || MUTED_START)
         return;
-    if (OUTPUT && koza_report.level && engine_adc_cfg() != transparency[koza_report.level]) {
+    if (OUTPUT && koza_report.level && !inline_quiet &&
+        engine_adc_cfg() != transparency[koza_report.level]) {
         koza_report.level = 0; // the howl guard muted the sidetone
         show_level();
     }
@@ -553,6 +617,7 @@ static void serve(uint32_t until_ms, bool audio) {
         port_task();
         if (audio) {
             engine_poll();
+            inline_keys(); // before capture_poll, so that its mute covers the press
             capture_poll();
             if (engine_status()) {
                 (void)t1_gate(false);
