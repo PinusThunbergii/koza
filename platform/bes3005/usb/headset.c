@@ -396,7 +396,9 @@ __attribute__((noinline)) static void inline_keys(void) {
     // the release, which hides the release click.
     const bool quiet = inline_key.down || mic_key_suspect(&inline_key) ||
                        (inline_pressed && now - inline_up_ms < INLINE_MUTE_MS);
+#ifndef KOZA_INLINE_NO_MUTE // diagnostic: keep the key's waveform in the recording
     capture_hold(quiet);
+#endif
     if (OUTPUT && quiet != inline_quiet && koza_report.level != NO_PADS && !MUTED_START) {
         if (quiet)
             (void)engine_sidetone(transparency[0]);
