@@ -201,6 +201,23 @@ static void test_rgb(void) {
     assert(gesture_sample(&g, false, 350) == GESTURE_NONE);
     assert(gesture_sample(&g, true, 450) == GESTURE_NONE);
     assert(gesture_sample(&g, false, 1100) == GESTURE_HOLD);
+    // With long_hold, a hold counts at release and a long hold fires once
+    // at 2 s while down; its release is silent.
+    g = (struct gesture_state){.long_hold = true};
+    assert(gesture_sample(&g, true, 1000) == GESTURE_NONE);
+    assert(gesture_sample(&g, true, 1700) == GESTURE_NONE);
+    assert(gesture_sample(&g, false, 1800) == GESTURE_HOLD);
+    assert(gesture_sample(&g, true, 2000) == GESTURE_NONE);
+    assert(gesture_sample(&g, true, 2700) == GESTURE_NONE);
+    assert(gesture_sample(&g, true, 3999) == GESTURE_NONE);
+    assert(gesture_sample(&g, true, 4000) == GESTURE_LONG);
+    assert(gesture_sample(&g, true, 4500) == GESTURE_NONE);
+    assert(gesture_sample(&g, false, 4600) == GESTURE_NONE);
+    assert(gesture_sample(&g, false, 5000) == GESTURE_NONE);
+    // A tap after it is a tap again.
+    assert(gesture_sample(&g, true, 5100) == GESTURE_NONE);
+    assert(gesture_sample(&g, false, 5180) == GESTURE_NONE);
+    assert(gesture_sample(&g, false, 5480) == GESTURE_TAP);
 }
 static void test_eq(unsigned cycle) {
     uint32_t gpio[2] = {0, 1}, pads[12] = {[1] = 0xffffff, [11] = 0xc0};
