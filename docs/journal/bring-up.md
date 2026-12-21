@@ -387,3 +387,8 @@ presses and sent 9 Play/Pause keys; Linux received each one (KEY_PLAYPAUSE,
 disconnects. With a player running, the key paused and resumed it (user
 report). In transparency the press click is still unpleasant.
 
+**Click fix** (db4a259). The loop now reads the active RX block as far as
+the RX channel's destination register shows it written, and cuts the
+sidetone at the first suspicious rise, before confirmation. In-ear,
+`music` session at +6 dB: the click at the press is gone (user report).
+
