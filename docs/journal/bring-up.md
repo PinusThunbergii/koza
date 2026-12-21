@@ -297,3 +297,16 @@ yet. RAM 0x20026400–0x20026f1f survives the stock firmware; 0x20018000–
 
 `koza_ctl.py stock` then returned stock.
 
+## Flash build with 5 ms capture blocks — 2026-12-21
+
+With the owner's consent, `koza_flash.py --write f404f2aa17f4 efce367d62b2`
+wrote the current `koza_flash.bin` at 0x51000. The switch, the markers and
+slot A were unchanged, and the whole flash compared against the backup.
+
+After a power cycle T1 started as Koza Duplex (full speed). Over 10 s the
+live counters showed:
+
+- RX blocks rose 0x65e -> 0xe2e (200 per second, 5 ms blocks);
+- TX about 1000 per second;
+- engine and analog faults 0, no underruns, no drops.
+
