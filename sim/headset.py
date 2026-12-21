@@ -229,7 +229,9 @@ def main():
     board.session()
     report = [board.word("koza_report", i) for i in range(20)]
     assert report[1:4] == [0, 0, 0] and report[19] == DONE, report
-    assert gains == [0, 0xff958, 0], [hex(v) for v in gains]
+    # Bit 20 (zero-cross update) is set on every gain the engine writes; the
+    # stop clears the register to 0.
+    assert gains == [0x100000, 0x1ff958, 0], [hex(v) for v in gains]
     board.baseline()
     board.analog.loader_state(0)
     print("PASS headset volume: muted at start, full volume gives the ceiling 0xff958")

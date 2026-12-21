@@ -23,6 +23,9 @@ enum {
     GAIN0 = 36,
     GAIN1 = 37,
     GAIN_UPDATE = 38,
+    // 0x90/0x94 bit 20 (SDK GAIN_SEL): a new gain takes effect at a zero
+    // crossing of the signal, so volume steps do not click.
+    GAIN_SEL = 1u << 20,
     RSPL = 57,
     TX_STEP = 58,
     RX_STEP = 59,
@@ -305,8 +308,8 @@ static bool start_dma(void) {
     // Steps 7 and 8: TX resampler, DAC and gain.
     rspl = 0xcf;
     if (!set(RSPL, rspl) || !set(DAC, DAC_OFF + 7) || d[CONFIG] != 0x37 || d[TX_STATUS] != 0x24 ||
-        !set(GAIN_UPDATE, 0) || !set(GAIN0, cfg.dac_gain) || !set(GAIN1, cfg.dac_gain) ||
-        !set(GAIN_UPDATE, 1))
+        !set(GAIN_UPDATE, 0) || !set(GAIN0, cfg.dac_gain | GAIN_SEL) ||
+        !set(GAIN1, cfg.dac_gain | GAIN_SEL) || !set(GAIN_UPDATE, 1))
         return fail(57), false;
     // Step 9: ADC on, both directions running.
     if (!set(ADC, cfg.adc_cfg) || !set(CONFIG, 0x3f) || d[ADC0] != ((cfg.mic_gain << 8) | 0x88))
@@ -486,7 +489,8 @@ bool engine_variant(uint32_t dac_bits, uint32_t adc_cfg, unsigned shift) {
 bool engine_dac_gain(uint32_t word) {
     if (!running || stopping || status || word >= (1u << 20))
         return false;
-    if (!set(GAIN_UPDATE, 0) || !set(GAIN0, word) || !set(GAIN1, word) || !set(GAIN_UPDATE, 1)) {
+    if (!set(GAIN_UPDATE, 0) || !set(GAIN0, word | GAIN_SEL) || !set(GAIN1, word | GAIN_SEL) ||
+        !set(GAIN_UPDATE, 1)) {
         fail(70);
         return false;
     }
