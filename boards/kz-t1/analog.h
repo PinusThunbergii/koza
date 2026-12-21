@@ -23,4 +23,5 @@ unsigned t1_analog_status(void);
 // 0x79). Page 0 is selected again afterwards. False when not powered or on a
 // bus error.
 bool t1_peek_analog(unsigned page, uint8_t reg, bool write, uint16_t value, uint16_t *out);
+bool t1_peek_pmu(uint8_t reg, uint16_t *out);
 #endif

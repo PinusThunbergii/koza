@@ -279,6 +279,16 @@ bool t1_peek_analog(unsigned p, uint8_t reg, bool write, uint16_t value, uint16_
     return ok;
 }
 
+// Diagnostic read of a PMU register; the analog device, page 0, is selected
+// again after it.
+bool t1_peek_pmu(uint8_t reg, uint16_t *out) {
+    if (!powered || page != 0)
+        return false;
+    bool ok = ispi_select(ISPI_PMU) && ispi_read(reg, out);
+    ok = ispi_drain() && ok;
+    return select_page(0) && ok;
+}
+
 unsigned t1_analog_status(void) {
     return status;
 }
