@@ -5,7 +5,7 @@
 enum {
     COMMAND = 0x00, // command in bits 0-7, address in bits 8-31
     MODE = 0x04,
-    TX = 0x08, // TX FIFO, written a byte at a time
+    TX = 0x08, // TX FIFO, written with byte stores
     STATUS = 0x0c,
     RX = 0x10,
     TIMING = 0x14,
@@ -84,8 +84,10 @@ bool flash_program(uint32_t offset, const uint32_t *words, unsigned count) {
         return false;
     REG(MODE) = (REG(MODE) & ~(BLOCK_MASK | NEW_COMMAND)) | bytes << BLOCK_SHIFT;
     const uint8_t *data = (const uint8_t *)words;
+    // Byte stores: a word store would be one FIFO entry of the wrong size.
+    volatile uint8_t *const tx = (volatile uint8_t *)(0x40140000u + TX);
     for (uint32_t i = 0; i < bytes; i++)
-        REG(TX) = data[i];
+        *tx = data[i];
     if (!idle() || (REG(STATUS) >> TX_FREE_SHIFT & 0x1fu) != FLASH_FIFO - bytes) {
         REG(FIFO) = CLEAR_TX; // the data did not land in the FIFO
         (void)command(WRITE_DISABLE, 0);
