@@ -273,6 +273,12 @@ Mic → bias and gain (analog) → ADC → hum filter (IIR_A) → RX resampler �
   cut off the music (T1, 2026-12-21). A loop through the host is the
   host's business, as with any headset. Error 68 is left only for
   a failed codec write when transparency is turned off.
+- **Transparency return.** If the guard turned transparency off, it
+  returns to the previous level once the mic is quiet for 2 s: not a single sample
+  at half scale or above (`core/sidetone_guard.c`). If the guard trips again
+  within 10 s of the return, it counts as a real howl. After
+  three such times transparency stays off until the user
+  picks a level.
 - **DMA stall.** If TX has not advanced within 20 ms, that is error 67.
   Terminal nodes ensure that DMA stops rather than looping.
 - **Read-back after write.** Every write to the codec and the analog section
