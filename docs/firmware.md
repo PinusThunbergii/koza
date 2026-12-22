@@ -476,8 +476,8 @@ The flash build (`koza`) remembers settings after power-off:
 the RAM build `koza_ram` does not touch flash.
 
 - **Where.** Sector 0x7c000–0x7cfff, free in the stock copy, right below
-  the codec calibration (0x7d000). The bench `koza_flash.py` does not erase it and
-  does not compare it with the copy.
+  codec calibration (0x7d000). `tools/flash.py` does not erase it: the firmware does not
+  let report 7 write to this sector.
 - **Format** (`core/settings.c`, tests in `tests/settings_test.c`). A log
   of 16-byte records: magic `KS` with a version, packed values, their
   complement and CRC-32. A new record goes into the first erased slot; at
@@ -513,6 +513,8 @@ the RAM build `koza_ram` does not touch flash.
 | `koza` → `koza_flash.bin` | Flash build: starts through the switch, watchdog, ATTEMPT bit, settings in flash |
 | `koza_ram` | The same from RAM for the bench, no settings in flash; the session ends with a `stock` request |
 | `switch` | Switch in slot B |
+
+Writing to flash: `tools/flash.py` ([flashing.md](flashing.md)), HID report 7.
 
 Diagnostic builds (register access, filter schedules for measuring
 latency and A/B listening, memory test, high speed, quiet and long

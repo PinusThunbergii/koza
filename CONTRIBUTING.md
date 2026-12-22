@@ -11,7 +11,7 @@ The ARM toolchain is the default (`cmake/arm.cmake`). Everything lands in `build
 
 | File | What it is |
 |---|---|
-| `koza_flash.bin`, `switch.bin` | Koza with the switch's header, and the switch for slot B: what `koza_flash.py` writes to flash |
+| `koza_flash.bin`, `switch.bin` | Koza with the switch's header, and the switch for slot B: what `tools/flash.py` writes to flash ([docs/flashing.md](docs/flashing.md)) |
 | `koza_ram.bin` | The same firmware loaded into RAM by the bench (`usbval/t1_headset.py`); it never writes flash |
 | `koza.elf`, `koza_ram.elf`, `switch.elf` | The same with symbols |
 

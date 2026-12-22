@@ -46,8 +46,9 @@ that the regions do not overlap and that the stack keeps at least 8 KB.
 
 Flash (512 KB): 0x00000 BES update loader; 0x04000 its data and the marker
 0x5004 (BBBB means boot slot B); 0x06000 slot A, stock firmware; 0x2e000
-slot B, the switch; 0x51000 Koza image with a 32-byte header
-(`core/flash_image.h`); 0x7c000 settings; 0x7d000 codec calibration.
+slot B, switch; 0x51000 and 0x66000 two Koza image slots
+(`core/flash_image.h`, [flashing.md](flashing.md)); 0x7c000 settings;
+0x7d000 codec calibration.
 
 ## Step 1. The big picture
 

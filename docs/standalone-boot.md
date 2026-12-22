@@ -29,7 +29,7 @@ block-beta
   b["0x05000 marker BBBB — select B"]
   c["0x06000 firmware A — stock with volume patch, fallback (unchanged)"]
   d["0x2e000 Koza switch — written once"]
-  e["0x51000 Koza image — 32-byte header, CRC, code; updated"]
+  e["0x51000, 0x66000 two Koza image slots — header, number, CRC, code; updated"]
   g["0x7c000 Koza settings, one 4 KB sector"]
   f["0x7d000 calibration, factory data (unchanged)"]
   style d fill:#fde68a
@@ -131,10 +131,11 @@ Now Koza starts at T1 power-on. Stock:
   restarts into stock for this power cycle;
 - an error or no host for 10 s — the same, by itself;
 - key held at power-on — checked on T1 Dec 20;
-- permanently: `koza_flash.py --boot-a` (marker 0x5004 → zeros, no erase).
+- permanently: `tools/flash.py boot-stock --yes` (marker 0x5004 → zeros, no
+  erase).
 
-`koza_flash.py` sets the attempt bit before its reset, so after it T1
-is always stock.
+Since Dec 22, writing to flash is done by `tools/flash.py` ([flashing.md](flashing.md)):
+two image slots, the switch starts the newest intact one.
 
 ## Open questions
 
