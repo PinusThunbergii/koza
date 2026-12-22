@@ -23,7 +23,7 @@ set(tusb ${tinyusb_dir}/src)
 set(dwc2 ${tusb}/portable/synopsys/dwc2)
 set(usb platform/bes3005/usb)
 # The USB modes of the firmware (tusb_config.h).
-set(usb_modes KOZA_BES3005 KOZA_USB_ENUM KOZA_USB_TONE KOZA_USB_DUPLEX KOZA_USB_HEADSET)
+set(usb_modes KOZA_BES3005)
 
 if(KOZA_TESTS)
     enable_testing()
@@ -77,7 +77,8 @@ if(KOZA_TESTS)
     add_test(NAME calibration COMMAND calibration_test)
 
     # The capture path on the host, with the board side as a model.
-    add_executable(capture_hw_test tests/capture_hw_test.c ${usb}/capture_pcm.c core/noise_gate.c)
+    add_executable(capture_hw_test tests/capture_hw_test.c ${usb}/capture_pcm.c core/noise_gate.c
+        core/spectral_ns.c core/rfft.c)
     target_include_directories(capture_hw_test PRIVATE ${usb})
     target_link_libraries(capture_hw_test PRIVATE m)
     target_compile_options(capture_hw_test PRIVATE -Wno-conversion) # floating point and enums
@@ -153,8 +154,7 @@ function(koza_image name)
         ${tusb_sources})
     set_target_properties(${name}.elf PROPERTIES C_EXTENSIONS ON)
     target_include_directories(${name}.elf PRIVATE ${usb} ${tusb} ${dwc2} core boards/kz-t1)
-    target_compile_definitions(${name}.elf PRIVATE ${usb_modes} KOZA_USB_CAPTURE
-        KOZA_USB_MIXER KOZA_SPECTRAL_NS KOZA_HEADSET_OUTPUT ${ARGN})
+    target_compile_definitions(${name}.elf PRIVATE ${usb_modes} ${ARGN})
     target_compile_options(${name}.elf PRIVATE -Os -ffreestanding -ffunction-sections
         -fdata-sections)
     target_link_libraries(${name}.elf PRIVATE c gcc)

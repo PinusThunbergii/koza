@@ -29,7 +29,7 @@ DONE = 0x444f4e45
 GPIO, PADS = 0x40001000, 0x4000d000
 
 
-def build(*flags, session=1500, spectral=False):
+def build(*flags, session=1500):
     with tempfile.TemporaryDirectory() as tmp:
         elf = Path(tmp) / "headset.elf"
         usb = "platform/bes3005/usb"
@@ -38,9 +38,8 @@ def build(*flags, session=1500, spectral=False):
                         f"{usb}/headset.lds", "-o", script], cwd=ROOT, check=True)
         # The spectral suppression needs the FPU; softfp keeps the calling
         # convention, as the firmware build does for its two files.
-        fpu = (["-mfloat-abi=softfp", "-mfpu=fpv4-sp-d16", "-DKOZA_SPECTRAL_NS"] if spectral
-               else ["-mfloat-abi=soft"])
-        extra = ["core/spectral_ns.c", "core/rfft.c"] if spectral else []
+        fpu = ["-mfloat-abi=softfp", "-mfpu=fpv4-sp-d16"]
+        extra = ["core/spectral_ns.c", "core/rfft.c"]
         subprocess.run(["arm-none-eabi-gcc", "-std=c17", "-Os", "-mcpu=cortex-m4", "-mthumb",
                         *fpu, "-ffreestanding", "-nostdlib", "-Wall", "-Wextra",
                         "-Werror", "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections",
@@ -153,15 +152,8 @@ def main():
     assert (board.word("sim_connects"), board.word("sim_disconnects")) == (1, 2)
     board.baseline()
     board.analog.loader_state(0)
-    writes = [w for w in board.analog.writes if w[2] == 0x86]
-    assert all(value == 0x8c00 for *_, value in writes), writes
-    expected = [w for w in analog.EXPECTED if w[2:] not in ((0x86, 0x8c10),)]
-    gate_closes = [i for i, w in enumerate(expected) if w[2:] == (0x86, 0x8c00)]
-    # The gate never opened, so t1_gate(false) writes nothing in t1_analog_end.
-    del expected[gate_closes[1]]
-    assert board.analog.writes == expected, board.analog.writes
     print(f"PASS headset session {ms} ms: rx {rx} blocks, tx {tx} blocks, "
-          f"{blocks} capture packets, gate closed, loader state restored")
+          f"{blocks} capture packets, loader state restored")
 
 
     # A failed analog start: no audio, the fault is served, nothing is left on.
@@ -196,9 +188,9 @@ def main():
     print(f"PASS headset ends at {report[4]} ms on a stalled DMA (67), loader state restored")
 
 
-    # M2: output build. DRE words on, the gate opens after 200 ms of clean
+    # DRE words on, the gate opens after 200 ms of clean
     # running and closes before the DMA stops, sidetone from channel 0.
-    board = Board(build("-DKOZA_HEADSET_OUTPUT"))
+    board = Board(build())
     adc = []
     board.cpu.hook_add(UC_HOOK_MEM_WRITE, lambda *a: adc.append(a[4]) if a[2] == engine.ADC else None,
                        begin=engine.ADC, end=engine.ADC + 3)
@@ -218,7 +210,7 @@ def main():
     # +6 dB, the LED follows, and the pads return to the loader state at the
     # end. Then a double press sends Play/Pause and a hold Next Track, each
     # with a release.
-    board = Board(build("-DKOZA_HEADSET_OUTPUT", session=6000))
+    board = Board(build(session=6000))
     board.presses = [(300, 380), (800, 880), (1300, 1380), (1800, 1860), (1940, 2000), (2400, 3100),
                      (3400, 5700)]
     adc = []
@@ -248,7 +240,7 @@ def main():
 
     # USB volume: muted until the host sets it, then the DAC gain follows,
     # capped at the ceiling (1704, -7.6 dB).
-    board = Board(build("-DKOZA_HEADSET_OUTPUT", "-DKOZA_USB_MIXER"))
+    board = Board(build())
     board.put(board.symbols["sim_volume_at"], 500)
     board.put(board.symbols["sim_volume_q15"], 32768)
     gains = []
@@ -268,7 +260,7 @@ def main():
     # Spectral suppression (the default; HID report 6 = 2 again at task 300): every capture
     # block after it is worked and written back over its slot, the packets
     # keep flowing, and the work never falls behind.
-    board = Board(build("-DKOZA_HEADSET_OUTPUT", spectral=True))
+    board = Board(build())
     board.put(board.symbols["sim_noise_at"], 300)
     board.put(board.symbols["sim_noise"], 2)
     rewrites = []
@@ -280,7 +272,7 @@ def main():
     rx, ms = report[7], report[4]
     assert board.word("noise_mode") == 2 and board.word("ns_tables") & 0xff == 1
     # The default without a request is the spectral mode too.
-    plain = Board(build("-DKOZA_HEADSET_OUTPUT", spectral=True, session=300))
+    plain = Board(build(session=300))
     plain.session()
     assert plain.word("noise_mode") == 2 and plain.word("koza_report", 1) == 0
     blocks = board.word("sim_blocks")
@@ -293,7 +285,7 @@ def main():
           f"({rx} RX blocks at the report), {blocks} capture packets in {ms} ms")
 
     # Host transparency request (HID feature report 3): +18 dB, LED red.
-    board = Board(build("-DKOZA_HEADSET_OUTPUT"))
+    board = Board(build())
     board.put(board.symbols["sim_level_at"], 500)
     board.put(board.symbols["sim_level"], 3)
     adc = []
@@ -316,7 +308,7 @@ def main():
     # Hum filter: the stages are in the codec's IIR_A memory before IIR_A is
     # enabled, the microphone is routed through them only after that, and both
     # are undone at the end.
-    board = Board(build("-DKOZA_HEADSET_OUTPUT", "-DKOZA_HUM_FILTER=1"))
+    board = Board(build())
     events = []
     for name, address in (("adc0", engine.ADC0), ("iir", engine.CODEC + 0xe0)):
         board.cpu.hook_add(UC_HOOK_MEM_WRITE, lambda *a, n=name: events.append((n, a[4])),
@@ -342,7 +334,7 @@ def main():
     # set: the watchdog is fed throughout, the bit is cleared once the engine
     # has run for 3 s, and the end of the session sets it again and resets
     # the chip so that this power-up continues in the stock firmware.
-    board = Board(build("-DKOZA_HEADSET_OUTPUT", "-DKOZA_STANDALONE", session=4000))
+    board = Board(build("-DKOZA_STANDALONE", session=4000))
     board.cpu.mem_map(0x40002000, 4096)
     board.cpu.mem_map(0x40180000, 4096)  # USB core, read by the entry snapshot
     board.put(0x40000060, 0x000c2162)  # the loader's clocks: the cold start leaves them
@@ -372,7 +364,7 @@ def main():
 
     # The same start with a host that never configures the device: the attempt
     # bit stays set and the watchdog is no longer fed after 10 s.
-    board = Board(build("-DKOZA_HEADSET_OUTPUT", "-DKOZA_STANDALONE", session=14000))
+    board = Board(build("-DKOZA_STANDALONE", session=14000))
     board.cpu.mem_map(0x40002000, 4096)
     board.cpu.mem_map(0x40180000, 4096)  # USB core, read by the entry snapshot
     board.put(0x40000060, 0x000c2162)  # the loader's clocks: the cold start leaves them

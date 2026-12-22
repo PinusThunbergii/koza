@@ -23,7 +23,7 @@ ctest --test-dir build/host --output-on-failure --no-tests=error --output-junit 
 clang-tidy -p build/host core/*.c $(ls tests/*.c | grep -v dwc2_test.c)
 arm=(--target=arm-none-eabi -mcpu=cortex-m4 -ffreestanding -Icore -Iplatform/bes3005 -Iboards/kz-t1)
 clang-tidy sim/*.c boards/kz-t1/*.c platform/bes3005/*.c -- -std=c17 "${arm[@]}"
-clang-tidy app/*.c -- -std=gnu17 -DKOZA_STANDALONE -DKOZA_HEADSET_OUTPUT -Iplatform/bes3005/usb "${arm[@]}"
+clang-tidy app/*.c -- -std=gnu17 -DKOZA_STANDALONE -Iplatform/bes3005/usb "${arm[@]}"
 
 # The images in the Unicorn emulator (sim/*.py).
 venv=build/sim-venv

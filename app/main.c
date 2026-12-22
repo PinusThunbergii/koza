@@ -60,7 +60,7 @@ static void serve(uint32_t until_ms, bool audio) {
                 (void)t1_gate(false);
                 return;
             }
-            if (HEADSET_OUTPUT && !open && port_ms() >= gate_at && !(open = t1_gate(true)))
+            if (!open && port_ms() >= gate_at && !(open = t1_gate(true)))
                 return;
             headset_controls(port_ms() - began);
         }
@@ -90,7 +90,7 @@ static bool run(void) {
     void speaker_apply(void);
     speaker_apply();
     const struct engine_config start = headset_engine_config();
-    const bool analog = t1_analog_begin(HEADSET_OUTPUT);
+    const bool analog = t1_analog_begin(true);
     standalone_stage(analog ? 4 : 0x14);
     const bool audio = analog && engine_start(&start);
     standalone_stage(audio ? 5 : 0x15);

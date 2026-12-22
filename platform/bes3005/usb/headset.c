@@ -1,9 +1,8 @@
 // koza-headset controls: the transparency level, the T1 key and the in-line
 // key, media keys, the hum filter and noise mode, stored settings, and the
 // counters the host reads. The session around them is app/main.c.
-// Without KOZA_HEADSET_OUTPUT the analog output gate stays closed (M1). With
-// it, this unit's DRE words are applied, the gate opens (app/main.c), and the
-// codec sidetone is on (M2).
+// This unit's DRE words are applied, the output gate opens (app/main.c), and
+// the codec sidetone is on.
 #include "../engine.h"
 #include "../ispi.h"
 #include "analog.h"
@@ -28,8 +27,6 @@
 #include "update.h"
 #endif
 
-enum { OUTPUT = HEADSET_OUTPUT };
-
 struct headset_report koza_report;
 
 // Playback gain at full USB volume, 4096 = 0 dB. 1704 (-7.6 dB) is 6 dB above
@@ -37,13 +34,11 @@ struct headset_report koza_report;
 // stock table's scale, where 0 dB is a magnitude of about 16,100
 // (docs/hardware.md). At 258 and then 852 the listener found full volume too
 // quiet and asked for 6 dB more.
-#ifndef KOZA_DAC_CEILING
-#define KOZA_DAC_CEILING 1704u
-#endif
+enum { DAC_CEILING = 1704 };
 static uint32_t dac_word; // set from the speaker control before the engine starts
 
 void headset_volume(uint32_t q15) {
-    dac_word = volume_dac_word(q15, KOZA_DAC_CEILING);
+    dac_word = volume_dac_word(q15, DAC_CEILING);
     if (engine_running())
         (void)engine_dac_gain(dac_word);
 }
@@ -147,7 +142,7 @@ static bool mic_loud; // a sample at half of full scale since the last loop
 
 static void set_level(uint32_t level) {
     sidetone_guard_reset(&guard);
-    if (!OUTPUT || inline_quiet || engine_sidetone(transparency[level])) {
+    if (inline_quiet || engine_sidetone(transparency[level])) {
         koza_report.level = level;
         show_level();
 #ifdef KOZA_SETTINGS
@@ -180,19 +175,11 @@ enum { NO_REQUEST = 0xff };
 // On by default. It was off from 2026-12-19 to 2026-12-21 because the codec
 // IIR saturated the capture after power-up: IIR_A runs all eight stages and
 // the unused ones held random memory (the engine now writes them).
-#ifndef KOZA_HUM_FILTER
-#define KOZA_HUM_FILTER 1
-#endif
-static uint8_t filter_request = KOZA_HUM_FILTER;
+enum { HUM_FILTER = 1 };
+static uint8_t filter_request = HUM_FILTER;
 // Noise reduction on the recording by default: the gate from 2026-12-22,
-// spectral suppression in the builds that have it from 2026-12-22 (02:40).
-#ifndef KOZA_NOISE_MODE
-#ifdef KOZA_SPECTRAL_NS
-#define KOZA_NOISE_MODE CAPTURE_SPECTRAL
-#else
-#define KOZA_NOISE_MODE CAPTURE_GATE
-#endif
-#endif
+// spectral suppression from 2026-12-22 (02:40).
+enum { NOISE_MODE = CAPTURE_SPECTRAL };
 
 void headset_set_filter(uint32_t on) {
     if (on <= 1) {
@@ -248,7 +235,7 @@ static bool loaded, usable;
 static void settings_load(void) {
     uint32_t mode, timing;
     usable = flash_usable(&mode, &timing);
-    wanted = (struct settings){START_LEVEL, EQ_FLAT, KOZA_HUM_FILTER, KOZA_NOISE_MODE};
+    wanted = (struct settings){START_LEVEL, EQ_FLAT, HUM_FILTER, NOISE_MODE};
     loaded = settings_find((const uint32_t *)(0x38000000u + FLASH_SETTINGS), &limits, &wanted,
                            &next_slot);
     saved = seen = wanted;
@@ -398,7 +385,7 @@ void headset_inline_keys(void) {
     const bool quiet = inline_key.down || mic_key_suspect(&inline_key) ||
                        (inline_pressed && now - inline_up_ms < INLINE_MUTE_MS);
     capture_hold(quiet);
-    if (OUTPUT && quiet != inline_quiet && koza_report.level != NO_PADS) {
+    if (quiet != inline_quiet && koza_report.level != NO_PADS) {
         if (quiet)
             (void)engine_sidetone(transparency[0]);
         inline_quiet = quiet;
@@ -429,13 +416,12 @@ static void keys(void) {
         sidetone_guard_loud(&guard, now);
         mic_loud = false;
     }
-    if (OUTPUT && koza_report.level && !inline_quiet &&
-        engine_adc_cfg() != transparency[koza_report.level]) {
+    if (koza_report.level && !inline_quiet && engine_adc_cfg() != transparency[koza_report.level]) {
         sidetone_guard_muted(&guard, (uint8_t)koza_report.level, now);
         koza_report.level = 0; // the howl guard muted the sidetone
         show_level();
     }
-    if (OUTPUT && !koza_report.level && !inline_quiet) {
+    if (!koza_report.level && !inline_quiet) {
         const uint8_t back = sidetone_guard_restore(&guard, now);
         if (back && engine_sidetone(transparency[back])) {
             koza_report.level = back;
@@ -461,7 +447,7 @@ static void keys(void) {
 }
 
 struct engine_config headset_engine_config(void) {
-    return (struct engine_config){.adc_cfg = OUTPUT ? transparency[start_level] : 0x187f,
+    return (struct engine_config){.adc_cfg = transparency[start_level],
                                   .mic_gain = 4096,
                                   .dac_gain = dac_word,
                                   .mic_iir = mic_filter,
@@ -470,7 +456,7 @@ struct engine_config headset_engine_config(void) {
 
 void headset_begin(bool pads) {
     capture_init();
-    capture_noise(KOZA_NOISE_MODE); // a stored setting overrides it
+    capture_noise(NOISE_MODE); // a stored setting overrides it
 #ifdef KOZA_SETTINGS
     settings_load();
 #endif

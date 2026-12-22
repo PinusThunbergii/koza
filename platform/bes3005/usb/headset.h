@@ -22,12 +22,6 @@ struct headset_report {
 };
 extern struct headset_report koza_report;
 
-// The output build (KOZA_HEADSET_OUTPUT) opens the analog output gate.
-#ifdef KOZA_HEADSET_OUTPUT
-enum { HEADSET_OUTPUT = 1 };
-#else
-enum { HEADSET_OUTPUT = 0 };
-#endif
 // Called by the session (app/main.c), in this order. headset_begin: the
 // capture path, the noise mode, the stored settings and the start level
 // (pads: the key and LED pads are ours). headset_engine_config: the codec

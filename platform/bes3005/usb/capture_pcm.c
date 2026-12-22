@@ -2,11 +2,9 @@
 #include "capture.h"
 #include "../../../core/mic_pcm.h"
 #include "../../../core/noise_gate.h"
-#ifdef KOZA_SPECTRAL_NS
 #include "../../../core/spectral_ns.h"
 _Static_assert((unsigned)CAPTURE_WORDS == (unsigned)SNS_HOP,
                "one suppression block per capture block");
-#endif
 #include "rx_rate.h"
 
 _Static_assert(CAPTURE_WORDS % CAPTURE_PACKET == 0, "Whole USB packets");
@@ -52,7 +50,6 @@ static uint32_t block_level(uint32_t block) {
     return sum / CAPTURE_WORDS;
 }
 
-#ifdef KOZA_SPECTRAL_NS
 // Spectral suppression works whole capture blocks in the main loop, one
 // step per poll, and writes each result back over the block it belongs to
 // (the output lags its input by one block), so that the packets, the volume
@@ -104,27 +101,19 @@ static bool ns_work(uint32_t active) {
     ns_final = done;
     return true;
 }
-#endif
 
 bool capture_noise(uint32_t mode) {
     if (mode >= CAPTURE_NOISE_MODES)
         return false;
-#ifdef KOZA_SPECTRAL_NS
     if (mode == CAPTURE_SPECTRAL && !ns_tables)
         return false;
-#else
-    if (mode == CAPTURE_SPECTRAL)
-        return false;
-#endif
     // The mode in force: nothing to restart, no gap in the recording.
     if (mode == noise_mode && noise_set)
         return true;
     noise_set = true;
-#ifdef KOZA_SPECTRAL_NS
     ns_on = mode == CAPTURE_SPECTRAL;
     if (ns_tables)
         ns_restart(0);
-#endif
     noise_mode = mode;
     gate_on = mode == CAPTURE_GATE;
     gate = (struct noise_gate){0};
@@ -137,11 +126,9 @@ uint32_t capture_noise_mode(void) {
 }
 
 void capture_init(void) {
-#ifdef KOZA_SPECTRAL_NS
     // The FPU is on (fpu_enable, app/main.c).
     sns_init(&ns, 0.25f); // the floor of the gate, -12 dB
     ns_tables = true;
-#endif
 }
 
 void capture_hold(bool hold) {
@@ -173,9 +160,7 @@ void capture_poll(void) {
         offset = 0;
         gate = (struct noise_gate){0};
         gate_ready = false;
-#ifdef KOZA_SPECTRAL_NS
         ns_restart(block);
-#endif
         boundary = active;
         primed = false;
         return;
@@ -197,7 +182,6 @@ void capture_poll(void) {
     if (active <= block ||
         (!primed && (active - block < 2 || (active - block) * CAPTURE_MS < CAPTURE_TARGET)))
         return;
-#ifdef KOZA_SPECTRAL_NS
     if (ns_on) {
         if (!ns_work(active) || (ns_next + 1u < active && !ns_work(active))) {
             stream = 0; // fell behind (counted in ns_work): start over
@@ -206,7 +190,6 @@ void capture_poll(void) {
         if (block >= ns_final)
             return;
     }
-#endif
     if (!capture_ready())
         return;
     // The noise gate decides per block, looking at the next block too when

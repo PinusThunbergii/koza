@@ -8,12 +8,10 @@
 #include "../memory_map.h"
 #include <stdint.h>
 
-#ifndef SWITCH_STOCK_ENTRY
-// Slot A's entry through the execute alias: image start + the 16-byte
-// header, as both stock slots and the update loader itself are laid out (T1).
-#define SWITCH_STOCK_ENTRY ((MEM_FLASH_EXEC + MEM_FLASH_SLOT_A + 16u) | 1u)
-#endif
 enum {
+    // Slot A's entry through the execute alias: image start + the 16-byte
+    // header, as both stock slots and the update loader itself are laid out (T1).
+    STOCK_ENTRY = (MEM_FLASH_EXEC + MEM_FLASH_SLOT_A + 16u) | 1u,
     FLASH_DATA = MEM_FLASH_DATA,
     KOZA_OFFSET = MEM_FLASH_KOZA,
     KOZA_OFFSET_1 = MEM_FLASH_KOZA_1,
@@ -58,9 +56,6 @@ static void leave_trail(void) {
 }
 
 static bool key_held(void) {
-#ifdef SWITCH_NO_KEY
-    return false;
-#endif
     // GPIO4 as a GPIO with its pull-up, as Koza sets it, then put back what
     // the loader left, so the stock firmware starts in the state it expects.
     const uint32_t mux = PAD_MUX, domain = PAD_DOMAIN, up = PAD_UP;
@@ -177,5 +172,5 @@ void switch_main(void) {
     }
     if (attempt)
         boot_mode_change(0, BOOT_ATTEMPT);
-    jump(SWITCH_STOCK_ENTRY, 0);
+    jump(STOCK_ENTRY, 0);
 }

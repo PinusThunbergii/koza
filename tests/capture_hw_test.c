@@ -23,6 +23,12 @@ const volatile uint32_t *capture_slot(unsigned slot) {
         ++active;
     return slots[slot];
 }
+// The noise modes stay off here: nothing is written back.
+volatile uint32_t *capture_slot_rewrite(unsigned slot) {
+    (void)slot;
+    CHECK(false);
+    return NULL;
+}
 bool capture_set_step(uint32_t value) {
     CHECK(last != active);
     last = active;
