@@ -511,3 +511,42 @@ The first two attempts read nothing: the loader answers one RUN per
 session, and READ after it timed out (as noted for the boot primitives);
 each left the loader hung until a replug.
 
+## Code alias and the real FFT — 2026-12-22
+
+Same method as above (RAM probe in the download loader, results kept at
+0x20026400 across a global reset into the loader). The probe ran the same
+functions through their own address and through the SRAM code alias
+(0x00200000 + offset):
+
+| Work | 0x2002xxxx | 0x0022xxxx (alias) |
+|---|---|---|
+| radix-2 float FFT 512 | 203,138 | 158,366 |
+| radix-2 q15 FFT 512 | 219,251 | 167,222 |
+| register loop, cycles per pass | 6.0 | 3.0 |
+| loop with one SRAM load | 12.0 | 10.0 |
+| float multiply-add chain | 14.0 | 10.0 |
+
+Fetching code over the system bus costs about a wait state per fetch; the
+alias goes over the code bus. Koza runs from 0x2000xxxx, so linking its
+code for the alias could speed all of it by roughly 20–50 %; not done yet.
+
+`core/rfft.c`, a 512-point real FFT (a 256-point radix-4 complex FFT plus a
+split pass, tables precomputed), cycles per transform, mean of 8:
+
+| | 0x2001xxxx | alias |
+|---|---|---|
+| forward | 58,501 | 47,610 |
+| inverse | 65,707 | 53,904 |
+
+That is 3.4 times faster than the plain radix-2 FFT, and 4.3 times with
+the alias. Forward plus inverse every 256 samples (5.3 ms at 48 kHz, 50 %
+overlap) is about 100,000 cycles, a quarter of the core at about 80 MHz:
+enough room for spectral noise suppression. The output matched the host
+build (check sample 85.000).
+
+One run went wrong first: the probe's `.text` was aligned to 8 and started
+4 bytes after the load address, so every absolute address was off by 4.
+Its timing was close to the right one but the result was wrong, and the
+alias stage hung; a watchdog set by the probe brought the loader back
+after about 2 s. The probe now pads to the load address. A Unicorn run of
+the same binary caught the shift before the next T1 run.
