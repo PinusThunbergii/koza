@@ -12,10 +12,21 @@ enum {
     FEATURE_BYTES = TUD_AUDIO20_DESC_FEATURE_UNIT_LEN(2) + MIC_BYTES,
     SPEAKER_SOURCE = SPEAKER_UNIT
 };
-enum { IN_EP = 0x81, OUT_EP = 2, MONO = 96, STEREO = 192, FRAMES = 48, CLOCK_ID = 4 };
-// One packet per millisecond at either speed: bInterval counts frames at full
-// speed and 2^(n-1) microframes at high speed. HID polls about every 8-10 ms.
-enum { ISO_INTERVAL = 1, HID_INTERVAL = 10 };
+// One packet per millisecond, 48 frames. One per 125 us microframe was tried
+// on T1: the polling loop then falls behind and EP0 answers come late
+// (2026-12-23).
+enum {
+    IN_EP = 0x81,
+    OUT_EP = 2,
+    FRAMES = 48,
+    MONO = 2 * FRAMES,
+    STEREO = 4 * FRAMES,
+    CLOCK_ID = 4
+};
+// High speed: bInterval counts 2^(n-1) microframes, so 4 is one packet per
+// millisecond (TinyUSB patch 0003 learns its microframe parity) and HID 7 is
+// polled every 8 ms.
+enum { ISO_INTERVAL = 4, HID_INTERVAL = 7 };
 // HID on interface 3. EP2 IN uses the fixed TX2 FIFO. Report 1: consumer-
 // control media keys, IN. Reports 2 and 3: the equalizer preset and the
 // transparency level, one-byte vendor features the host reads and writes
@@ -157,6 +168,20 @@ uint32_t headset_eq(void) {
 const uint8_t *tud_descriptor_device_cb(void) {
     return (const uint8_t *)&device;
 }
+// A high-speed device answers the qualifier: the same device at full speed.
+const uint8_t *tud_descriptor_device_qualifier_cb(void) {
+    static const tusb_desc_device_qualifier_t qualifier = {
+        .bLength = sizeof(tusb_desc_device_qualifier_t),
+        .bDescriptorType = TUSB_DESC_DEVICE_QUALIFIER,
+        .bcdUSB = 0x0200,
+        .bDeviceClass = 0xef,
+        .bDeviceSubClass = 2,
+        .bDeviceProtocol = 1,
+        .bMaxPacketSize0 = 64,
+        .bNumConfigurations = 1,
+        .bReserved = 0};
+    return (const uint8_t *)&qualifier;
+}
 const uint8_t *tud_descriptor_configuration_cb(uint8_t index) {
     return index ? NULL : config;
 }
@@ -182,8 +207,10 @@ enum {
 _Static_assert(RX_WORDS >= 14 + 2 * (STEREO / 4 + 1) + 2 * 7 && 193 + 32 <= 968,
                "DWC2 FIFO layout");
 
-static int16_t queue[3][FRAMES];
-static unsigned head, count;
+// Capture: blocks of 1 ms (48 samples) from capture_pcm, one per packet.
+enum { BLOCK = FRAMES };
+static int16_t queue[3][BLOCK];
+static unsigned head, count, sent_in_block;
 static bool sending;
 #include "capture.h"
 #include "../engine.h"
@@ -199,7 +226,7 @@ bool capture_ready(void) {
 bool capture_submit(const int16_t samples[48]) {
     if (!capture_ready() || !samples)
         return false;
-    memcpy(queue[(head + count) % 3], samples, MONO);
+    memcpy(queue[(head + count) % 3], samples, sizeof queue[0]);
     ++count;
     return true;
 }
@@ -212,7 +239,7 @@ void koza_duplex_fifo_init(void) {
     regs->dieptxf0 = TX0;
     regs->grxfsiz = RX_WORDS;
     sending = false;
-    head = count = 0;
+    head = count = sent_in_block = 0;
     engine_flush();
 }
 
@@ -238,7 +265,7 @@ bool tud_audio_set_itf_cb(uint8_t port, const tusb_control_request_t *r) {
         mic_apply();
     if (r->wIndex == 1)
         sending = r->wValue == 1;
-    head = count = 0;
+    head = count = sent_in_block = 0;
     return true;
 }
 
@@ -250,9 +277,8 @@ bool tud_audio_rx_done_isr(uint8_t port, uint16_t bytes, uint8_t function, uint8
     if (tud_audio_read(stereo, STEREO) != STEREO || bytes != STEREO) {
         return true;
     }
-    _Static_assert(sizeof(struct stereo) == 4 && (unsigned)FRAMES == (unsigned)PCM_BLOCK,
-                   "PCM16 stereo packet");
-    eq_render(&eq, (struct stereo *)(void *)stereo);
+    _Static_assert(sizeof(struct stereo) == 4, "PCM16 stereo frame");
+    eq_render(&eq, (struct stereo *)(void *)stereo, FRAMES);
     engine_play((const struct stereo *)(const void *)stereo, FRAMES);
     return true;
 }
@@ -262,9 +288,10 @@ bool tud_audio_tx_done_isr(uint8_t port, uint16_t sent, uint8_t function, uint8_
     if (port || function || ep != IN_EP || alt != 1)
         return false;
     static const int16_t silence[FRAMES] = {0};
-    if (tud_audio_write(count ? queue[head] : silence, MONO) != MONO)
+    if (tud_audio_write(count ? &queue[head][sent_in_block] : silence, MONO) != MONO)
         return false;
-    if (count) {
+    if (count && (sent_in_block += FRAMES) == BLOCK) {
+        sent_in_block = 0;
         head = (head + 1) % 3;
         --count;
     }

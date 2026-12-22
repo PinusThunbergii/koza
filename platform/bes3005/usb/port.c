@@ -3,6 +3,7 @@
 #include "port.h"
 #include "../start.h"
 #include "../timer0.h"
+#include "../boot/cold.h"
 #include "device/dcd.h"
 #include "dwc2_common.h"
 #include "tusb.h"
@@ -33,8 +34,6 @@ void dwc2_dcd_int_disable(uint8_t rhport) {
     polling = false;
 }
 
-#ifdef KOZA_STANDALONE
-static bool cold_start;
 // Soft reset of the core, bounded: CSRST clears itself on this core revision.
 static uint32_t reset_step; // the step a failed reset stopped at, for diagnostics
 static bool core_reset(dwc2_regs_t *regs) {
@@ -87,41 +86,41 @@ static bool core_setup(dwc2_regs_t *regs, bool full_speed) {
     regs->gahbcfg |= GAHBCFG_GINT;
     if (!(regs->gotgctl & GOTGCTL_BSESVLD))
         regs->gotgctl |= GOTGCTL_BVALOEN | GOTGCTL_BVALOVAL;
-    cold_start = true;
     return true;
 }
-#endif
 
-#ifdef KOZA_STANDALONE
-
-// A start without the loader leaves the core unconfigured (GAHBCFG 0,
-// GUSBCFG 0x1400 on T1): configure it as the SDK's full-speed device init
-// does and as the loader leaves it.
-static bool core_cold(dwc2_regs_t *regs) {
-    if (regs->gahbcfg || (regs->gusbcfg & GUSBCFG_PHYSEL))
-        return true;
-    return core_setup(regs, true);
+// High speed from any start, from the loader's or cold_start's full-speed
+// state, in the stock firmware's order: leave the bus, PMU for USB, USB
+// clocks and module reset, PHY open, release the PHY's suspend, then the core.
+static bool core_hs(dwc2_regs_t *regs) {
+    regs->gahbcfg &= ~GAHBCFG_GINT;
+    dcd_disconnect(0);
+    if (!ispi_setup() || !cold_hs_save() || !cold_pmu_usb_hs() || !cold_usb_hs_clocks() ||
+        !cold_phy_hs())
+        return false;
+    cold_usbif_hs();
+    const bool ok = core_setup(regs, false);
+    COLD_HS_DIAG[0] = 0x4b5a4853u; // "SHZK"
+    COLD_HS_DIAG[1] = (uint32_t)ok | reset_step << 4 | (regs->grstctl & 0xfff00000u);
+    COLD_HS_DIAG[3] = regs->gusbcfg;
+    COLD_HS_DIAG[4] = regs->dcfg;
+    COLD_HS_DIAG[5] = regs->gotgctl;
+    return ok;
 }
-#endif
 
 bool dcd_init(uint8_t rhport, const tusb_rhport_init_t *init) {
     dwc2_regs_t *regs = DWC2_REG(0);
-#ifdef KOZA_STANDALONE
-    if (!core_cold(regs))
+    if (!core_hs(regs))
         return false;
-    // Before the first enumeration the speed status is not yet full speed.
-    const bool speed_ok = cold_start || ((regs->dsts >> 1) & 3u) == 3u;
-#else
-    const bool speed_ok = ((regs->dsts >> 1) & 3u) == 3u;
-#endif
-    const tusb_speed_t speed = TUSB_SPEED_FULL;
-    const uint32_t gusbcfg_mask = UINT32_MAX, gusbcfg = 0x40001440u, dspd = 3;
+    const tusb_speed_t speed = TUSB_SPEED_HIGH;
+    // GUSBCFG: bits 4, 17 and 18 set by core_phy do not read back.
+    const uint32_t gusbcfg_mask = 0x40003c68u, gusbcfg = 0x40001400u, dspd = 0;
     if (rhport || init->speed != speed || regs->gsnpsid != 0x5532400au || regs->ghwcfg1 != 0 ||
         regs->ghwcfg2 != 0x238ed950u || regs->ghwcfg3 != 0x03c8f4e8u ||
         regs->ghwcfg4 != 0xd7f08020u || regs->gahbcfg != 0x2fu ||
         (regs->gusbcfg & gusbcfg_mask) != gusbcfg || regs->grxfsiz != 61 ||
         regs->gnptxfsiz != 0x0021003du || regs->gdfifocfg != 0x03c80400u ||
-        (regs->dcfg & 3u) != dspd || !speed_ok) {
+        (regs->dcfg & 3u) != dspd) {
         return false;
     }
 
@@ -152,7 +151,7 @@ uint32_t port_ms(void) {
 }
 
 KOZA_START bool port_start(void) {
-    const tusb_rhport_init_t init = {.role = TUSB_ROLE_DEVICE, .speed = TUSB_SPEED_FULL};
+    const tusb_rhport_init_t init = {.role = TUSB_ROLE_DEVICE, .speed = TUSB_SPEED_HIGH};
     return tud_rhport_init(0, &init);
 }
 
@@ -161,7 +160,19 @@ void port_task(void) {
     tud_task_ext(0, false);
 }
 
+// Hand back the full-speed state the session found: a chip reset keeps it,
+// and the stock firmware or the loader that starts next expects it.
 void port_end(void) {
+    dwc2_regs_t *regs = DWC2_REG(0);
+    regs->gahbcfg &= ~GAHBCFG_GINT;
+    dcd_disconnect(0);
+    COLD_HS_DIAG[12] = 0x454e4400u | cold_hs_saved.valid; // "END"
+    cold_hs_restore();
+    // The core keeps its PHY selection across a chip reset: select the
+    // full-speed transceiver again, as the loader leaves the core.
+    COLD_HS_DIAG[14] = core_setup(regs, true);
+    regs->gahbcfg &= ~GAHBCFG_GINT;
+    COLD_HS_DIAG[13] = port_ms();
 }
 
 void port_connect(bool on) {

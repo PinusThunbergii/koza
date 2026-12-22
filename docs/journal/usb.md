@@ -1268,3 +1268,38 @@ straight from the session to the stock firmware, and both passed the bench
 (exit 0). The restore at the end of a high-speed session stays: it hands
 the next start a full-speed PHY.
 
+## High speed in the product build — 2026-12-23
+
+Branch `hs`. The lab bring-up (tag `lab-images-2026-12-22`) moved into the
+ordinary build: `dcd_init` always opens the high-speed PHY, `port_end` hands
+back the full-speed state, including the core's PHY select, which survives
+a chip reset. Runs from RAM on T1 (`flash.py ram`), nothing written to flash.
+
+- Enumeration: high speed (480) from the loader every time. The microphone
+  arrives, EP0 feature reads work (40 of 40 with one packet per millisecond).
+- **Playback did not arrive at all with `bInterval` 4** (one packet per 8
+  microframes). The DWC2 driver arms an isochronous endpoint for the parity
+  of the next microframe; the host sends in the same parity every time, so
+  every OUT packet was missed. The lab's "20 s, 0 underruns" (2026-12-20)
+  counted no data either: underruns count only after data arrives.
+- **One packet per microframe** (`bInterval` 1, 6 frames): EP0 answers came
+  one request late and the polling loop fell behind. Dropped.
+- **Parity learned from the core's incomplete-transfer flags**: wrong. The
+  core raises them in every microframe of the armed parity that has no
+  packet, about 8,000 a second before any stream started; 666 of 5,000
+  packets arrived.
+- **Parity flipped when an armed transfer has not completed for 16
+  microframes** (TinyUSB patch 0003): 15,072 OUT packets in 15 s, then about
+  880 a second over 40 s with about 45 flips a second, 255+ underruns and
+  2,656 dropped frames. Not usable: the host does not always send in the
+  microframe parity the device expects, or something else loses packets.
+  Without a bus analyser this cannot be told apart.
+- **Download loader after a high-speed session**: did not answer SET_ADDRESS
+  (-71), then the stock firmware started. Selecting the full-speed PHY in the
+  core before the reset did not change it. Through the stock firmware
+  (`koza_ctl stock`, then `flash.py ram`) the loader comes up every time.
+
+Open: why packets are lost with the learned parity; an interrupt-driven
+USB path, which the upstream parity logic assumes; the loader after high
+speed. Full speed stays the product build.
+

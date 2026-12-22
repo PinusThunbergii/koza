@@ -14,7 +14,7 @@ static void response(enum preset preset, int dc, int high) {
     for (unsigned k = 0; k < 30; k++) {
         for (unsigned i = 0; i < PCM_BLOCK; i++)
             b[i] = (struct stereo){12000, i % 2 ? 12000 : -12000};
-        eq_render(&eq, b);
+        eq_render(&eq, b, PCM_BLOCK);
     }
     CHECK(b[47].left >= dc - 2 && b[47].left <= dc + 2);
     CHECK(b[47].right >= high - 2 && b[47].right <= high + 2);
@@ -46,7 +46,7 @@ int main(void) {
         eq.preset = k < 20 ? EQ_WARM : k < 40 ? EQ_CLEAR : (enum preset)(k % EQ_COUNT);
         for (unsigned i = 0; i < PCM_BLOCK; i++)
             b[i] = (struct stereo){i % 2 ? INT16_MIN : INT16_MAX, 0};
-        eq_render(&eq, b);
+        eq_render(&eq, b, PCM_BLOCK);
         CHECK(eq.warm + eq.clear <= 960 && eq.warm >= 0 && eq.clear >= 0);
         if (k == 0)
             CHECK_EQ(eq.warm, 48);

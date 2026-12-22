@@ -17,5 +17,6 @@ struct equalizer {
 // Zero initialization selects flat. Keep the selection across stream boundaries.
 void eq_key(struct equalizer *eq, bool down, uint32_t ms);
 void eq_start(struct equalizer *eq);
-void eq_render(struct equalizer *eq, struct stereo block[PCM_BLOCK]);
+// Any number of frames: a USB packet holds 6 at high speed.
+void eq_render(struct equalizer *eq, struct stereo *frames, unsigned count);
 #endif

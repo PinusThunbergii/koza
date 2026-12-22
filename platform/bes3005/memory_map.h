@@ -17,6 +17,7 @@
  *   0x2001fff0  switch trail copy                           32 bytes
  *   0x20020100  work area (spectral suppression), not in the image
  *   0x20023f00  switch trail copy                           32 bytes
+ *   0x20026400  high-speed bring-up trail                   16 words
  *   0x20026c00  Koza trail (standalone builds)              169 words
  *   0x20026f00  switch trail copy                           32 bytes
  *
@@ -49,6 +50,8 @@
 #define MEM_RX_SLOTS_SIZE 0x7800
 #define MEM_WORK 0x20020100
 #define MEM_WORK_SIZE 0x3e00
+#define MEM_HS_TRAIL 0x20026400
+#define MEM_HS_TRAIL_WORDS 16
 #define MEM_KOZA_TRAIL 0x20026c00
 #define MEM_KOZA_TRAIL_WORDS 169
 

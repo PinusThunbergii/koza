@@ -137,8 +137,10 @@ __attribute__((noinline)) static void session(void) {
         (void)t1_restore(ports);
     }
     koza_report.done = HEADSET_DONE;
-    if (update_reset_asked())
+    if (update_reset_asked()) {
+        port_end(); // the full-speed USB state back before the reset
         update_reset();
+    }
     if (usb)
         report();
     port_end();

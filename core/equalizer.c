@@ -45,8 +45,8 @@ static int16_t channel(struct equalizer *eq, unsigned index, int32_t sample) {
     return (int16_t)(mix / (6 * RAMP));
 }
 
-void eq_render(struct equalizer *eq, struct stereo block[PCM_BLOCK]) {
-    for (unsigned i = 0; i < PCM_BLOCK; ++i) {
+void eq_render(struct equalizer *eq, struct stereo *block, unsigned count) {
+    for (unsigned i = 0; i < count; ++i) {
         eq->warm = slew(eq->warm, eq->preset == EQ_WARM);
         eq->clear = slew(eq->clear, eq->preset == EQ_CLEAR);
         block[i].left = channel(eq, 0, block[i].left);
