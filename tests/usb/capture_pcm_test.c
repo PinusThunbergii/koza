@@ -74,7 +74,23 @@ int main(void) {
     assert(capture_stats.submitted == 4001 && capture_stats.overruns == 1);
     assert(capture_stats.skipped_packets == 360 && capture_stats.retries == 1 &&
            capture_stats.invalid == 1);
-    // The overrun and the invalid block are restarts; the reopen is not.
-    assert(capture_restarts() == 0x11);
+    // The invalid block is a restart. The overrun is not: the host opened a
+    // new stream before taking another packet from the old one.
+    assert(capture_restarts() == 0x10);
+    // An overrun counts once the same stream sends again.
+    submitted = 0;
+    active = 200;
+    capture_poll(); // reopen after the invalid block
+    active = 203;
+    for (unsigned i = 0; i < 40; i++)
+        capture_poll();
+    assert(submitted == 40);
+    active = 207; // a whole ring behind
+    capture_poll();
+    assert(capture_restarts() == 0x10);
+    active = 210;
+    for (unsigned i = 0; i < 40; i++)
+        capture_poll();
+    assert(submitted == 80 && capture_restarts() == 0x11);
     puts("PASS signed PCM20 conversion, ownership, overrun, backpressure and reopen");
 }
