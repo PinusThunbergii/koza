@@ -627,3 +627,32 @@ again did not change this: after the client exits the host goes on
 reading, apparently the sound server taking the card. The bench now judges
 the counters it reads when the client exits and only notes later restarts.
 A 20 s session passed with that check.
+
+## One RAM image on the bench, `koza_ram` — 2026-12-22
+
+The bench now loads `build/koza_ram.bin` (the flash build without
+`KOZA_STANDALONE` and `KOZA_SETTINGS`) and ends each session itself with
+the leave request (`koza_ctl.py stock`); Koza reconnects once for the final
+counters and returns to the loader. The output is open; in the silent modes
+the bench turns transparency off and the client plays no tone. T1 on the
+table, silent. The flash image of this source is `7a20589ca1ff`; it is not
+written yet (flash still holds `044d220c701f`).
+
+- `quick`, 20 s, three runs: engine and analog faults 0, underruns 0,
+  dropped 0, capture restarts 0, both enumerations.
+- `soak`, 30 min, first run: T1 reconnected at 1577 s; the user had
+  replugged it. The cold start went through the switch to Koza from flash,
+  as it should.
+- `soak`, 30 min, transparency at its start level: no faults, but the
+  earbuds on the table fed back (howl guard tripped twice) and three capture
+  overruns were already counted when the client exited. When exactly is not
+  known: the counters were not read during the run.
+- `soak`, 30 min, transparency off, counters read every 30 s: faults 0,
+  underruns 0, dropped 0, howl 0, about 358,000 RX and 1,792,000 TX blocks.
+  Restarts stayed 0 through the reading at 1772 s; the three overruns appear
+  in the read taken right after the client closes (1790 s). The bench now
+  reads every 5 s and judges the last reading taken while the client still
+  records.
+
+Open: whether feedback in transparency can cause capture overruns during a
+recording; the run above cannot tell.
