@@ -381,8 +381,9 @@ only in pauses.
 
 ### Spectral suppression (mode 2)
 
-`koza_ctl.py noise spectral` (HID report 6 = 2; 0 is off, 1 is gate). The
-gate stays the default for now. The module is `core/spectral_ns.c` on
+`koza_ctl.py noise spectral` (HID report 6 = 2; 0 is off, 1 is gate). Since
+2026-12-22 this is the default mode; the setting saved in flash takes precedence over
+the default. The module is `core/spectral_ns.c` on
 `core/rfft.c` (real 512-point FFT: complex radix-4 on 256 and
 spectrum split).
 
