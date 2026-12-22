@@ -22,10 +22,20 @@ static uint32_t noise_mode;
 static bool noise_set; // noise_mode was chosen
 static struct noise_gate gate;
 static uint32_t gate_gain; // for the packet being sent, kept across retries
-static uint32_t restarts;  // the stream started over: an overrun, a fault or falling behind
+// The stream started over, by cause (see capture_restarts in capture.h).
+enum { OVERRUN, INVALID, STEP, NS_BEHIND, NS_RACE, CAUSES };
+static uint8_t restarts[CAUSES];
+static void restart(unsigned cause) {
+    if (restarts[cause] < 255u)
+        ++restarts[cause];
+}
+static uint32_t capped(unsigned cause, uint32_t max) {
+    return restarts[cause] < max ? restarts[cause] : max;
+}
 
 uint32_t capture_restarts(void) {
-    return restarts;
+    return capped(OVERRUN, 15) | capped(INVALID, 15) << 4 | capped(STEP, 15) << 8 |
+           capped(NS_BEHIND, 3) << 12 | capped(NS_RACE, 3) << 14;
 }
 
 void capture_gain(uint32_t value) {
@@ -66,8 +76,10 @@ static bool ns_work(uint32_t active) {
     if (!ns.step) {
         if (ns_next >= active)
             return true;
-        if (active - ns_next >= CAPTURE_SLOTS - 2)
+        if (active - ns_next >= CAPTURE_SLOTS - 2) {
+            restart(NS_BEHIND);
             return false;
+        }
         const volatile uint32_t *src = capture_slot(ns_next % CAPTURE_SLOTS);
         int16_t in[SNS_HOP];
         for (unsigned i = 0; i < SNS_HOP; i++)
@@ -80,8 +92,10 @@ static bool ns_work(uint32_t active) {
         return true;
     const uint32_t done = ns_next - 1u; // the block just taken in
     // The DMA must not have come round to the slot of the block written back.
-    if (capture_active_block() - (done - 1u) >= CAPTURE_SLOTS - 1)
+    if (capture_active_block() - (done - 1u) >= CAPTURE_SLOTS - 1) {
+        restart(NS_RACE);
         return false;
+    }
     if (done > ns_first) {
         volatile uint32_t *dst = capture_slot_rewrite((done - 1u) % CAPTURE_SLOTS);
         // Back to codec words: the plain level is the top 16 of 20 bits.
@@ -155,12 +169,14 @@ void capture_poll(void) {
         capture_stats.active = active;
 #endif
     if (active == UINT32_MAX) {
-        restarts += stream != 0;
+        if (stream)
+            restart(INVALID);
         stream = 0;
         return;
     }
     if (stream != id || (active >= block && active - block >= CAPTURE_SLOTS)) {
-        restarts += stream == id;
+        if (stream == id)
+            restart(OVERRUN);
 #ifdef KOZA_USB_CAPTURE_STATS
         if (stream == id) {
             ++capture_stats.overruns;
@@ -193,7 +209,7 @@ void capture_poll(void) {
             excess = (int32_t)(unread / CAPTURE_PACKET) - CAPTURE_TARGET;
         }
         if (!capture_set_step(rx_rate_q30(excess))) {
-            ++restarts;
+            restart(STEP);
             stream = 0;
             return;
         }
@@ -205,8 +221,7 @@ void capture_poll(void) {
 #ifdef KOZA_SPECTRAL_NS
     if (ns_on) {
         if (!ns_work(active) || (ns_next + 1u < active && !ns_work(active))) {
-            ++restarts;
-            stream = 0; // fell behind: start over, as after an overrun
+            stream = 0; // fell behind (counted in ns_work): start over
             return;
         }
         if (block >= ns_final)

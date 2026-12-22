@@ -86,9 +86,8 @@ const uint16_t *headset_counters(void) {
     const uint32_t words[WORDS] = {
         engine_status(), t1_analog_status(), st.rx_blocks, st.tx_blocks,
         st.underruns > 255u ? 255u | st.last_underrun << 8 : st.underruns | st.last_underrun << 8,
-        st.dropped, st.rate_updates,
-        (st.fifo & 0xffffu) | (capture_restarts() > 0xffffu ? 0xffffu : capture_restarts()) << 16,
-        st.step, st.howl,
+        st.dropped, st.rate_updates, (st.fifo & 0xffffu) | capture_restarts() << 16, st.step,
+        st.howl,
         // A small variant leaves bits 8-15 to the in-line key presses.
         (koza_report.variant < 0x100u ? koza_report.variant | inline_count() << 8
                                       : koza_report.variant) |
