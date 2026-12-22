@@ -247,7 +247,7 @@ def main():
     board.analog.loader_state(0)
     print("PASS headset volume: muted at start, full volume gives the ceiling 0xff958")
 
-    # Spectral suppression (HID report 6 = 2) from task 300: every capture
+    # Spectral suppression (the default; HID report 6 = 2 again at task 300): every capture
     # block after it is worked and written back over its slot, the packets
     # keep flowing, and the work never falls behind.
     board = Board(build("-DKOZA_HEADSET_OUTPUT", spectral=True))
@@ -261,14 +261,18 @@ def main():
     assert report[1:4] == [0, 0, 0] and report[19] == DONE, report
     rx, ms = report[7], report[4]
     assert board.word("noise_mode") == 2 and board.word("ns_tables") & 0xff == 1
+    # The default without a request is the spectral mode too.
+    plain = Board(build("-DKOZA_HEADSET_OUTPUT", spectral=True, session=300))
+    plain.session()
+    assert plain.word("noise_mode") == 2 and plain.word("koza_report", 1) == 0
     blocks = board.word("sim_blocks")
     rewritten = len(rewrites) // engine.RX_WORDS
     assert len(rewrites) % engine.RX_WORDS == 0 and rewritten >= rx - 600 // engine.CAPTURE_MS, (rewritten, rx)
     assert blocks >= engine.CAPTURE_MS * (rx - 200 // engine.CAPTURE_MS), (blocks, rx)
     board.baseline()
     board.analog.loader_state(0)
-    print(f"PASS headset spectral suppression: {rewritten} of {rx} blocks worked and written back, "
-          f"{blocks} capture packets in {ms} ms")
+    print(f"PASS headset spectral suppression (the default): {rewritten} blocks written back "
+          f"({rx} RX blocks at the report), {blocks} capture packets in {ms} ms")
 
     # Host transparency request (HID feature report 3): +18 dB, LED red.
     board = Board(build("-DKOZA_HEADSET_OUTPUT"))
