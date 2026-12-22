@@ -101,7 +101,7 @@ changes and periodic samples. A host can miss brief edges between polls.
 Use the count to detect accepted presses during those gaps. The client stops
 at 200 reads or 4,750 device milliseconds to leave time before detachment.
 
-The optional [udev rule](../../tools/70-koza-ram.rules) grants access to the
+The optional udev rule (then `tools/70-koza-ram.rules`, now replaced by [tools/70-koza.rules](../../tools/70-koza.rules)) grants access to the
 active local seat on systems with uaccess. Install it in /etc/udev/rules.d/
 and reload rules before the next RAM launch. This rule only matches the
 temporary Koza identity. The build never installs system files.
