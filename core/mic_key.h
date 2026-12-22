@@ -7,8 +7,10 @@
 // to a few thousand, then to silence. While held the capture is flat; the
 // release is a bouncy swing below -20000. Loud music that clips the
 // microphone also jumps rail to rail, but it was loud before the jump and
-// stays loud after it (T1 recording, 2026-12-21). Samples are PCM16 at
-// 48 kHz, before the microphone gain.
+// stays loud after it (T1 recording, 2026-12-21). With the hum filter off
+// the press stays at full scale for about 6 ms and decays slowly, about 9500
+// at 10 ms and 1250 at 20 ms (2026-12-22), hence the settle check from 20 ms. Samples are
+// PCM16 at 48 kHz, before the microphone gain.
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -20,7 +22,7 @@ enum {
     MIC_KEY_LOUD = 16000,      // no sample this loud
     MIC_KEY_BEFORE = 960,      // in the 20 ms before the jump
     MIC_KEY_SETTLED = 6000,    // and none this loud
-    MIC_KEY_SETTLE_FROM = 480, // from 10 ms after the jump
+    MIC_KEY_SETTLE_FROM = 960, // from 20 ms after the jump
     MIC_KEY_SETTLE = 1920,     // until 40 ms, when the press counts
     MIC_KEY_RELEASE = -12000,
     MIC_KEY_DEAD = 9600,     // samples after a release with no new press (200 ms)

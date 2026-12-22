@@ -95,8 +95,8 @@ const uint16_t *headset_counters(void) {
 // DAC digital gain: signed 20-bit, 4096 = 0 dB by the SDK, written negated as
 // the stock firmware does. 0xfffef (-17) is about -48 dB; the latency build
 // uses 0xffe00 (-512, -18 dB) so that played noise reaches the microphone.
-// Transparency: a key tap steps the codec sidetone through off, +6, +12 and
-// +18 dB (ADC config codes 31, 15, 12, 9 from channel 0); the RGB LED shows
+// Transparency: holding the T1 key steps the codec sidetone through off, +6,
+// +12 and +18 dB (ADC config codes 31, 15, 12, 9 from channel 0); the RGB LED shows
 // the level: off, blue, green, red. The session starts at +12 dB. +18 dB was
 // dropped after a quiet listening run and restored when +12 dB was too weak
 // under loud music. The howl guard may mute the sidetone; the level then
@@ -108,9 +108,11 @@ _Static_assert((unsigned)LEVELS == (unsigned)HEADSET_LEVELS, "transparency level
 static uint8_t level_request = NO_PADS;   // from the host, NO_PADS if none
 static uint8_t start_level = START_LEVEL; // the stored level in a build with settings
 static struct button key;
-static struct gesture_state gestures = {.long_hold = true};
-// Media keys: a double press is Play/Pause, a hold is Next Track. Each sends
-// the usage, then a release, as separate HID reports.
+// The T1 key (docs/controls.md): a tap is the next equalizer preset, a hold
+// (0.65 s, at once) the next transparency level.
+static struct gesture_state gestures;
+// Media keys, from the in-line key. Each sends the usage, then a release, as
+// separate HID reports.
 enum { PLAY_PAUSE = 0xcd, NEXT_TRACK = 0xb5 };
 static uint16_t media_pending;
 static bool media_down;
@@ -327,13 +329,12 @@ static void settings_poll(void) {
 
 // The in-line key on the microphone (core/mic_key.h), read from every
 // completed RX block whether or not the host records: a tap is Play/Pause,
-// a double press Next Track, a hold the next transparency level and a long
-// hold the next preset. The recording to the host is muted while the key is
+// a double press Next Track (docs/controls.md). The recording to the host is muted while the key is
 // down and for INLINE_MUTE_MS after, which hides both clicks: the capture
 // path converts blocks at least 20 ms after they complete.
 enum { INLINE_MUTE_MS = 300, INLINE_BLOCKS_MAX = 4 };
 static struct mic_key inline_key;
-static struct gesture_state inline_gestures = {.long_hold = true};
+static struct gesture_state inline_gestures;
 static uint32_t inline_block, inline_offset, inline_up_ms;
 static bool inline_started, inline_pressed, inline_was_down;
 static uint8_t inline_presses; // live report, word 10 bits 8-15
@@ -400,11 +401,6 @@ void headset_inline_keys(void) {
             media_pending = gesture == GESTURE_TAP ? PLAY_PAUSE : NEXT_TRACK;
             koza_report.media += gesture == GESTURE_TAP ? 0x100u : 1u;
         }
-    } else if (gesture == GESTURE_HOLD) {
-        if (koza_report.level != NO_PADS)
-            set_level((koza_report.level + 1) % LEVELS);
-    } else if (gesture == GESTURE_LONG) {
-        headset_set_eq((headset_eq() + 1u) % HEADSET_PRESETS);
     }
 }
 
@@ -434,15 +430,12 @@ static void keys(void) {
     }
     (void)button_sample(&key, board_pressed(), now);
     const enum gesture gesture = gesture_sample(&gestures, key.stable, now);
-    if (gesture == GESTURE_LONG)
+    if (gesture == GESTURE_TAP) {
+        ++koza_report.taps;
         headset_set_eq((headset_eq() + 1u) % HEADSET_PRESETS);
-    if (gesture == GESTURE_DOUBLE || gesture == GESTURE_HOLD) {
-        media_pending = gesture == GESTURE_DOUBLE ? PLAY_PAUSE : NEXT_TRACK;
-        koza_report.media += gesture == GESTURE_DOUBLE ? 0x100u : 1u;
     }
-    if (gesture != GESTURE_TAP)
+    if (gesture != GESTURE_HOLD)
         return;
-    ++koza_report.taps;
     set_level((koza_report.level + 1) % LEVELS);
 }
 

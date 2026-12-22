@@ -36,6 +36,14 @@ static int16_t press(unsigned i) {
     return (int16_t)(-9000.0 * exp(-(t - 150) / 120.0) - 2600.0 * exp(-(t - 150) / 1500.0)) +
            noise(2);
 }
+// The press with the hum filter off (T1, 2026-12-22): full scale for about
+// 6 ms, then a slow decay, about 9500 at 10 ms and 1250 at 20 ms.
+static int16_t press_unfiltered(unsigned i) {
+    if (i < 2)
+        return noise(30);
+    const double t = i - 2;
+    return t < 290 ? 32767 : (int16_t)(32767.0 * exp(-(t - 290) / 170.0)) + noise(2);
+}
 static int16_t release(unsigned i) {
     return i < 40    ? (int16_t)(-6000 - 500 * (int)i)
            : i < 400 ? (int16_t)(-25000.0 * exp(-(double)(i - 40) / 120.0))
@@ -86,12 +94,21 @@ int main(void) {
         (void)feed(24000 - 400, quiet);
     }
     CHECK_EQ(presses, 2);
+    // The same with the hum filter off.
+    presses = 0;
+    for (unsigned n = 0; n < 2; n++) {
+        presses += feed(12000, press_unfiltered) > 0;
+        (void)feed(400, release);
+        (void)feed(24000 - 400, quiet);
+    }
+    CHECK_EQ(presses, 2);
     // A press held beyond 30 s is dropped.
     (void)feed(4000, press);
     for (unsigned s = 0; s < 31 && k.down; s++)
         (void)feed(48000, quiet);
     CHECK(!k.down);
-    puts("PASS in-line key: press, hold, release, no trigger from tones, clicks, clipped music or "
+    puts("PASS in-line key: press with and without the hum filter, hold, release, no trigger from "
+         "tones, clicks, clipped music or "
          "knocks, stuck press dropped");
     return 0;
 }
