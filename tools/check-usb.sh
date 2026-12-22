@@ -2,28 +2,15 @@
 # Offline compatibility checks and RAM build. No USB access.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-version=0.21.0
-archive=build/tinyusb-$version.tar.gz
-digest=b7cdf35c5ccefb0f61640aff94a732ab4ebcb21498201e4a161545891b23ba01
 out=build/usb
 mkdir -p "$out"
 clang-format --dry-run --Werror platform/bes3005/usb/*.h tests/usb/*.c
-if [[ ! -f "$archive" ]]; then
-    part=$(mktemp "$out/archive.XXXXXXXX")
-    trap 'rm -f -- "$part"' EXIT
-    curl --fail --location --retry 2 "https://codeload.github.com/hathach/tinyusb/tar.gz/refs/tags/$version" -o "$part"
-    echo "$digest  $part" | sha256sum -c -
-    mv "$part" "$archive"
-    trap - EXIT
-fi
-echo "$digest  $archive" | sha256sum -c -
-work=$(mktemp -d "$out/src.XXXXXXXX")
-trap 'rm -rf -- "$work"' EXIT
-tar -xzf "$archive" -C "$work" --strip-components=1 "tinyusb-$version/src" "tinyusb-$version/LICENSE"
-src=$work/src
+# The pinned TinyUSB release, checked and patched once by tools/tinyusb.sh.
+tinyusb=$(bash tools/tinyusb.sh)
+src=$tinyusb/src
 dwc=$src/portable/synopsys/dwc2
-# Insert the board include only into this temporary copy of the pinned release.
-sed -i '/^#if defined(TUP_USBIP_DWC2_STM32)$/c\#if defined(KOZA_BES3005)\n  #include "dwc2_bes3005.h"\n#elif defined(TUP_USBIP_DWC2_STM32)' "$dwc/dwc2_common.h"
+work=$(mktemp -d "$out/obj.XXXXXXXX")
+trap 'rm -rf -- "$work"' EXIT
 # The product configuration: duplex audio with the headset HID (tusb_config.h).
 flags=(-std=gnu17 -ffunction-sections -fdata-sections -DKOZA_BES3005 -DKOZA_USB_ENUM -DKOZA_USB_TONE
     -DKOZA_USB_DUPLEX -DKOZA_USB_HEADSET -Iplatform/bes3005/usb -I"$src" -I"$dwc")
@@ -40,7 +27,7 @@ for symbol in tud_rhport_init dcd_init dcd_int_handler dcd_edpt_iso_alloc audiod
     grep -Eq " T $symbol$" "$out/defined.txt" || { echo "Missing $symbol" >&2; exit 1; }
 done
 arm-none-eabi-size "$out/tinyusb.o" | tee "$out/size.txt"
-cp "$work/LICENSE" "$out/TinyUSB-LICENSE"
+cp "$tinyusb/LICENSE" "$out/TinyUSB-LICENSE"
 clang "${flags[@]}" -DKOZA_USB_HOST_TEST -fsanitize=address,undefined -fno-sanitize-recover=all \
     -Wl,--gc-sections tests/usb/dwc2_test.c -o "$out/dwc2_test"
 timeout 10 "$out/dwc2_test"
@@ -66,7 +53,6 @@ clang-format --dry-run --Werror "$board"/{duplex,audio_clock,speaker,headset,por
 # The bench loads it with a guard at MEM_IMAGE; see platform/bes3005/memory_map.h.
 # Built by CMake (target headset_images) from the TinyUSB copy that
 # tools/tinyusb.sh prepares; the images are copied to build/usb for the bench.
-tinyusb=$(bash tools/tinyusb.sh)
 cmake -G Ninja -S . -B build/headset -DCMAKE_TOOLCHAIN_FILE="$PWD/cmake/arm.cmake" \
     -DKOZA_TINYUSB_DIR="$tinyusb" > /dev/null
 cmake --build build/headset --target headset_images
