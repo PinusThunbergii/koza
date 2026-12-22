@@ -249,6 +249,10 @@ const volatile uint32_t *capture_slot(unsigned slot) {
     return rx_slots + (slot % CAPTURE_SLOTS) * CAPTURE_WORDS;
 }
 
+volatile uint32_t *capture_slot_rewrite(unsigned slot) {
+    return rx_slots + (slot % CAPTURE_SLOTS) * CAPTURE_WORDS;
+}
+
 static bool start_dma(void) {
     // Step 1: rings and mode.
     rx_active = tx_active = 0;

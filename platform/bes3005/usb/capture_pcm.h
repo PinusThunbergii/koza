@@ -33,4 +33,7 @@ uint32_t capture_active_block(void);
 // Words the DMA has written so far into the active block (0 if unknown).
 uint32_t capture_written(void);
 const volatile uint32_t *capture_slot(unsigned slot);
+// The same slot for writing back a processed block that the DMA has
+// finished with (spectral suppression).
+volatile uint32_t *capture_slot_rewrite(unsigned slot);
 #endif

@@ -214,13 +214,18 @@ if(CMAKE_CROSSCOMPILING AND KOZA_TINYUSB_DIR)
         ${tusb}/class/audio/audio_device.c ${tusb}/class/hid/hid_device.c ${dwc2}/dwc2_common.c ${KOZA_TINYUSB_DIR}/duplex_dcd.c)
     # Third-party code keeps its own warnings out of -Werror.
     set_source_files_properties(${tusb_sources} PROPERTIES COMPILE_OPTIONS "-w")
+    # The spectral suppression runs on the FPU (FPv4-SP, docs/hardware.md);
+    # softfp keeps the soft-float calling convention of the rest.
+    set_source_files_properties(core/spectral_ns.c core/rfft.c PROPERTIES COMPILE_OPTIONS
+        "-mfloat-abi=softfp;-mfpu=fpv4-sp-d16;-O2")
     set(headset_script ${CMAKE_CURRENT_SOURCE_DIR}/${usb}/headset.ld)
     add_custom_target(headset_images)
     function(headset_image name session)
         add_executable(${name}.elf ${usb}/headset.c ${usb}/port.c ${usb}/duplex.c
             ${usb}/capture_pcm.c ${usb}/speaker.c ${usb}/audio_clock.c
             core/volume.c core/button.c core/gesture.c core/equalizer.c core/mic_filter.c
-            core/settings.c core/flash_image.c core/mic_key.c core/sidetone_guard.c core/noise_gate.c platform/bes3005/flash.c
+            core/settings.c core/flash_image.c core/mic_key.c core/sidetone_guard.c core/noise_gate.c
+            core/spectral_ns.c core/rfft.c platform/bes3005/flash.c
             boards/kz-t1/pads.c boards/kz-t1/io.c boards/kz-t1/analog.c boards/kz-t1/dre.c
             boards/kz-t1/calibration.c platform/bes3005/engine.c platform/bes3005/ispi.c
             ${tusb_sources})
@@ -228,7 +233,7 @@ if(CMAKE_CROSSCOMPILING AND KOZA_TINYUSB_DIR)
         target_include_directories(${name}.elf PRIVATE ${usb} ${tusb} ${dwc2} core boards/kz-t1)
         target_compile_definitions(${name}.elf PRIVATE KOZA_BES3005 KOZA_USB_ENUM KOZA_USB_TONE
             KOZA_USB_DUPLEX KOZA_USB_CAPTURE KOZA_USB_CAPTURE_HW_RATE KOZA_USB_HEADSET
-            KOZA_USB_MIXER KOZA_SESSION_MS=${session}u ${ARGN})
+            KOZA_USB_MIXER KOZA_SPECTRAL_NS KOZA_SESSION_MS=${session}u ${ARGN})
         target_compile_options(${name}.elf PRIVATE -Os -ffreestanding -ffunction-sections
             -fdata-sections)
         target_link_options(${name}.elf PRIVATE -nostdlib -T${headset_script} -Wl,--gc-sections)

@@ -16,9 +16,16 @@ bool capture_submit(const int16_t samples[48]);
 void capture_gain(uint32_t gain);
 // Mute the recording to the host while set, keeping the gain (the in-line key).
 void capture_hold(bool hold);
-// Noise reduction on the recording (core/noise_gate.h); off by default.
-void capture_noise(bool on);
-bool capture_noise_on(void);
+// Noise reduction on the recording; off by default. CAPTURE_GATE is the
+// level gate of core/noise_gate.h, CAPTURE_SPECTRAL the spectral suppression
+// of core/spectral_ns.h (only in builds with KOZA_SPECTRAL_NS; elsewhere it
+// is refused). Returns false for a mode it does not have.
+enum { CAPTURE_NOISE_OFF, CAPTURE_GATE, CAPTURE_SPECTRAL, CAPTURE_NOISE_MODES };
+bool capture_noise(uint32_t mode);
+uint32_t capture_noise_mode(void);
+// Build what the noise modes need before the stream starts: the spectral
+// tables take about 40 ms. Enables the FPU in builds with KOZA_SPECTRAL_NS.
+void capture_init(void);
 #ifdef KOZA_USB_44100
 // The board consumes 44 or 45 stereo frames synchronously. NULL signals a bad packet.
 void playback_packet(const int16_t *stereo, unsigned frames);

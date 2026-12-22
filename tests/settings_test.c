@@ -47,13 +47,12 @@ int main(void) {
         assert(settings_equal(&s, &(struct settings){0, 0, 0, 0}));
     }
 
-    // The noise gate flag: kept, refused above 1; a record from before it
-    // existed (top byte 0) reads as off.
+    // The noise mode: 0 off, 1 gate, 2 spectral, kept; refused above 2.
     memset(sector, 0xff, sizeof sector);
-    put(0, &(struct settings){1, 2, 1, 1});
-    assert(settings_find(sector, &limits, &s, &next) && s.noise == 1);
-    put(1, &(struct settings){1, 2, 1, 2});
-    assert(settings_find(sector, &limits, &s, &next) && next == 2 && s.noise == 1);
+    put(0, &(struct settings){1, 2, 1, 2});
+    assert(settings_find(sector, &limits, &s, &next) && s.noise == 2);
+    put(1, &(struct settings){1, 2, 1, 3});
+    assert(settings_find(sector, &limits, &s, &next) && next == 2 && s.noise == 2);
     put(2, &(struct settings){1, 2, 1, 0});
     assert(settings_find(sector, &limits, &s, &next) && s.noise == 0);
     // A version 1 record (before the noise gate) keeps the caller's default.

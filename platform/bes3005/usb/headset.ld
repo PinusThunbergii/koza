@@ -5,7 +5,15 @@
 ENTRY(koza_usb_main)
 MEMORY {
     START (rx) : ORIGIN = 0x20006400, LENGTH = 0x1400
-    RAM (rwx) : ORIGIN = 0x2000a000, LENGTH = 0xe000
+    /* The flash switch copies the image, checks it, and then leaves its
+     * trail at 0x20012000 (platform/bes3005/boot/switch.c): those 32 bytes
+     * are a gap between the code and the state. */
+    RAM (rwx) : ORIGIN = 0x2000a000, LENGTH = 0x8000
+    STATE (rw) : ORIGIN = 0x20012020, LENGTH = 0x5fe0
+    /* Free SRAM past the RX slots, filled at start (spectral suppression):
+     * not in the image. It ends below the flash switch's trail copies at
+     * 0x2001fff0 and 0x20023f00. */
+    WORK (rw) : ORIGIN = 0x20020100, LENGTH = 0x3e00
 }
 PHDRS { code PT_LOAD FLAGS(5); state PT_LOAD FLAGS(6); }
 SECTIONS {
@@ -27,6 +35,7 @@ SECTIONS {
         LONG(0)
         *(.data*) *(.bss*) *(COMMON)
         . = ALIGN(4);
-    } > RAM :state
+    } > STATE :state
+    .work (NOLOAD) : { *(.work*) } > WORK
     ASSERT((koza_usb_main & ~1) == ORIGIN(START), "Unexpected RAM entry")
 }

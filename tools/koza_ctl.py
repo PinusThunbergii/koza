@@ -32,7 +32,7 @@ SETTINGS = {
     "eq": (2, ("flat", "warm", "clear")),
     "level": (3, ("off", "6", "12", "18")),
     "hum": (5, ("off", "on")),
-    "noise": (6, ("off", "on")),
+    "noise": (6, ("off", "on", "spectral")),
 }
 
 

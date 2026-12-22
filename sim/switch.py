@@ -18,6 +18,7 @@ FLASHX, FLASH, SIZE = 0x0C000000, 0x3C000000, 0x80000
 SLOT_B, KOZA = 0x2E000, 0x51000
 STOCK_ENTRY = FLASHX + 0x6010
 RAM = 0x20000000
+TRAIL = 0x20012000  # one of the switch trail copies, inside the image
 LOADER = {0x04: 0xFFFFFF, 0x08: 0x3F, 0x2C: 0xC0}  # pads as the loader leaves them
 
 
@@ -84,7 +85,13 @@ def main():
     board = Board(image)
     assert board.run() == "koza" and board.pc == entry & ~1, hex(board.pc)
     assert board.cpu.reg_read(UC_ARM_REG_MSP) == stack
-    assert bytes(board.cpu.mem_read(load, length)) == payload
+    # The switch leaves its trail at TRAIL after the copy and the CRC check;
+    # the image keeps those bytes as an empty gap (headset.ld).
+    got = bytes(board.cpu.mem_read(load, length))
+    gap = slice(TRAIL - load, TRAIL - load + 32)
+    assert payload[gap] == bytes(32), "the image uses the switch's trail"
+    assert got[:gap.start] == payload[:gap.start] and got[gap.stop:] == payload[gap.stop:]
+    assert struct.unpack_from("<I", got, gap.start)[0] == 0x4B5A4231  # "1BZK"
     assert board.bootmode & 1 << 31 and board.bootmode & 0xF == 0x2
     assert board.wdt == {0xC00: 0x1ACCE551, 0x000: 32000, 0x008: 3}, board.wdt
     print(f"PASS switch: good image copied to {load:#x} ({length} bytes), watchdog armed, "
