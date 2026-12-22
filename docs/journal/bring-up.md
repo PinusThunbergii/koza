@@ -571,3 +571,11 @@ the gate; speech peaks are unchanged. The engine reported fault 0,
 underruns 0 and drops 0. No sample jumps over 8000 in the recording, no
 dropouts inside the segments; each switch to the spectral mode restarts the
 capture stream, a 23–27 ms gap. Listening by the user: pending.
+
+**Flash 972260b57fad** (switch f404f2aa17f4 unchanged), 2026-12-22 02:54:
+spectral suppression as the default noise mode; written and compared over
+all 512 KB, markers and slot A unchanged. After a replug Koza started from
+flash with `noise spectral` (the stored settings did not override it, so
+the settings sector was not written); engine fault 0, underruns 0, drops 0
+in the first live readings. The user chose not to pursue ANC: T1's only
+microphone is on the cable, far from the ear.
