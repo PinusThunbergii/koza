@@ -6,6 +6,7 @@
 #include "boot.h"
 #include "flash_image.h"
 #include "../memory_map.h"
+#include "../regs.h"
 #include <stdint.h>
 
 enum {
@@ -21,11 +22,10 @@ enum {
 };
 _Static_assert(KOZA_IMAGE_RAM_LOW == MEM_IMAGE && KOZA_IMAGE_RAM_HIGH == MEM_IMAGE_END,
                "core/flash_image.h and memory_map.h disagree on the image RAM");
-#define REG(a) (*(volatile uint32_t *)(a))
-#define PAD_MUX REG(0x4000d004u)
-#define PAD_DOMAIN REG(0x4000d008u)
-#define PAD_UP REG(0x4000d02cu)
-#define GPIO_IN REG(0x40001050u)
+#define PAD_MUX BES_REG(BES_IOMUX + 0x04u)
+#define PAD_DOMAIN BES_REG(BES_IOMUX + 0x08u)
+#define PAD_UP BES_REG(BES_IOMUX + 0x2cu)
+#define GPIO_IN BES_REG(BES_GPIO + 0x50u)
 
 struct boot_struct {
     uint32_t magic;
@@ -52,7 +52,7 @@ static void leave_trail(void) {
     trail[0] = TRAIL_MAGIC;
     for (unsigned a = 0; a < sizeof at / sizeof at[0]; a++)
         for (unsigned i = 0; i < MEM_SWITCH_TRAIL_SIZE / 4; i++)
-            REG(at[a] + 4 * i) = trail[i];
+            BES_REG(at[a] + 4 * i) = trail[i];
 }
 
 static bool key_held(void) {
@@ -71,24 +71,11 @@ static bool key_held(void) {
     }
     trail[2] = low;
     trail[5] = mux;
-    trail[6] = REG(0x40000008u); // CMU PCLK_ENABLE
+    trail[6] = BES_REG(BES_CMU_PCLK_ENABLE);
     PAD_UP = up;
     PAD_DOMAIN = domain;
     PAD_MUX = mux;
     return low == 16;
-}
-
-// Whatever started the switch may have left interrupts enabled, with its own
-// handlers: the bench's download loader runs its USB this way. Koza polls and
-// enables nothing, and must not share the hardware with those handlers.
-static void quiet(void) {
-    __asm volatile("cpsid i");
-    for (unsigned i = 0; i < 8; i++) {
-        REG(0xe000e180u + 4 * i) = 0xffffffffu; // NVIC ICER: disable
-        REG(0xe000e280u + 4 * i) = 0xffffffffu; // NVIC ICPR: clear pending
-    }
-    REG(0xe000e010u) = 0; // SysTick off
-    __asm volatile("dsb\nisb\ncpsie i");
 }
 
 __attribute__((noreturn)) static void jump(uint32_t entry, uint32_t stack) {
@@ -166,7 +153,7 @@ void switch_main(void) {
         // Koza clears ATTEMPT once it is healthy; a hang before that ends in
         // the watchdog reset, and the next start goes to stock.
         boot_mode_change(BOOT_ATTEMPT, 0);
-        quiet();
+        interrupts_off();
         watchdog_start();
         jump(h[slot].entry, h[slot].stack);
     }

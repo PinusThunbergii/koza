@@ -1,4 +1,5 @@
 #include "ispi.h"
+#include "regs.h"
 
 enum {
     CR0 = 0,
@@ -17,7 +18,7 @@ enum {
     POLLS = 4096,
     STALE = 8,
 };
-static volatile uint32_t *const ispi = (volatile uint32_t *)0x40008000u;
+static volatile uint32_t *const ispi = (volatile uint32_t *)BES_ISPI;
 static uint32_t selected;
 
 static bool wait_idle(void) {

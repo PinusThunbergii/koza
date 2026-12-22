@@ -13,13 +13,7 @@ __attribute__((noreturn, used)) void koza_loader_main(void);
 void koza_loader_entry(void);
 
 void koza_loader_main(void) {
-    __asm volatile("cpsid i");
-    for (unsigned i = 0; i < 8; i++) {
-        BOOT_REG(0xe000e180u + 4 * i) = 0xffffffffu; // NVIC ICER: disable
-        BOOT_REG(0xe000e280u + 4 * i) = 0xffffffffu; // NVIC ICPR: clear pending
-    }
-    BOOT_REG(0xe000e010u) = 0; // SysTick off
-    __asm volatile("dsb\nisb\ncpsie i");
+    interrupts_off();
     koza_usb_main();
     chip_reset();
 }

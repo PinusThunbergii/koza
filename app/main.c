@@ -20,6 +20,7 @@
 #include "../platform/bes3005/engine.h"
 #include "../platform/bes3005/fpu.h"
 #include "../platform/bes3005/memory_map.h"
+#include "../platform/bes3005/regs.h"
 #include "../platform/bes3005/usb/capture.h"
 #include "../platform/bes3005/usb/headset.h"
 #include "../platform/bes3005/usb/port.h"
@@ -36,8 +37,8 @@
 enum { REPORT_MS = 2500, GATE_MS = 200 };
 
 // The key GPIO and the pad mux, as the stock loader leaves them (docs/hardware.md).
-static const struct t1_ports ports = {(volatile uint32_t *)0x40001000u,
-                                      (volatile uint32_t *)0x4000d000u};
+static const struct t1_ports ports = {(volatile uint32_t *)BES_GPIO,
+                                      (volatile uint32_t *)BES_IOMUX};
 
 // The polling loop. audio: the engine runs; without it only USB is served,
 // so the host can read the counters.

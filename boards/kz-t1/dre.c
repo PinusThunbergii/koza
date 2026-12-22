@@ -1,10 +1,13 @@
 #include "dre.h"
 #include "calibration.h"
+#include "../../platform/bes3005/memory_map.h"
+#include "../../platform/bes3005/regs.h"
 #include <stddef.h>
 #include <stdint.h>
 
-static volatile uint32_t *const codec = (volatile uint32_t *)0x40300000u;
-static const volatile uint8_t *const record = (const volatile uint8_t *)0x3c07d000u;
+static volatile uint32_t *const codec = (volatile uint32_t *)BES_CODEC;
+static const volatile uint8_t *const record =
+    (const volatile uint8_t *)(MEM_FLASH_DATA + MEM_FLASH_CALIBRATION);
 
 // Offset, loader value, active value (docs/codec-interface.md section 3).
 static const struct {

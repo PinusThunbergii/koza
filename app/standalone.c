@@ -7,6 +7,7 @@
 #include "../platform/bes3005/engine.h"
 #include "../platform/bes3005/ispi.h"
 #include "../platform/bes3005/memory_map.h"
+#include "../platform/bes3005/regs.h"
 #include "../platform/bes3005/usb/headset.h"
 #include "../platform/bes3005/usb/port.h"
 
@@ -80,9 +81,9 @@ static void snapshot(void) {
     static const uint16_t usb[] = {0x000, 0x008, 0x00c, 0x010, 0x040, 0x044,
                                    0x048, 0x04c, 0x800, 0x804, 0x808, 0xe00};
     for (unsigned i = 0; i < sizeof usb / sizeof usb[0]; i++)
-        TRAIL[at++] = *(volatile const uint32_t *)(0x40180000u + usb[i]);
+        TRAIL[at++] = BES_REG(BES_USB + usb[i]);
     for (unsigned i = 0x58 / 4; i <= 0xac / 4; i++)
-        TRAIL[at++] = *(volatile const uint32_t *)(0x40000000u + 4 * i);
+        TRAIL[at++] = BES_REG(BES_CMU + 4 * i);
     TRAIL[32] = probe_failed;
     TRAIL[30] = timer0_sample();
     TRAIL[31] = timer0_sample();

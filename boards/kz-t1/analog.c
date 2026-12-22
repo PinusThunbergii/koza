@@ -1,6 +1,7 @@
 #include "analog.h"
 #include "dre.h"
 #include "../../platform/bes3005/ispi.h"
+#include "../../platform/bes3005/regs.h"
 #include "../../platform/bes3005/timer0.h"
 
 enum {
@@ -13,10 +14,9 @@ enum {
     DCO = 0x66, // page 1; drifts between sessions
     PMU_BIAS = 0x29,
     PMU_LDO = 0x2a,
-    CODEC_OFF = 0x150200,
     SETTLE = 160,
 };
-static volatile uint32_t *const codec = (volatile uint32_t *)0x40300000u;
+static volatile uint32_t *const codec = (volatile uint32_t *)BES_CODEC;
 
 // Page 0 words the loader leaves behind (docs/codec-interface.md section 2).
 static const struct {
@@ -43,7 +43,8 @@ static void wait(uint32_t ticks) {
 }
 
 static bool quiet(void) {
-    return !codec[0] && codec[0x8c / 4] == CODEC_OFF && !codec[0x90 / 4] && !codec[0x94 / 4];
+    return !codec[BES_CODEC_CONFIG / 4] && codec[BES_CODEC_DAC / 4] == BES_CODEC_DAC_OFF &&
+           !codec[BES_CODEC_GAIN0 / 4] && !codec[BES_CODEC_GAIN1 / 4];
 }
 
 static bool select_page(unsigned p) {

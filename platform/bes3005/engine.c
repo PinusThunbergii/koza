@@ -1,4 +1,5 @@
 #include "engine.h"
+#include "regs.h"
 #include "../../core/rx_rate.h"
 #include "../../core/tx_rate.h"
 #include "memory_map.h"
@@ -7,7 +8,7 @@
 
 enum {
     // Codec words (offset / 4).
-    CONFIG = 0,
+    CONFIG = BES_CODEC_CONFIG / 4,
     FLUSH = 1,
     THRESHOLD = 2,
     RX_COUNT = 5,
@@ -18,11 +19,11 @@ enum {
     RESET = 18,
     ADC = 32,
     ADC0 = 33,
-    DAC = 35,
+    DAC = BES_CODEC_DAC / 4,
     IIR_CFG = 56,
     IIR_A = 0x3000 / 4, // ADC IIR channel 0 stage memory (codec-interface.md section 8)
-    GAIN0 = 36,
-    GAIN1 = 37,
+    GAIN0 = BES_CODEC_GAIN0 / 4,
+    GAIN1 = BES_CODEC_GAIN1 / 4,
     GAIN_UPDATE = 38,
     // 0x90/0x94 bit 20 (SDK GAIN_SEL): a new gain takes effect at a zero
     // crossing of the signal, so volume steps do not click.
@@ -30,7 +31,7 @@ enum {
     RSPL = 57,
     TX_STEP = 58,
     RX_STEP = 59,
-    DAC_OFF = 0x150200,
+    DAC_OFF = BES_CODEC_DAC_OFF,
     ADC_IDLE = 0x87c,
     ADC_ACTIVE = 0x187f,
     IIR_A_ON = 0x800,     // IIR_CFG: IIR_A enable; channel 0 stage count at bit 15
@@ -48,7 +49,7 @@ enum {
     LLI = 2,
     CTRL = 3,
     CFG = 4,
-    FIFO = 0x4030001c,
+    FIFO = BES_CODEC + 0x1c, // the DMA side of the codec FIFOs
     TERMINAL = 0x80000000u,
     // RX: 32-bit words, destination increment. TX: 16-bit, source increment.
     RX_CTRL = 0x08480000u + CAPTURE_WORDS,
@@ -68,10 +69,10 @@ enum {
 _Static_assert(RX_AHEAD + 1 < RX_NODES && TX_AHEAD + 1 < TX_NODES, "ring aliasing");
 _Static_assert(RX_AHEAD > GUARD && TX_AHEAD > GUARD, "relink margin");
 
-static volatile uint32_t *const d = (volatile uint32_t *)0x40300000u;
-static volatile uint32_t *const dma = (volatile uint32_t *)0x40130000u;
-static volatile uint32_t *const rx_ch = (volatile uint32_t *)0x40130100u;
-static volatile uint32_t *const tx_ch = (volatile uint32_t *)0x40130120u;
+static volatile uint32_t *const d = (volatile uint32_t *)BES_CODEC;
+static volatile uint32_t *const dma = (volatile uint32_t *)BES_DMA;
+static volatile uint32_t *const rx_ch = (volatile uint32_t *)(BES_DMA + 0x100u);
+static volatile uint32_t *const tx_ch = (volatile uint32_t *)(BES_DMA + 0x120u);
 // RX slots live outside the image, as on the bench (CAPTURE_MS each).
 static volatile uint32_t *const rx_slots = (volatile uint32_t *)MEM_RX_SLOTS;
 _Static_assert(4u * CAPTURE_SLOTS * CAPTURE_WORDS <= MEM_RX_SLOTS_SIZE, "RX slots past their area");
@@ -145,9 +146,8 @@ static bool baseline(void) {
            d[DAC] == DAC_OFF && !d[GAIN0] && !d[GAIN1] && !d[GAIN_UPDATE] && !d[RSPL] &&
            !d[TX_STEP] && !d[RX_STEP] && !dma[DMA_TC] && !dma[DMA_ERROR] &&
            dma[DMA_ENABLED] == 0xc0 && dma[DMA_GLOBAL] == 0xff1 && channel_clear(rx_ch) &&
-           channel_clear(tx_ch) && !dma[0x210 / 4] &&
-           *(const volatile uint32_t *)0x400000a4u == 0x202 &&
-           *(const volatile uint32_t *)0x400000acu == 0x0a418820;
+           channel_clear(tx_ch) && !dma[0x210 / 4] && BES_REG(BES_CMU_CODEC_CLK) == 0x202 &&
+           BES_REG(BES_CMU_AC) == 0x0a418820;
 }
 
 // Fill the next TX block from the queue. A short queue plays zeros.

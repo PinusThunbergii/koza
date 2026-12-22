@@ -1,6 +1,7 @@
 // TinyUSB glue shared by every T1 USB image: time, polled DCD and the
 // warm handoff from the loader's connected controller.
 #include "port.h"
+#include "../timer0.h"
 #include "device/dcd.h"
 #include "dwc2_common.h"
 #include "tusb.h"
@@ -13,12 +14,8 @@ static bool polling;
 // The main loop reads the clock far more often than once per timer wrap.
 static uint32_t last_ticks, rest_ticks, ms;
 
-static uint32_t timer_ticks(void) {
-    return *(volatile const uint32_t *)0x40004004u;
-}
-
 uint32_t tusb_time_millis_api(void) {
-    const uint32_t now = timer_ticks();
+    const uint32_t now = timer0_sample();
     rest_ticks += last_ticks - now;
     last_ticks = now;
     ms += rest_ticks / 16u;
@@ -129,8 +126,8 @@ bool dcd_init(uint8_t rhport, const tusb_rhport_init_t *init) {
 
     regs->gahbcfg &= ~GAHBCFG_GINT;
     dcd_disconnect(0);
-    uint32_t detached = timer_ticks();
-    while (detached - timer_ticks() < 4000u) {
+    uint32_t detached = timer0_sample();
+    while (detached - timer0_sample() < 4000u) {
     }
     regs->daintmsk = 0;
     regs->gintmsk = GINTMSK_USBRST | GINTMSK_ENUMDNEM;
@@ -140,7 +137,7 @@ bool dcd_init(uint8_t rhport, const tusb_rhport_init_t *init) {
 }
 
 void port_begin(void) {
-    last_ticks = timer_ticks();
+    last_ticks = timer0_sample();
     rest_ticks = ms = 0;
 }
 

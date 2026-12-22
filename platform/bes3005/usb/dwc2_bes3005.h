@@ -4,12 +4,13 @@
 // The T1 USB controller for TinyUSB's DWC2 driver, included by its
 // dwc2_common.h (third_party/tinyusb-patches/0001). Identity and FIFO depth as read on T1.
 #define DWC2_EP_MAX TUP_DCD_ENDPOINT_MAX
+#include "../regs.h"
 void koza_duplex_fifo_init(void);
 #ifdef KOZA_USB_HOST_TEST
 static dwc2_regs_t fixture;
 #define KOZA_DWC2_BASE ((uintptr_t)&fixture)
 #else
-#define KOZA_DWC2_BASE 0x40180000u
+#define KOZA_DWC2_BASE BES_USB
 #endif
 static const dwc2_controller_t _dwc2_controller[] = {{
     .reg_base = KOZA_DWC2_BASE,

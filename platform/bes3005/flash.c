@@ -1,5 +1,6 @@
 #include "flash.h"
 #include "flash_area.h"
+#include "regs.h"
 
 // The switch and the slot marker only from a Koza the download loader
 // started: the RAM build.
@@ -13,7 +14,7 @@ static bool writable(uint32_t offset, uint32_t length) {
 }
 
 // Controller words (SDK reg_norflaship_v2.h).
-#define REG(offset) (*(volatile uint32_t *)(0x40140000u + (offset)))
+#define REG(offset) BES_REG(BES_FLASH + (offset))
 enum {
     COMMAND = 0x00, // command in bits 0-7, address in bits 8-31
     MODE = 0x04,
@@ -98,7 +99,7 @@ bool flash_program(uint32_t offset, const uint32_t *words, unsigned count) {
     REG(MODE) = (REG(MODE) & ~(BLOCK_MASK | NEW_COMMAND)) | bytes << BLOCK_SHIFT;
     const uint8_t *data = (const uint8_t *)words;
     // Byte stores: a word store would be one FIFO entry of the wrong size.
-    volatile uint8_t *const tx = (volatile uint8_t *)(0x40140000u + TX);
+    volatile uint8_t *const tx = (volatile uint8_t *)(BES_FLASH + TX);
     for (uint32_t i = 0; i < bytes; i++)
         *tx = data[i];
     if (!idle() || (REG(STATUS) >> TX_FREE_SHIFT & 0x1fu) != FLASH_FIFO - bytes) {

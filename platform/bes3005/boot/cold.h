@@ -9,12 +9,10 @@
 #include <stdint.h>
 
 #include "../ispi.h"
+#include "../regs.h"
 #include "../timer0.h"
 
 enum {
-    COLD_SYS_CLK_ENABLE = 0x40000060u,
-    COLD_SYS_CLK_DISABLE = 0x40000064u,
-    COLD_SYS_DIV = 0x400000a8u,
     COLD_RSTN_DIV_SYS = 1u << 5,
     COLD_SEL_PLL_SYS = 1u << 8,
     COLD_BYPASS_DIV_SYS = 1u << 9,
@@ -24,7 +22,6 @@ enum {
     COLD_USB_SRC_MASK = 3u << 6, // SYS_DIV: 2 = USB PLL 48 MHz
     COLD_DIV_SYS_MASK = 3u,      // SYS_DIV: 1 as the loader leaves it
 };
-#define COLD_REG(a) (*(volatile uint32_t *)(a))
 
 static inline void cold_wait(uint32_t ticks) {
     const uint32_t start = timer0_sample();
@@ -36,18 +33,18 @@ static inline void cold_wait(uint32_t ticks) {
 // with divider 1, as the bench loader leaves them. Returns true if it
 // changed anything.
 static inline bool cold_clocks(void) {
-    if (COLD_REG(COLD_SYS_CLK_ENABLE) & COLD_EN_PLLUSB)
+    if (BES_REG(BES_CMU_CLK_ENABLE) & COLD_EN_PLLUSB)
         return false;
-    COLD_REG(COLD_SYS_CLK_ENABLE) = COLD_PU_PLLUSB;
+    BES_REG(BES_CMU_CLK_ENABLE) = COLD_PU_PLLUSB;
     cold_wait(16); // about 1 ms for the lock
-    COLD_REG(COLD_SYS_CLK_ENABLE) = COLD_EN_PLLUSB;
-    COLD_REG(COLD_SYS_CLK_ENABLE) = COLD_USB48M;
-    uint32_t div = COLD_REG(COLD_SYS_DIV);
+    BES_REG(BES_CMU_CLK_ENABLE) = COLD_EN_PLLUSB;
+    BES_REG(BES_CMU_CLK_ENABLE) = COLD_USB48M;
+    uint32_t div = BES_REG(BES_CMU_SYS_DIV);
     div = (div & ~(uint32_t)(COLD_USB_SRC_MASK | COLD_DIV_SYS_MASK)) | (2u << 6) | 1u;
-    COLD_REG(COLD_SYS_DIV) = div;
-    COLD_REG(COLD_SYS_CLK_ENABLE) = COLD_RSTN_DIV_SYS;
-    COLD_REG(COLD_SYS_CLK_DISABLE) = COLD_BYPASS_DIV_SYS;
-    COLD_REG(COLD_SYS_CLK_ENABLE) = COLD_SEL_PLL_SYS;
+    BES_REG(BES_CMU_SYS_DIV) = div;
+    BES_REG(BES_CMU_CLK_ENABLE) = COLD_RSTN_DIV_SYS;
+    BES_REG(BES_CMU_CLK_DISABLE) = COLD_BYPASS_DIV_SYS;
+    BES_REG(BES_CMU_CLK_ENABLE) = COLD_SEL_PLL_SYS;
     return true;
 }
 
