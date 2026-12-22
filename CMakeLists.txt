@@ -146,6 +146,8 @@ else()
     target_link_libraries(noise_gate_test PRIVATE m)
     add_executable(rfft_test tests/rfft_test.c core/rfft.c)
     target_link_libraries(rfft_test PRIVATE m)
+    add_executable(spectral_ns_test tests/spectral_ns_test.c core/spectral_ns.c core/rfft.c)
+    target_link_libraries(spectral_ns_test PRIVATE m)
     target_link_libraries(mic_key_test PRIVATE m)
     add_executable(mic_filter_test tests/mic_filter_test.c core/mic_filter.c)
     target_link_libraries(mic_filter_test PRIVATE m)
@@ -166,7 +168,7 @@ else()
     target_include_directories(calibration_test PRIVATE boards/kz-t1)
     foreach(test_target
         continuity_test
-        eq_demo_test equalizer_test core_test pcm_test volume_test mic_pcm_test mic_filter_test flash_image_test settings_test mic_key_test sidetone_guard_test noise_gate_test rfft_test output_test muted_test tone_test cadence_test
+        eq_demo_test equalizer_test core_test pcm_test volume_test mic_pcm_test mic_filter_test flash_image_test settings_test mic_key_test sidetone_guard_test noise_gate_test rfft_test spectral_ns_test output_test muted_test tone_test cadence_test
         tx_rate_test tx_rate441_test calibration_test)
         target_compile_options(${test_target} PRIVATE -fsanitize=address,undefined
             -fno-sanitize-recover=all -fno-omit-frame-pointer -UNDEBUG)
@@ -183,6 +185,7 @@ else()
     add_test(NAME sidetone_guard COMMAND sidetone_guard_test)
     add_test(NAME noise_gate COMMAND noise_gate_test)
     add_test(NAME rfft COMMAND rfft_test)
+    add_test(NAME spectral_ns COMMAND spectral_ns_test)
     add_test(NAME eq_demo COMMAND eq_demo_test)
     add_test(NAME continuity COMMAND continuity_test)
     add_test(NAME equalizer COMMAND equalizer_test)
