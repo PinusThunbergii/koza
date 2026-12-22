@@ -74,5 +74,7 @@ int main(void) {
     assert(capture_stats.submitted == 4001 && capture_stats.overruns == 1);
     assert(capture_stats.skipped_packets == 360 && capture_stats.retries == 1 &&
            capture_stats.invalid == 1);
+    // The overrun and the invalid block are restarts; the reopen is not.
+    assert(capture_restarts() == 2);
     puts("PASS signed PCM20 conversion, ownership, overrun, backpressure and reopen");
 }

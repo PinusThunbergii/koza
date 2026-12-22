@@ -19,8 +19,14 @@ _Static_assert(CAPTURE_WORDS % CAPTURE_PACKET == 0, "Whole USB packets");
 static uint32_t gain = MIC_PCM_PLAIN;
 static bool held, gate_on, gate_ready;
 static uint32_t noise_mode;
+static bool noise_set; // noise_mode was chosen
 static struct noise_gate gate;
 static uint32_t gate_gain; // for the packet being sent, kept across retries
+static uint32_t restarts;  // the stream started over: an overrun, a fault or falling behind
+
+uint32_t capture_restarts(void) {
+    return restarts;
+}
 
 void capture_gain(uint32_t value) {
     gain = value;
@@ -73,6 +79,9 @@ static bool ns_work(uint32_t active) {
     if (!sns_step(&ns))
         return true;
     const uint32_t done = ns_next - 1u; // the block just taken in
+    // The DMA must not have come round to the slot of the block written back.
+    if (capture_active_block() - (done - 1u) >= CAPTURE_SLOTS - 1)
+        return false;
     if (done > ns_first) {
         volatile uint32_t *dst = capture_slot_rewrite((done - 1u) % CAPTURE_SLOTS);
         // Back to codec words: the plain level is the top 16 of 20 bits.
@@ -85,17 +94,24 @@ static bool ns_work(uint32_t active) {
 #endif
 
 bool capture_noise(uint32_t mode) {
+    if (mode >= CAPTURE_NOISE_MODES)
+        return false;
 #ifdef KOZA_SPECTRAL_NS
     if (mode == CAPTURE_SPECTRAL && !ns_tables)
         return false;
-    ns_on = mode == CAPTURE_SPECTRAL;
-    ns_restart(0);
 #else
     if (mode == CAPTURE_SPECTRAL)
         return false;
 #endif
-    if (mode >= CAPTURE_NOISE_MODES)
-        return false;
+    // The mode in force: nothing to restart, no gap in the recording.
+    if (mode == noise_mode && noise_set)
+        return true;
+    noise_set = true;
+#ifdef KOZA_SPECTRAL_NS
+    ns_on = mode == CAPTURE_SPECTRAL;
+    if (ns_tables)
+        ns_restart(0);
+#endif
     noise_mode = mode;
     gate_on = mode == CAPTURE_GATE;
     gate = (struct noise_gate){0};
@@ -109,9 +125,7 @@ uint32_t capture_noise_mode(void) {
 
 void capture_init(void) {
 #ifdef KOZA_SPECTRAL_NS
-    // CP10 and CP11 full access (Cortex-M4 CPACR) before any FPU instruction.
-    *(volatile uint32_t *)0xE000ED88u |= 0xFu << 20;
-    __asm volatile("dsb\n isb" ::: "memory");
+    // The FPU is on (fpu_enable, app/main.c).
     sns_init(&ns, 0.25f); // the floor of the gate, -12 dB
     ns_tables = true;
 #endif
@@ -141,10 +155,12 @@ void capture_poll(void) {
         capture_stats.active = active;
 #endif
     if (active == UINT32_MAX) {
+        restarts += stream != 0;
         stream = 0;
         return;
     }
     if (stream != id || (active >= block && active - block >= CAPTURE_SLOTS)) {
+        restarts += stream == id;
 #ifdef KOZA_USB_CAPTURE_STATS
         if (stream == id) {
             ++capture_stats.overruns;
@@ -177,6 +193,7 @@ void capture_poll(void) {
             excess = (int32_t)(unread / CAPTURE_PACKET) - CAPTURE_TARGET;
         }
         if (!capture_set_step(rx_rate_q30(excess))) {
+            ++restarts;
             stream = 0;
             return;
         }
@@ -188,6 +205,7 @@ void capture_poll(void) {
 #ifdef KOZA_SPECTRAL_NS
     if (ns_on) {
         if (!ns_work(active) || (ns_next + 1u < active && !ns_work(active))) {
+            ++restarts;
             stream = 0; // fell behind: start over, as after an overrun
             return;
         }

@@ -26,4 +26,7 @@ uint32_t capture_noise_mode(void);
 // Build what the noise modes need before the stream starts: the spectral
 // tables take about 40 ms. Enables the FPU in builds with KOZA_SPECTRAL_NS.
 void capture_init(void);
+// How often the recording stream started over inside a session: an overrun,
+// a DMA fault or the suppression falling behind. Each leaves a gap.
+uint32_t capture_restarts(void);
 #endif
