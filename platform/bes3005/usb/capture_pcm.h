@@ -2,9 +2,6 @@
 #define KOZA_USB_CAPTURE_PCM_H
 #include <stdint.h>
 #ifdef KOZA_USB_CAPTURE_HW_RATE
-#ifdef KOZA_USB_CAPTURE_TRACK
-#error Select only one RX rate controller
-#endif
 #include <stdbool.h>
 // The board starts RX at nominal before DMA and restores it after DMA stops.
 // A failed update must latch a board fault and stop publishing samples.

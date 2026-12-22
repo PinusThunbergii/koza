@@ -4,11 +4,7 @@
 
 // Nominal source words per output sample. A larger step slows RX.
 // Each correction unit corresponds to 48 unread words.
-#ifdef KOZA_USB_44100
-enum { RX_NOMINAL_Q30 = (46875ull * (1ull << 30) + 22050) / 44100 };
-#else
 enum { RX_NOMINAL_Q30 = 125 * (1 << 23) };
-#endif
 enum { RX_TRIM_PACKETS = 26 };
 
 static inline uint32_t rx_rate_q30(int32_t excess_packets) {

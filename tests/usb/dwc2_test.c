@@ -1,4 +1,5 @@
 // White-box checks of the pinned DCD. One simulated controller, no USB access.
+// The firmware replaces the DCD FIFO allocator (koza_duplex_fifo_init in duplex.c).
 #include <assert.h>
 #include <stdio.h>
 #include "dwc2_common.c"
@@ -38,38 +39,8 @@ static void check_profile(void) {
     assert(resets == 2 && observed == TUSB_SPEED_HIGH);
 }
 
-static void check_fifo(void) {
-    dfifo_device_init(0);
-    assert(fixture.grxfsiz == 62);
-    assert(fixture.gdfifocfg == ((954u << 16) | 954u));
-    assert(fixture.dieptxf0 == ((16u << 16) | 938u));
-    assert(dcd_edpt_iso_alloc(0, 0x01, CFG_TUD_AUDIO_FUNC_1_EP_OUT_SZ_MAX));
-    assert(dcd_edpt_iso_alloc(0, 0x81, CFG_TUD_AUDIO_FUNC_1_EP_IN_SZ_MAX));
-    assert(dcd_edpt_iso_alloc(0, 0x82, 4));
-    const tusb_desc_endpoint_t hid = {.bEndpointAddress = 0x83,
-                                      .bmAttributes.xfer = TUSB_XFER_INTERRUPT,
-                                      .wMaxPacketSize = 8,
-                                      .bInterval = 4};
-    assert(dcd_edpt_open(0, &hid));
-    assert(fixture.dieptxf[0] == ((4u << 16) | 934u));
-    assert(fixture.dieptxf[1] == ((1u << 16) | 933u));
-    assert(fixture.dieptxf[2] == ((2u << 16) | 931u));
-    assert(_dcd_data.dfifo_top == 931 && _dcd_data.allocated_epin_count == 4);
-    assert(fixture.grxfsiz == 62);
-    // Consume the last IN slot, then reject EP5 IN and out-of-range EP7 OUT.
-    assert(dcd_edpt_iso_alloc(0, 0x84, 8));
-    assert(!dcd_edpt_iso_alloc(0, 0x85, 8));
-    assert(!dcd_edpt_iso_alloc(0, 0x07, 8));
-    assert(_dcd_data.dfifo_top == 929 && _dcd_data.allocated_epin_count == 5);
-    // Force a collision with the shared RX allocation.
-    _dcd_data.dfifo_top = fixture.grxfsiz;
-    assert(!dcd_edpt_iso_alloc(0, 0x02, 128));
-    assert(fixture.grxfsiz == 62);
-}
-
 int main(void) {
     check_profile();
-    check_fifo();
-    puts("PASS DWC2 identity, FS/HS event decoding, DMA, FIFO layout and limits");
+    puts("PASS DWC2 identity, FS/HS event decoding and DMA");
     return 0;
 }

@@ -2,25 +2,15 @@
 #include "tusb.h"
 #include "device/dcd.h"
 #include "dwc2_common.h"
-#ifdef KOZA_USB_HEADSET
 #include "equalizer.h"
 #include "headset.h"
-#endif
 
-#ifdef KOZA_USB_MIXER
 #include "speaker.h"
-#ifdef KOZA_USB_HEADSET
 enum { MIC_BYTES = TUD_AUDIO20_DESC_FEATURE_UNIT_LEN(1), MIC_SOURCE = MIC_UNIT };
-#else
-enum { MIC_BYTES = 0, MIC_SOURCE = 1 };
-#endif
 enum {
     FEATURE_BYTES = TUD_AUDIO20_DESC_FEATURE_UNIT_LEN(2) + MIC_BYTES,
     SPEAKER_SOURCE = SPEAKER_UNIT
 };
-#else
-enum { FEATURE_BYTES = 0, SPEAKER_SOURCE = 5, MIC_SOURCE = 1 };
-#endif
 enum { IN_EP = 0x81, OUT_EP = 2, MONO = 96, STEREO = 192, FRAMES = 48, CLOCK_ID = 4 };
 // One packet per millisecond at either speed: bInterval counts frames at full
 // speed and 2^(n-1) microframes at high speed. HID polls about every 8-10 ms.
@@ -29,7 +19,6 @@ enum { ISO_INTERVAL = 4, HID_INTERVAL = 7 };
 #else
 enum { ISO_INTERVAL = 1, HID_INTERVAL = 10 };
 #endif
-#ifdef KOZA_USB_HEADSET
 // HID on interface 3. EP2 IN uses the fixed TX2 FIFO. Report 1: consumer-
 // control media keys, IN. Reports 2 and 3: the equalizer preset and the
 // transparency level, one-byte vendor features the host reads and writes
@@ -104,9 +93,6 @@ static void peek(const uint8_t *buf) {
 #endif
 static struct equalizer eq; // flat until the host selects a preset
 enum { MEDIA_EP = 0x82, INTERFACES = 4, HID_BYTES = TUD_HID_DESC_LEN };
-#else
-enum { INTERFACES = 3, HID_BYTES = 0 };
-#endif
 enum {
     TERMINALS = TUD_AUDIO20_DESC_INPUT_TERM_LEN + TUD_AUDIO20_DESC_OUTPUT_TERM_LEN,
     STREAM = 2 * TUD_AUDIO20_DESC_STD_AS_LEN + TUD_AUDIO20_DESC_CS_AS_INT_LEN +
@@ -128,30 +114,20 @@ static const tusb_desc_device_t device = {.bLength = sizeof(tusb_desc_device_t),
                                           .idProduct = 0x4b5c,
                                           .bcdDevice = 0x0100,
                                           .iProduct = 1,
-#ifdef KOZA_USB_HEADSET
                                           // Live counters, read by the host at enumeration.
                                           .iSerialNumber = HEADSET_SERIAL,
-#endif
                                           .bNumConfigurations = 1};
 static const uint8_t config[] = {
     TUD_CONFIG_DESCRIPTOR(1, INTERFACES, 0, TOTAL, 0, 100),
     TUD_AUDIO20_DESC_IAD(0, 3, 0),
     TUD_AUDIO20_DESC_STD_AC(0, 0, 0),
     TUD_AUDIO20_DESC_CS_AC(0x0200, AUDIO20_FUNC_HEADSET, ENTITIES, 0),
-#ifdef KOZA_USB_SWITCH
-    TUD_AUDIO20_DESC_CLK_SRC(CLOCK_ID, 7, 3, 0, 0),
-#else
     TUD_AUDIO20_DESC_CLK_SRC(CLOCK_ID, 5, 1, 0, 0),
-#endif
     TUD_AUDIO20_DESC_INPUT_TERM(1, AUDIO_TERM_TYPE_IN_GENERIC_MIC, 0, CLOCK_ID, 1, 0, 0, 0, 0),
-#if defined(KOZA_USB_MIXER) && defined(KOZA_USB_HEADSET)
     TUD_AUDIO20_DESC_FEATURE_UNIT(MIC_UNIT, 1, 0, 15, 0),
-#endif
     TUD_AUDIO20_DESC_OUTPUT_TERM(3, AUDIO_TERM_TYPE_USB_STREAMING, 0, MIC_SOURCE, CLOCK_ID, 0, 0),
     TUD_AUDIO20_DESC_INPUT_TERM(5, AUDIO_TERM_TYPE_USB_STREAMING, 0, CLOCK_ID, 2, 3, 0, 0, 0),
-#ifdef KOZA_USB_MIXER
     TUD_AUDIO20_DESC_FEATURE_UNIT(SPEAKER_UNIT, 5, 0, 15, 0, 0),
-#endif
     TUD_AUDIO20_DESC_OUTPUT_TERM(6, AUDIO_TERM_TYPE_OUT_GENERIC_SPEAKER, 0, SPEAKER_SOURCE,
                                  CLOCK_ID, 0, 0),
     TUD_AUDIO20_DESC_STD_AS_INT(1, 0, 0, 0),
@@ -168,12 +144,9 @@ static const uint8_t config[] = {
     TUD_AUDIO20_DESC_TYPE_I_FORMAT(2, 16),
     TUD_AUDIO20_DESC_STD_AS_ISO_EP(OUT_EP, SYNC_DATA, STEREO, ISO_INTERVAL),
     TUD_AUDIO20_DESC_CS_AS_ISO_EP(0, 0, 0, 0),
-#ifdef KOZA_USB_HEADSET
     TUD_HID_DESCRIPTOR(3, 0, HID_ITF_PROTOCOL_NONE, sizeof media_report, MEDIA_EP, 8, HID_INTERVAL),
-#endif
 };
 _Static_assert(sizeof config == TOTAL, "Duplex descriptor length");
-#ifdef KOZA_USB_HEADSET
 const uint8_t *tud_hid_descriptor_report_cb(uint8_t instance) {
     (void)instance;
     return media_report;
@@ -229,7 +202,6 @@ void headset_set_eq(uint32_t preset) {
 uint32_t headset_eq(void) {
     return eq.preset;
 }
-#endif
 
 #ifdef KOZA_USB_HS
 // A high-speed device answers the qualifier: the same device at full speed.
@@ -259,12 +231,10 @@ const uint16_t *tud_descriptor_string_cb(uint8_t index, uint16_t lang) {
                                        'D',    'u', 'p', 'l', 'e', 'x'};
     if (!index)
         return language;
-#ifdef KOZA_USB_HEADSET
     if (index == HEADSET_SERIAL && lang == language[1])
         return headset_serial();
     if (index == HEADSET_COUNTERS && lang == language[1])
         return headset_counters();
-#endif
     return index == 1 && lang == language[1] ? product : NULL;
 }
 
@@ -277,32 +247,11 @@ enum {
 _Static_assert(RX_WORDS >= 14 + 2 * (STEREO / 4 + 1) + 2 * 7 && 193 + 32 <= 968,
                "DWC2 FIFO layout");
 
-#if defined(KOZA_USB_CAPTURE) && defined(KOZA_USB_BRIDGE)
-#error USB IN cannot carry capture and bridge diagnostics simultaneously
-#endif
-#ifdef KOZA_USB_BRIDGE
-#include "bridge.h"
-#else
-#ifdef KOZA_USB_44100
-#ifdef KOZA_USB_SWITCH
-void clock_stream(unsigned interface, bool active);
-bool clock_48k(void);
-#endif
-// IN and OUT can put their extra frame in different milliseconds.
-enum { CAPACITY = 3 * FRAMES };
-static int16_t queue[CAPACITY];
-static unsigned phase;
-static bool primed;
-#else
 static int16_t queue[3][FRAMES];
-#endif
 static unsigned head, count;
 static bool sending;
-#ifdef KOZA_USB_CAPTURE
 #include "capture.h"
-#ifdef KOZA_USB_HEADSET
 #include "../engine.h"
-#endif
 #ifdef KOZA_USB_CAPTURE_STATS
 #include "capture_stats.h"
 void capture_report(uint32_t report[24]);
@@ -313,27 +262,16 @@ uint32_t capture_session(void) {
 }
 
 bool capture_ready(void) {
-#ifdef KOZA_USB_44100
-    return sending && count <= CAPACITY - FRAMES;
-#else
     return sending && count < 3;
-#endif
 }
 
 bool capture_submit(const int16_t samples[48]) {
     if (!capture_ready() || !samples)
         return false;
-#ifdef KOZA_USB_44100
-    for (unsigned i = 0; i < FRAMES; ++i)
-        queue[(head + count++) % CAPACITY] = samples[i];
-#else
     memcpy(queue[(head + count) % 3], samples, MONO);
     ++count;
-#endif
     return true;
 }
-#endif
-#endif
 
 // Called after endpoint shutdown and FIFO flush on reset and configuration close.
 void koza_duplex_fifo_init(void) {
@@ -342,23 +280,9 @@ void koza_duplex_fifo_init(void) {
     regs->dieptxf[0] = TX1;
     regs->dieptxf0 = TX0;
     regs->grxfsiz = RX_WORDS;
-#ifdef KOZA_USB_BRIDGE
-    bridge_cancel();
-#else
-#ifdef KOZA_USB_44100
-#ifdef KOZA_USB_SWITCH
-    clock_stream(1, false);
-    clock_stream(2, false);
-#endif
-    phase = 0;
-    primed = false;
-#endif
     sending = false;
     head = count = 0;
-#ifdef KOZA_USB_HEADSET
     engine_flush();
-#endif
-#endif
 }
 
 bool dcd_edpt_iso_alloc(uint8_t port, uint8_t ep, uint16_t size) {
@@ -371,54 +295,22 @@ bool dcd_edpt_iso_alloc(uint8_t port, uint8_t ep, uint16_t size) {
 bool tud_audio_set_itf_cb(uint8_t port, const tusb_control_request_t *r) {
     if (port)
         return false;
-#ifdef KOZA_USB_BRIDGE
-#ifdef KOZA_STREAM
-    if (r->wIndex == 2 && !r->wValue)
-        bridge_interface_close();
-    if (r->wIndex == 2 && r->wValue == 1) {
-        bridge_open();
-#ifdef KOZA_USB_MIXER
-        speaker_apply();
-#elif defined(KOZA_USB_PLAYER)
-        bridge_gain(8192);
-#endif
-    }
-#else
-    if (r->wIndex == 2 && !r->wValue)
-        bridge_cancel();
-#endif
-#else
-#ifdef KOZA_USB_CAPTURE
-#ifdef KOZA_USB_HEADSET
     if (r->wIndex == 2) {
         engine_flush();
         eq_start(&eq); // a new stream starts from clean filter history
     }
-#endif
     if (r->wIndex != 1)
         return true;
     if (r->wValue == 1 && ++session_id == 0)
         ++session_id;
-#if defined(KOZA_USB_MIXER) && defined(KOZA_USB_HEADSET)
     if (r->wValue == 1)
         mic_apply();
-#endif
 #ifdef KOZA_USB_CAPTURE_STATS
     capture_stats_reset(r->wValue == 1 ? session_id : 0);
-#endif
-#endif
-#ifdef KOZA_USB_44100
-#ifdef KOZA_USB_SWITCH
-    clock_stream(r->wIndex, r->wValue != 0);
-#endif
-    primed = false;
-    if (r->wIndex == 1)
-        phase = 0;
 #endif
     if (r->wIndex == 1)
         sending = r->wValue == 1;
     head = count = 0;
-#endif
     return true;
 }
 
@@ -427,48 +319,13 @@ bool tud_audio_rx_done_isr(uint8_t port, uint16_t bytes, uint8_t function, uint8
     int16_t stereo[FRAMES * 2];
     if (port || function || ep != OUT_EP || alt != 1)
         return false;
-#ifdef KOZA_USB_44100
-    unsigned frames = bytes / 4;
-#ifdef KOZA_USB_CAPTURE
-    if (tud_audio_read(stereo, STEREO) != bytes || (frames != 44 && frames != 45) || bytes % 4)
-        playback_packet(NULL, 0);
-    else
-        playback_packet(stereo, frames);
-#else
-    bool valid = bytes == 176 || bytes == 180;
-#ifdef KOZA_USB_SWITCH
-    if (clock_48k())
-        valid = bytes == 192;
-#endif
-    if (tud_audio_read(stereo, STEREO) != bytes || !valid || !sending || frames > CAPACITY - count)
-        return true;
-    for (unsigned i = 0; i < frames; ++i)
-        queue[(head + count++) % CAPACITY] =
-            (int16_t)(((int32_t)stereo[2 * i] - stereo[2 * i + 1]) / 2);
-#endif
-#else
     if (tud_audio_read(stereo, STEREO) != STEREO || bytes != STEREO) {
-#ifdef KOZA_USB_BRIDGE
-        bridge_packet(NULL);
-#endif
         return true;
     }
-#ifdef KOZA_USB_BRIDGE
-    bridge_packet(stereo);
-#elif defined(KOZA_USB_HEADSET)
     _Static_assert(sizeof(struct stereo) == 4 && (unsigned)FRAMES == (unsigned)PCM_BLOCK,
                    "PCM16 stereo packet");
     eq_render(&eq, (struct stereo *)(void *)stereo);
     engine_play((const struct stereo *)(const void *)stereo, FRAMES);
-#elif !defined(KOZA_USB_CAPTURE)
-    if (!sending || count == 3)
-        return true;
-    int16_t *mono = queue[(head + count) % 3];
-    for (unsigned i = 0; i < FRAMES; ++i)
-        mono[i] = (int16_t)(((int32_t)stereo[2 * i] - stereo[2 * i + 1]) / 2);
-    ++count;
-#endif
-#endif
     return true;
 }
 
@@ -476,37 +333,6 @@ bool tud_audio_tx_done_isr(uint8_t port, uint16_t sent, uint8_t function, uint8_
     (void)sent;
     if (port || function || ep != IN_EP || alt != 1)
         return false;
-#ifdef KOZA_USB_44100
-#ifdef KOZA_USB_SWITCH
-    int16_t mono[48] = {0};
-#else
-    int16_t mono[45] = {0};
-#endif
-    unsigned frames = phase == 9 ? 45 : 44;
-#ifdef KOZA_USB_SWITCH
-    if (clock_48k())
-        frames = 48;
-#endif
-    // Keep one packet in reserve to absorb the independent host phase.
-    bool ready = primed ? count >= frames : count >= 88;
-    if (ready)
-        for (unsigned i = 0; i < frames; ++i)
-            mono[i] = queue[(head + i) % CAPACITY];
-    uint16_t bytes = (uint16_t)(frames * sizeof *mono);
-    if (tud_audio_write(mono, bytes) != bytes)
-        return false;
-    phase = (phase + 1) % 10;
-    primed = ready;
-    if (ready) {
-        head = (head + frames) % CAPACITY;
-        count -= frames;
-    }
-    return true;
-#elif defined(KOZA_USB_BRIDGE)
-    uint16_t status[FRAMES] = {0};
-    bridge_report(status);
-    return tud_audio_write(status, MONO) == MONO;
-#else
 #ifdef KOZA_USB_CAPTURE_STATS
     uint32_t report[24] = {0};
     capture_stats_packet(count ? queue[head] : NULL);
@@ -525,5 +351,4 @@ bool tud_audio_tx_done_isr(uint8_t port, uint16_t sent, uint8_t function, uint8_
         --count;
     }
     return true;
-#endif
 }

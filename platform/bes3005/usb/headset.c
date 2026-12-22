@@ -65,11 +65,7 @@ struct headset_report koza_report;
 #ifndef KOZA_DAC_CEILING
 #define KOZA_DAC_CEILING 1704u
 #endif
-#ifdef KOZA_USB_MIXER
 static uint32_t dac_word; // set from the speaker control before the engine starts
-#else
-static uint32_t dac_word = 0xfffef;
-#endif
 
 void headset_volume(uint32_t q15) {
     if (LATENCY)
@@ -720,12 +716,10 @@ static bool run(void) {
         return false;
     }
     stage(3);
-#ifdef KOZA_USB_MIXER
     // The speaker control's start value (unmuted, 0 dB), for hosts that never
     // set it, such as Android. Declared here: speaker.h needs TinyUSB.
     void speaker_apply(void);
     speaker_apply();
-#endif
     const struct engine_config start = config();
     const bool analog = t1_analog_begin(OUTPUT);
     stage(analog ? 4 : 0x14);
