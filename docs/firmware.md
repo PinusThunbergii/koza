@@ -379,6 +379,44 @@ are written as version 2.
 This is not spectral suppression: noise under speech remains, the gate removes it
 only in pauses.
 
+### Spectral suppression (mode 2)
+
+`koza_ctl.py noise spectral` (HID report 6 = 2; 0 is off, 1 is gate). The
+gate stays the default for now. The module is `core/spectral_ns.c` on
+`core/rfft.c` (real 512-point FFT: complex radix-4 on 256 and
+spectrum split).
+
+- **Frames.** A recording block of 240 samples (5 ms) is the hop. A frame is two blocks
+  (480 samples) with a square-root Hann window, zero-padded to 512.
+  Recording is delayed by one block, 5 ms.
+- **Noise.** In each of the 257 bands the noise is the minimum of the smoothed power. It
+  rises at 2 dB/s, and if no new minimum came for 1 s, at 10 dB/s.
+  So a steady tone (fan, hum, a long note) sinks to the floor in about
+  3–4 s. The first 20 frames are taken as noise.
+- **Gain.** Wiener, by decision-directed SNR (weight 0.96), not below
+  0.25 (−12 dB, as with the gate).
+- **Where it runs.** In the main loop, in `capture_poll`, one step per
+  call: 16 steps per block (FFT parts, four batches of bands, inverse FFT,
+  overlap-add). The result is written back into the DMA slot of the
+  block it belongs to. So volume, the gate and muting on a
+  key press read it as ordinary codec words. Packets wait for
+  ready blocks: the recording margin (20 ms) is enough for this. If processing
+  falls behind by more than 30 slots, the stream restarts, as on
+  overflow.
+- **FPU.** These two files are built with `-mfloat-abi=softfp
+  -mfpu=fpv4-sp-d16`, the rest as before. `capture_init` at startup
+  enables CP10/CP11 and builds the tables (about 3.4 million cycles, done
+  before USB).
+- **Memory.** The state (14.6 KB) lives outside the image, in free SRAM from
+  0x20020100 (`.work` in `headset.ld`), below the copies of the switch trail at
+  0x2001fff0 and 0x20023f00. The image itself leaves a 32-byte gap at
+  0x20012000: the switch writes the trail there after it has checked the copy.
+  Code lies below this address, state above.
+- **Time on T1** (download loader, about 80 MHz): a block takes 196 thousand cycles from
+  0x2001xxxx, 159 thousand through the code mirror. That is 40–50 % of the core.
+- **Limitation.** On switching to mode 2 the recording stream
+  restarts: 23–27 ms are lost.
+
 ## In-line key
 
 The in-line key shorts the mic. It has no wire of its own, and
