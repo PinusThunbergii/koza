@@ -40,7 +40,7 @@ The caller supplies an aligned stack above 0x20009800, masks external interrupts
 keeps SysTick available and guarantees reset on return, fault or timeout.
 This binary requires that fixture. Never flash it or run it by itself.
 
-[Warm init](../../platform/bes3005/usb/enum.c) checks the live USB-03 profile,
+`Warm init` (tag `lab-2026-12-22`) checks the live USB-03 profile,
 disables global USB interrupt delivery and detaches for 4,000 TIMER0 ticks.
 The FS build renames the cold initialization function in a temporary DCD copy
 and skips FIFO allocation on bus reset. The standard DCD flushes FIFOs and
@@ -201,7 +201,7 @@ gestures. Both images require the same external reset fixture.
 
 ## Koza Tone
 
-The separate [tone image](../../platform/bes3005/usb/tone.c) inherits the loader
+The separate `tone image` (tag `lab-2026-12-22`) inherits the loader
 PHY and uses the same bounded RAM fixture as the EP0 experiments. It has
 a dedicated lab identity `cafe:4b5b`, product Koza Tone. The USB Audio 2.0
 capture interface has idle alternate 0 and active alternate 1. The source
@@ -301,7 +301,7 @@ reset. This loopback did not exercise the codec.
 
 ## USB OUT to digital TX
 
-The [bridge](../../platform/bes3005/usb/bridge.c) connects the full-speed
+The `bridge` (tag `lab-2026-12-22`) connects the full-speed
 Koza Duplex playback endpoint to the T1 digital FIFO. It accepts one
 three-second run of **silence only** per loader session. The individual
 output channels stay disabled. Capture returns diagnostic words. Keep
@@ -365,7 +365,7 @@ clock lock or behavior after reopening the stream.
 
 ### Offline ARM test of the digital TX bridge
 
-[sim/bridge.py](../../sim/bridge.py) compiles the current bridge and PCM queue
+`sim/bridge.py` (tag `lab-2026-12-22`) compiles the current bridge and PCM queue
 for Cortex-M4 in a temporary directory. It runs the ARM functions directly
 in Unicorn with synthetic DMA, FIFO and clock registers. No device or
 firmware archive is needed. Use the ARM GCC and binutils from the regular
@@ -406,10 +406,10 @@ test ELF without the USB stack or the RAM image's link-time optimization.
 
 The simulation runs TinyUSB 0.21.0, Koza's UAC2 callbacks, the PCM queue,
 digital gain and the DMA bridge together. The test controller in
-[tests/usb/tone_test.c](../../tests/usb/tone_test.c) delivers reset, address,
+`tests/usb/tone_test.c` (tag `lab-2026-12-22`) delivers reset, address,
 configuration, clock queries and alternate settings to TinyUSB. It supplies
 192 bytes of PCM16 stereo per millisecond to EP2 OUT and checks the status
-signature on EP1 IN. [The CPU model](../../sim/stream.py) follows the four DMA
+signature on EP1 IN. `The CPU model` (tag `lab-2026-12-22`) follows the four DMA
 descriptors and compares both channels of every 48-frame block with an
 independent integer reference.
 
@@ -466,7 +466,7 @@ internal counters separately.
 
 The soak checked 120003 consecutive blocks (5760144 stereo frames), with
 no missing or rejected frames. The three-second reference WAV matched
-after the round trip. The [clock model](../../sim/stream_clock.py) also varied
+after the round trip. The `clock model` (tag `lab-2026-12-22`) also varied
 packet arrival time within ±80 microseconds and applied a proportional TX
 rate model. Each run used 2000 additional USB arrivals after priming.
 
@@ -505,7 +505,7 @@ It leaves playback-only operation, arbitrary player start times and
 long sessions on hardware unverified. The standard RAM bridge in this
 repository still accepts digital silence only.
 
-The [stream simulation](../../sim/stream.py) separately checks 8,600 blocks
+The `stream simulation` (tag `lab-2026-12-22`) separately checks 8,600 blocks
 with only the playback interface active. The mock USB controller omits
 capture activation and IN completions. Each DMA block is checked against
 the reference gain and fade model.
@@ -709,7 +709,7 @@ insufficient. After accounting for the three advances, 90/90 Warm and
 
 ### Automatic listening comparison
 
-The separate [demo filter](../../core/eq_demo.c) counts 240,000 stereo frames
+The separate `demo filter` (tag `lab-2026-12-22`) counts 240,000 stereo frames
 per preset after the first nonzero frame. The fixture repeats one faded
 five-second phrase four times. Flat uses a constant trim, Bass emphasizes
 the low band, Voice emphasizes the midrange and Treble emphasizes the
@@ -729,7 +729,7 @@ Individual presets were not identified in a blind test.
 
 The digital-only mixer fixture accepts one stereo PCM16 stream at 48 kHz.
 Build the bridge with `KOZA_CONTINUITY` and link
-[continuity.c](../../core/continuity.c). A complete run starts with fresh RAM.
+`continuity.c` (tag `lab-2026-12-22`). A complete run starts with fresh RAM.
 Counters accumulate across interface changes so that reopening cannot hide a
 previous failure. Ordinary playback builds omit both observation points.
 
@@ -761,7 +761,7 @@ sample codes use observed index `0xffffffff`. The tracker resynchronizes
 after a jump so a single loss produces a single event.
 
 Run `./tools/check-usb.sh` and `./tools/check-stream.sh` with Unicorn installed
-to reproduce the [model tests](../../sim/continuity.py). A simulated 1,024-frame
+to reproduce the `model tests` (tag `lab-2026-12-22`). A simulated 1,024-frame
 source skip affects both trackers. Zeroing one frame in a populated slot
 only affects the second tracker. The clean case requires exact counts.
 Use `python3 tools/continuity_trace.py TRACE` to verify a full hardware STAT

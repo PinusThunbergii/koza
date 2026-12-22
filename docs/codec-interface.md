@@ -134,7 +134,7 @@ and the TX config 0x841.
 | A TC flag is raised only by the terminal node. The bench follows progress through the link register (+0x108 or +0x128) and keeps a 127-node ring extended ahead of the hardware. To extend: write the new terminal node in full (link 0, control with 0x80000000); barrier; replace the previous tail's control with the version without 0x80000000; write its link; barrier. Never touch a node within 4 of the active one | T1 (64-duplex-flow, 72-duplex-rate) |
 | A data slot is rewritten (source and control) only for a node the hardware has not yet fetched, and only if that node still holds the zero source and the zero control | T1 |
 | Readbacks: before enable, the control register may read the programmed word or the word with count 0. After channel 1 is enabled (0x841), config reads 0x841 or 0x20841 (bit 17 ACTIVE). After the TX prefill, control reads the programmed word minus 4. At the end: channel 0 control reads 0x88480000 and link 0; channel 1 config reads 0x840, link 0 and control 0x80000000 \| (TX control without the count). Raw TC reads 3 | T1 |
-| The baseline also requires 0x40130210 == 0 and global config 0xff1 (also checked by [dma_lab.h](../platform/bes3005/dma_lab.h)) | T1 |
+| The baseline also requires 0x40130210 == 0 and global config 0xff1 (also checked by `dma_lab.h` (tag `lab-2026-12-22`)) | T1 |
 
 ### Starting TX and RX together (trio)
 
@@ -290,7 +290,7 @@ integrated serial flash, UART and USB download, "hardware DSP").
 
 | Fact | Tag |
 |---|---|
-| SRAM on BEST3005: 160 KB at 0x20000000 in five 32 KB banks (0x20000000, 0x20008000, 0x20010000, 0x20018000, 0x20020000), code alias at 0x00200000. Plain BES3001 has 128 KB. Koza already uses 0x20006000–0x20017800; which parts the resident loader owns is still unknown | SDK |
+| SRAM on BEST3005: 160 KB at 0x20000000 in five 32 KB banks (0x20000000, 0x20008000, 0x20010000, 0x20018000, 0x20020000), code alias at 0x00200000. Plain BES3001 has 128 KB. Koza's layout is in platform/bes3005/memory_map.h; which parts the resident loader owns is still unknown | SDK |
 | ROM 128 KB at 0; flash on BEST3005 cached at 0x3c000000, uncached 0x38000000, execute alias 0x0c000000 (the calibration record read at 0x3c07d000 agrees) | SDK; flash base T1 |
 | Flash image header: 16 bytes at the flash start, magic 0xBE57EC1C written by the programmer, then the boot code. The SDK puts its factory section (magic 0xBA80, version 1–2) in the last 4 KB of flash; the T1 record at 0x7d000 (header 0x0020ba80, version 3) matches no SDK layout | SDK |
 | Clocks: one PLL (PLLUSB) on the USB PHY, 24 MHz crystal. The codec runs from 24 MHz in every SDK rate row; 44.1 and 48 kHz differ only in the resampler steps 0xe8/0xec. CMU at 0x40000000: SYS_CLK_ENABLE 0x60, CODEC_CLK 0xa4 (resampler and IIR clock dividers and sources), SYS_DIV 0xa8 (bits 7:6 select the USB clock: full speed from OSC×2, high speed from PLL 60 MHz) | SDK |
