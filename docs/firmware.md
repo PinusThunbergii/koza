@@ -155,6 +155,8 @@ Host → USB OUT 0x02 → 512-frame queue → 48-frame blocks → DMA channel 1
   - Preset changes are smooth, over 20 ms.
   - A new stream starts with a clean filter history.
   - At start: flat, or in the flash build the stored preset.
+  - A change lights the LED for 1 s: flat white, warm yellow, clear cyan
+    ([controls.md](controls.md)).
   - The computer selects the preset (see "Media keys and HID").
 - **DAC filters** are the default ones: bypassing the half-band filters
   shortened the path by 0.4–0.7 ms but changed nothing audible.
@@ -250,8 +252,9 @@ Microphone → bias and gain (analog) → ADC → hum filter (IIR_A) → RX resa
 - **What they do** ([controls.md](controls.md)):
   - T1 key: a tap selects the next equalizer preset (flat, warm, clear), a hold
     the next transparency level. It sends no media keys.
-  - In-line key: a tap is Play/Pause (usage 0xcd), a double press next track
-    (0xb5).
+  - In-line key: a tap is Play/Pause (usage 0xcd), a hold next track (0xb5).
+    A double press does nothing: the second press often falls in the 200 ms
+    after a release that the detector skips.
 
   HID consumer control report on interface 3, endpoint 0x82, polled every
   10 ms. Each action is two reports: press and release. If the previous report
@@ -457,7 +460,7 @@ recording the microphone.
 | Gesture | What it does |
 |---|---|
 | press | Play/Pause |
-| double press | next track |
+| hold 0.65 s | next track |
 
 - **Muting.** While the key is pressed and for 300 ms after release, the
   recording to the host is muted and transparency is off. This way the clicks

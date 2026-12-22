@@ -19,7 +19,7 @@ Timing: `core/gesture.c`.
 | Key | Tap | Double press | Hold |
 |---|---|---|---|
 | T1 key | next equalizer preset | — | next transparency level |
-| In-line key | Play / Pause | next track | — |
+| In-line key | Play / Pause | — | next track |
 
 Media keys go to the host as HID consumer controls (Play/Pause 0xcd, Next
 Track 0xb5), so they work in any player that follows the system media keys.
@@ -47,14 +47,15 @@ Each hold of the T1 key goes to the next level in a cycle, and the LED shows it:
 
 ## Equalizer presets
 
-Cycle: flat, warm, clear. No LED indication: listen for the change, which is
-smooth over 20 ms.
+Cycle: flat, warm, clear. On a change, from the key or the host, the LED
+lights in the preset's colour for 1 s, then shows the transparency level
+again. The sound changes smoothly, over 20 ms.
 
-| Preset | Sound |
-|---|---|
-| Flat | unchanged |
-| Warm | highs 6 dB quieter |
-| Clear | lows quieter |
+| Preset | Sound | LED for 1 s |
+|---|---|---|
+| Flat | unchanged | white |
+| Warm | highs 6 dB quieter | yellow |
+| Clear | lows quieter | cyan |
 
 ## Settings kept in flash
 

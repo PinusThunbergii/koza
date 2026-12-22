@@ -127,9 +127,31 @@ static void media(void) {
     media_down = !media_down;
 }
 
+// A preset change, from the key or the host, lights the LED in the preset's
+// colour for PRESET_SHOW_MS: flat white, warm yellow, clear cyan, none of
+// them a transparency colour. Then the LED shows the level again.
+enum { PRESET_SHOW_MS = 1000 };
+static uint32_t preset_seen, preset_until;
+static bool preset_lit;
+
 static void show_level(void) {
-    static const uint8_t colours[LEVELS] = {0, 1, 2, 4};
-    board_rgb(colours[koza_report.level]);
+    static const uint8_t colours[LEVELS] = {0, 1, 2, 4}; // off, blue, green, red
+    if (!preset_lit)
+        board_rgb(colours[koza_report.level]);
+}
+
+static void show_preset(uint32_t now) {
+    static const uint8_t colours[HEADSET_PRESETS] = {7, 6, 3}; // white, yellow, cyan
+    const uint32_t preset = headset_eq();
+    if (preset != preset_seen) {
+        preset_seen = preset;
+        preset_lit = true;
+        preset_until = now + PRESET_SHOW_MS;
+        board_rgb(colours[preset]);
+    } else if (preset_lit && (int32_t)(now - preset_until) >= 0) {
+        preset_lit = false;
+        show_level();
+    }
 }
 
 #ifdef KOZA_SETTINGS
@@ -329,9 +351,9 @@ static void settings_poll(void) {
 
 // The in-line key on the microphone (core/mic_key.h), read from every
 // completed RX block whether or not the host records: a tap is Play/Pause,
-// a double press Next Track (docs/controls.md). The recording to the host is muted while the key is
-// down and for INLINE_MUTE_MS after, which hides both clicks: the capture
-// path converts blocks at least 20 ms after they complete.
+// a hold (0.65 s, at once) Next Track (docs/controls.md). The recording to the host is muted while
+// the key is down and for INLINE_MUTE_MS after, which hides both clicks: the capture path converts
+// blocks at least 20 ms after they complete.
 enum { INLINE_MUTE_MS = 300, INLINE_BLOCKS_MAX = 4 };
 static struct mic_key inline_key;
 static struct gesture_state inline_gestures;
@@ -396,7 +418,7 @@ void headset_inline_keys(void) {
         }
     }
     const enum gesture gesture = gesture_sample(&inline_gestures, inline_key.down, now);
-    if (gesture == GESTURE_TAP || gesture == GESTURE_DOUBLE) {
+    if (gesture == GESTURE_TAP || gesture == GESTURE_HOLD) {
         if (!media_pending && !media_down) {
             media_pending = gesture == GESTURE_TAP ? PLAY_PAUSE : NEXT_TRACK;
             koza_report.media += gesture == GESTURE_TAP ? 0x100u : 1u;
@@ -428,6 +450,7 @@ static void keys(void) {
         set_level(level_request);
         level_request = NO_PADS;
     }
+    show_preset(now);
     (void)button_sample(&key, board_pressed(), now);
     const enum gesture gesture = gesture_sample(&gestures, key.stable, now);
     if (gesture == GESTURE_TAP) {
@@ -454,6 +477,8 @@ void headset_begin(bool pads) {
     settings_load();
 #endif
     koza_report.level = pads ? start_level : NO_PADS;
+    preset_seen = headset_eq(); // the start preset is not shown
+    preset_lit = false;
     if (pads)
         show_level();
 }

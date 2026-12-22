@@ -226,14 +226,15 @@ def main():
     assert board.word("sim_eq", 0) == 1, board.word("sim_eq", 0)
     levels = [v for v in adc if v in (0x10ff, 0x107f, 0x1067, 0x104f)]
     assert levels == [0x1067, 0x104f, 0x10ff, 0x107f], [hex(v) for v in adc]
-    # Green at start, red, off, blue; the last write turns the LEDs off.
+    # Green at start, red, off, blue; the tap's preset (warm) yellow for 1 s,
+    # then blue again; the last write turns the LEDs off.
     changes = [v for i, v in enumerate(leds) if i == 0 or v != leds[i - 1]]
-    assert changes == [4, 8, 0, 2, 0], leds
+    assert changes == [4, 8, 0, 2, 12, 2, 0], leds
     assert board.pads_idle()
     board.baseline()
     board.analog.loader_state(0)
     print("PASS headset T1 key: holds step the sidetone +12 -> +18 dB -> off -> +6 dB, LED follows,"
-          " pads restored; a tap selects the next preset, no media keys")
+          " pads restored; a tap selects the next preset, shown yellow for 1 s; no media keys")
 
     # USB volume: muted until the host sets it, then the DAC gain follows,
     # capped at the ceiling (1704, -7.6 dB).
