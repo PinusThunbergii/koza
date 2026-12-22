@@ -579,3 +579,18 @@ flash with `noise spectral` (the stored settings did not override it, so
 the settings sector was not written); engine fault 0, underruns 0, drops 0
 in the first live readings. The user chose not to pursue ANC: T1's only
 microphone is on the cable, far from the ear.
+
+## 30-minute duplex soak with spectral suppression — 2026-12-22 03:00–03:59
+
+`soak_dry` (output closed, spectral suppression on by default), twice.
+Device side both times: engine fault 0, underruns 0, drops 0, about 360,000
+RX and 1,800,000 TX blocks. The host checker failed both runs on its
+microphone rule (rms never below 1.0 and no run of 48 or more exact zeros):
+min rms 0.4, longest zero run 397 and 445 samples. The second run kept the
+capture: 1790 s, per-second rms 0.48–1.02 (median) in a quiet room. Every
+zero run of 240 samples or more, apart from the 1248 at the stream start,
+sits between samples of ±1–2 LSB: the suppressed room noise rounds to
+zero, there is no step from a normal level. So no capture gap was seen, but
+in a quiet room with suppression on, the checker's zero-run rule cannot
+tell a gap from suppressed noise. A device-side count of capture restarts
+would; not done yet. The capture file was deleted after the analysis.
