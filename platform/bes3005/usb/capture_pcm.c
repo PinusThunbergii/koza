@@ -49,7 +49,7 @@ static uint32_t block_level(uint32_t block) {
 // (the output lags its input by one block), so that the packets, the volume
 // and the mute read it as they read the codec's words. Packets wait for
 // blocks that are final; the capture backlog (CAPTURE_TARGET) leaves room.
-// Outside the image (headset.ld .work): sns_init fills all of it.
+// Outside the image (headset.lds .work): sns_init fills all of it.
 __attribute__((section(".work"))) static struct sns ns;
 static bool ns_on, ns_tables;
 static uint32_t ns_next;  // the next block to take in

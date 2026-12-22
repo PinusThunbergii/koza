@@ -107,7 +107,7 @@ __attribute__((noreturn, used)) void switch_main(void);
 void koza_switch(void);
 
 // The entry, right after the header: move to our own stack, copy the rest of
-// the switch to RAM (switch.ld) and continue there.
+// the switch to RAM (switch.lds) and continue there.
 __attribute__((section(".switch_entry"), naked, noreturn, used)) void koza_switch(void) {
     __asm volatile("ldr r0, =%c0\n"
                    "msr msp, r0\n"

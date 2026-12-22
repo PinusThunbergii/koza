@@ -90,7 +90,7 @@ def main():
     assert board.run() == "koza" and board.pc == entry & ~1, hex(board.pc)
     assert board.cpu.reg_read(UC_ARM_REG_MSP) == stack
     # The switch leaves its trail at TRAIL after the copy and the CRC check;
-    # the image keeps those bytes as an empty gap (headset.ld).
+    # the image keeps those bytes as an empty gap (headset.lds).
     got = bytes(board.cpu.mem_read(load, length))
     gap = slice(TRAIL - load, TRAIL - load + 32)
     assert payload[gap] == bytes(32), "the image uses the switch's trail"
