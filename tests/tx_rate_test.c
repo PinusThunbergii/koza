@@ -56,11 +56,7 @@ int main(void) {
     assert(!tx_rate_q30(90999));
     assert(!tx_rate_q30(99001));
     assert(!tx_rate_q30(UINT32_MAX));
-#ifdef KOZA_TX_44100
-    assert(TX_HZ == 44100 && TX_INTERVAL_WORDS == 4410);
-#else
     assert(TX_HZ == 48000 && tx_rate_q30(96000) == 0x40000000u);
-#endif
     assert(!tx_lead_q30(2879, 3840) && !tx_lead_q30(4801, 3840));
     assert(!tx_lead_q30(3840, 2111) && !tx_lead_q30(3840, UINT32_MAX));
     assert(tx_lead_q30(3840, 3840) == start);

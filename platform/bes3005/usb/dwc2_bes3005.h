@@ -3,9 +3,7 @@
 
 // USB-02/03. Build-only profile. Reserve the entire observed top region.
 #define DWC2_EP_MAX TUP_DCD_ENDPOINT_MAX
-#ifdef KOZA_USB_DUPLEX
 void koza_duplex_fifo_init(void);
-#endif
 #ifdef KOZA_USB_HOST_TEST
 static dwc2_regs_t fixture;
 #define KOZA_DWC2_BASE ((uintptr_t)&fixture)

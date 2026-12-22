@@ -45,45 +45,22 @@ static void trial(unsigned hz) {
     packets = updates = last = 0;
     step = RX_NOMINAL_Q30;
     double words = 0;
-#ifdef KOZA_USB_44100
-    unsigned queued = 0, consumed = 0;
-    bool playing = false;
-#endif
     for (unsigned ms = 0; ms < 60000; ++ms) {
         active = (uint32_t)(words / CAPTURE_WORDS);
         ready = false;
         capture_poll();
-#ifdef KOZA_USB_44100
-        ready = queued <= 96;
-        unsigned before = packets;
-        capture_poll();
-        queued += (packets - before) * CAPTURE_PACKET;
-        unsigned frames = 44 + (ms % 10 == 9);
-        if (playing || queued >= 88) {
-            playing = true;
-            assert(queued >= frames);
-            queued -= frames;
-            consumed += frames;
-        }
-#else
         ready = true;
         unsigned before = packets;
         capture_poll();
         if (before)
             assert(packets == before + 1);
-#endif
         words += (double)hz * (1u << 30) / step / 1000;
     }
     assert(updates == active && !capture_stats.overruns);
-#ifdef KOZA_USB_44100
-    assert(consumed > 44100 * 60 - 7000 && consumed + queued == packets * CAPTURE_PACKET);
-    printf("PASS hardware RX model %u Hz to 44100, %u consumed, %u queued\n", hz, consumed, queued);
-#else
     assert(packets > 59850);
     if (hz != 46875)
         assert((hz > 46875) == (step > RX_NOMINAL_Q30));
     printf("PASS hardware RX model %u Hz, %u packets, %u boundaries\n", hz, packets, updates);
-#endif
 }
 int main(void) {
     for (unsigned i = 0; i < CAPTURE_SLOTS; ++i)

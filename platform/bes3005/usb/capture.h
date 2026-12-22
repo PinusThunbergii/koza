@@ -26,8 +26,4 @@ uint32_t capture_noise_mode(void);
 // Build what the noise modes need before the stream starts: the spectral
 // tables take about 40 ms. Enables the FPU in builds with KOZA_SPECTRAL_NS.
 void capture_init(void);
-#ifdef KOZA_USB_44100
-// The board consumes 44 or 45 stereo frames synchronously. NULL signals a bad packet.
-void playback_packet(const int16_t *stereo, unsigned frames);
-#endif
 #endif

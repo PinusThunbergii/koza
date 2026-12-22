@@ -10,21 +10,12 @@ _Static_assert((unsigned)CAPTURE_WORDS == (unsigned)SNS_HOP,
 #ifdef KOZA_USB_CAPTURE_HW_RATE
 #include "rx_rate.h"
 #endif
-#ifdef KOZA_USB_CAPTURE_TRACK
-#include "capture_rate.h"
-#endif
 #ifdef KOZA_USB_CAPTURE_STATS
 #include "capture_stats.h"
 #endif
 
 _Static_assert(CAPTURE_WORDS % CAPTURE_PACKET == 0, "Whole USB packets");
 
-#ifdef KOZA_USB_CAPTURE_TRACK
-// The interpolating path has its own conversion and no volume control.
-void capture_gain(uint32_t value) {
-    (void)value;
-}
-#else
 static uint32_t gain = MIC_PCM_PLAIN;
 static bool held, gate_on, gate_ready;
 static uint32_t noise_mode;
@@ -45,7 +36,6 @@ static uint32_t block_level(uint32_t block) {
     }
     return sum / CAPTURE_WORDS;
 }
-#endif
 
 #ifdef KOZA_SPECTRAL_NS
 // Spectral suppression works whole capture blocks in the main loop, one
@@ -95,7 +85,6 @@ static bool ns_work(uint32_t active) {
 #endif
 
 bool capture_noise(uint32_t mode) {
-#ifndef KOZA_USB_CAPTURE_TRACK
 #ifdef KOZA_SPECTRAL_NS
     if (mode == CAPTURE_SPECTRAL && !ns_tables)
         return false;
@@ -112,21 +101,14 @@ bool capture_noise(uint32_t mode) {
     gate = (struct noise_gate){0};
     gate_ready = false;
     return true;
-#else
-    return mode == CAPTURE_NOISE_OFF;
-#endif
 }
 
 uint32_t capture_noise_mode(void) {
-#ifndef KOZA_USB_CAPTURE_TRACK
     return noise_mode;
-#else
-    return CAPTURE_NOISE_OFF;
-#endif
 }
 
 void capture_init(void) {
-#if defined KOZA_SPECTRAL_NS && !defined KOZA_USB_CAPTURE_TRACK
+#ifdef KOZA_SPECTRAL_NS
     // CP10 and CP11 full access (Cortex-M4 CPACR) before any FPU instruction.
     *(volatile uint32_t *)0xE000ED88u |= 0xFu << 20;
     __asm volatile("dsb\n isb" ::: "memory");
@@ -136,23 +118,12 @@ void capture_init(void) {
 }
 
 void capture_hold(bool hold) {
-#ifndef KOZA_USB_CAPTURE_TRACK
     held = hold;
-#else
-    (void)hold;
-#endif
 }
 
 void capture_poll(void) {
     static uint32_t stream, block;
-#ifdef KOZA_USB_CAPTURE_TRACK
-    static struct capture_rate rate;
-#ifdef KOZA_USB_CAPTURE_STATS
-    unsigned offset = rate.phase / CAPTURE_ONE;
-#endif
-#else
     static unsigned offset;
-#endif
 #ifdef KOZA_USB_CAPTURE_HW_RATE
     static uint32_t boundary;
 #endif
@@ -184,15 +155,11 @@ void capture_poll(void) {
         // Skip the partial block at open or overrun. Never replay stale data.
         stream = id;
         block = active + 1;
-#ifdef KOZA_USB_CAPTURE_TRACK
-        rate = (struct capture_rate){0};
-#else
         offset = 0;
         gate = (struct noise_gate){0};
         gate_ready = false;
 #ifdef KOZA_SPECTRAL_NS
         ns_restart(block);
-#endif
 #endif
 #ifdef KOZA_USB_CAPTURE_HW_RATE
         boundary = active;
@@ -218,12 +185,6 @@ void capture_poll(void) {
     if (active <= block ||
         (!primed && (active - block < 2 || (active - block) * CAPTURE_MS < CAPTURE_TARGET)))
         return;
-#ifdef KOZA_USB_CAPTURE_TRACK
-    capture_adjust(&rate, active, block);
-    int16_t pcm[CAPTURE_PACKET];
-    if (!capture_ready() || !capture_interpolate(&rate, active, block, pcm))
-        return;
-#else
 #ifdef KOZA_SPECTRAL_NS
     if (ns_on) {
         if (!ns_work(active) || (ns_next + 1u < active && !ns_work(active))) {
@@ -254,7 +215,6 @@ void capture_poll(void) {
     int16_t pcm[CAPTURE_PACKET];
     for (unsigned i = 0; i < CAPTURE_PACKET; i++)
         pcm[i] = mic_pcm(src[i], packet_gain);
-#endif
     if (capture_active_block() != active) {
 #ifdef KOZA_USB_CAPTURE_STATS
         ++capture_stats.retries;
@@ -267,18 +227,10 @@ void capture_poll(void) {
     ++capture_stats.submitted;
 #endif
     primed = true;
-#ifdef KOZA_USB_CAPTURE_TRACK
-    rate.phase += CAPTURE_PACKET * rate.step;
-    if (rate.phase >= CAPTURE_LIMIT) {
-        rate.phase -= CAPTURE_LIMIT;
-        ++block;
-    }
-#else
     gate_ready = false;
     offset += CAPTURE_PACKET;
     if (offset == CAPTURE_WORDS) {
         offset = 0;
         ++block;
     }
-#endif
 }
