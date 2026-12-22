@@ -610,3 +610,20 @@ and the firmware counts capture restarts (the bench requires none). These
 images differ from the ones run on T1 and need a silent bench run before a
 flash write. The flash switch is unchanged (f404f2aa17f4). Simulation and
 host checks pass.
+
+## Soaks of the cleaned image and capture restarts — 2026-12-22
+
+T1 on the table, silent (`soak_dry`, 30 minutes, four runs; `dry`, 20 s,
+two runs). Engine and analog faults 0, underruns 0, dropped 0 in every
+run; about 360,000 RX and 1,800,000 TX blocks per soak. The bench client
+recorded 85,920,000 frames in 1790.017 s each time.
+
+The new restart counter read 3 at the end of every soak. Split by cause,
+all three were overruns. Reading the live counters every 2 s showed them
+between 1794 and 1796 s: after the client had finished recording (1790 s)
+and closed ALSA, and before the session ended (1800 s). During the
+recording the count stayed 0. Counting an overrun only once the host reads
+again did not change this: after the client exits the host goes on
+reading, apparently the sound server taking the card. The bench now judges
+the counters it reads when the client exits and only notes later restarts.
+A 20 s session passed with that check.
