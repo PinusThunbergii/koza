@@ -13,7 +13,13 @@ jobs:
       - name: Install build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang libclang-rt-dev clang-format clang-tidy cmake ninja-build gcc-arm-none-eabi binutils-arm-none-eabi libnewlib-dev libnewlib-arm-none-eabi libasound2-dev python3-venv
+          sudo apt-get install -y --no-install-recommends clang libclang-rt-dev cmake ninja-build gcc-arm-none-eabi binutils-arm-none-eabi libnewlib-dev libnewlib-arm-none-eabi libasound2-dev python3-venv
+      # The same clang-format and clang-tidy as on the bench: their output
+      # differs between versions.
+      - name: Install clang-format and clang-tidy
+        run: |
+          pipx install clang-format==23.1.5
+          pipx install clang-tidy==23.1.4
       - run: ./tools/check.sh
       - uses: actions/upload-artifact@v4
         if: always()
