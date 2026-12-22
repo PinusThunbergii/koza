@@ -1,14 +1,38 @@
 # Development
 
-On Linux x86-64 install Git, Python 3, curl, tar, CMake 3.22+, Ninja, Clang with ASan/UBSan, clang-format, clang-tidy, ARM GCC, ARM binutils and ARM newlib (headers and libraries). Run `./tools/check.sh` from checkout. The first run downloads the [portable Renode release](https://github.com/renode/renode/releases/tag/v1.17.1) and checks its pinned SHA-256. For offline builds export RENODE with the absolute path to an installed executable.
-The separate USB checks also need ALSA development headers and libraries (libasound2-dev on Ubuntu). Run `./tools/check-usb.sh` to build the RAM experiments, run the host models and compile the Linux tools without hardware.
+On Linux x86-64 install Git, Python 3 (with venv), curl, tar, CMake 3.22+, Ninja, Clang with ASan/UBSan, clang-format, clang-tidy, ARM GCC, ARM binutils, ARM newlib (headers and libraries) and the ALSA development package (libasound2-dev on Ubuntu). Clone with `git clone --recursive` (or run `git submodule update --init` in an existing checkout): TinyUSB 0.21.0 is the submodule `third_party/tinyusb`. Koza's changes to it are the patches in `third_party/tinyusb-patches/`, which `cmake/tinyusb.cmake` applies to a copy in the build tree; the submodule stays clean. ## Build
 
-After editing C use `clang-format -i path/to/file.c`. The check runs formatting, static analysis, host tests, ARM linking with memory limits and the [Renode machine](https://renode.readthedocs.io/en/latest/basic/machines.html). See build/reports for JUnit and section sizes. Use `ctest --test-dir build/arm -V` for the monitor transcript. The simulator targets are koza.elf, irq_sim.elf, eq_sim.elf, eq_self_sim.elf and wait_sim.elf. The separate returning calls require a compatible external fixture. There is no device access in these tests.
+```
+cmake -B build
+cmake --build build
+```
 
-The proposed CI provider is GitHub Actions. Pushes, pull requests and manual runs archive simulator artifacts and reports. Device updates and public release publication are outside this workflow.
+The ARM toolchain is the default (`cmake/arm.cmake`). Everything lands in `build/`:
 
-## Extended simulator check
+| File | What it is |
+|---|---|
+| `koza_flash.bin`, `switch.bin` | Koza with the switch's header, and the switch for slot B: what `tools/flash.py` writes to flash ([docs/flashing.md](docs/flashing.md)) |
+| `koza_ram.bin` | The same firmware loaded into RAM by the bench (`usbval/t1_headset.py`); it never writes flash |
+| `koza.elf`, `koza_ram.elf`, `switch.elf` | The same with symbols |
 
-After building, run `python3 tools/soak.py --seed 1` for a reproducible boot or add `--seconds 600` for consecutive seeds. The budget limits when a new case may start. Each case runs in a separate Renode instance with a 90 s timeout. Keep the build unchanged during a series. Supply `--renode /path/to/renode` to override the local installation.
+The two Koza images differ only in `KOZA_STANDALONE` (started by the switch: watchdog, attempt bit, cold start) and `KOZA_SETTINGS` (settings kept in flash).
 
-Each boot schedules 32 presses, long holds and random short transitions on both edges. It checks GPIO, accepted counts, missed samples, timing and all eight ring entries after each group of eight. Inputs stay away from the 20 ms debounce boundary. The run tests repeated boots and ring wrap, not uninterrupted hardware uptime.
+Host tests and the bench client `headset_check`:
+
+```
+cmake -B build/host -DKOZA_TESTS=ON
+cmake --build build/host
+ctest --test-dir build/host
+```
+
+A host test is one C program per module in `tests/`, checked with `CHECK`, `CHECK_EQ` and `CHECK_NEAR` from `tests/check.h`: a failure prints the expression and both values, then aborts.
+
+## Check
+
+Run `./tools/check.sh` from the checkout: formatting, both builds, ctest, clang-tidy and the firmware run instruction by instruction on an emulated Cortex-M4 (`sim/analog.py`, `sim/engine.py`, `sim/headset.py`, `sim/switch.py`). The first run installs the Unicorn emulator in `build/sim-venv`.
+
+After editing C use `clang-format -i path/to/file.c`. There is no device access in these checks: the simulations model the registers, they do not prove the hardware. Hardware runs are separate (docs/journal).
+
+CI is GitHub Actions (`.github/workflows/check.yml`): it runs `./tools/check.sh`. Device updates and release publication are outside it.
+
+The lab images, probes and the Renode demo used before 2026-12-22 are in the git tag `lab-2026-12-22`; the later lab images (peek, latency, A/B, memtest, high speed, the dry and session variants) in `lab-images-2026-12-22`.

@@ -1,4 +1,5 @@
 #include "pads.h"
+#include "../../platform/bes3005/start.h"
 
 // GPIO-06. Only valid under exclusive ownership in the measured loader state.
 enum { DATA = 0, DIR = 1, MUX = 1, DOMAIN = 2, UP = 11, DOWN = 12, LEDS = 14, KEY = 16 };
@@ -7,7 +8,7 @@ static bool idle(struct t1_ports p) {
            p.pads[DOMAIN] == 0x3fu && p.pads[UP] == 0xc0u && p.pads[DOWN] == 0;
 }
 
-bool t1_restore(struct t1_ports p) {
+KOZA_START bool t1_restore(struct t1_ports p) {
     p.gpio[DATA] = 0;
     p.gpio[DIR] = 0;
     p.pads[MUX] = 0xffffffu;
@@ -17,7 +18,7 @@ bool t1_restore(struct t1_ports p) {
     return idle(p);
 }
 
-bool t1_begin(struct t1_ports p) {
+KOZA_START bool t1_begin(struct t1_ports p) {
     if (!idle(p))
         return false;
     p.pads[DOMAIN] = 0x31u;

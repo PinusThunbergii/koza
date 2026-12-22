@@ -1,46 +1,37 @@
 #!/usr/bin/env bash
+# Everything CI runs, on the computer only: no T1. Simulation and host tests.
+#   format, firmware build, host tests, clang-tidy, Unicorn simulations
 set -euo pipefail
 cd "$(dirname "$0")/.."
-root=$PWD
-renode=${RENODE:-"$root/build/tools/renode/renode"}
-if [[ ! -x "$renode" ]]; then
-    bash tools/install-renode.sh
+
+clang-format --dry-run --Werror app/*.[ch] core/*.[ch] tests/*.[ch] sim/*.c tools/*.c \
+    boards/kz-t1/*.[ch] platform/bes3005/*.[ch] platform/bes3005/usb/*.[ch] \
+    platform/bes3005/boot/*.[ch]
+
+# The firmware, as anyone builds it.
+cmake -B build > /dev/null
+cmake --build build
+python3 tools/flash_image.py --check build/koza_flash.bin
+arm-none-eabi-size build/koza.elf build/koza_ram.elf build/switch.elf
+
+# Host tests and the bench client.
+cmake -B build/host -DKOZA_TESTS=ON -DCMAKE_C_COMPILER=clang > /dev/null
+cmake --build build/host
+ctest --test-dir build/host --output-on-failure --no-tests=error --output-junit report.xml
+
+# dwc2_test.c compiles the TinyUSB driver into itself: third-party code, not tidied.
+clang-tidy -p build/host core/*.c $(ls tests/*.c | grep -v dwc2_test.c)
+arm=(--target=arm-none-eabi -mcpu=cortex-m4 -ffreestanding -Icore -Iplatform/bes3005 -Iboards/kz-t1)
+clang-tidy sim/*.c boards/kz-t1/*.c platform/bes3005/*.c -- -std=c17 "${arm[@]}"
+clang-tidy app/*.c -- -std=gnu17 -DKOZA_STANDALONE -Iplatform/bes3005/usb "${arm[@]}"
+
+# The images in the Unicorn emulator (sim/*.py).
+venv=build/sim-venv
+if [[ ! -x $venv/bin/python ]] || ! "$venv/bin/python" -c 'import unicorn' 2>/dev/null; then
+    python3 -m venv "$venv"
+    "$venv/bin/python" -m pip install --quiet unicorn==2.1.4
 fi
-out=${KOZA_BUILD_DIR:-build}
-out=$(realpath -m "$out")
-mkdir -p "$out/reports"
-files=(tools/calibration_check.c core/*.[ch] tests/*.c sim/*.c app/*.c boards/kz-t1/*.[ch] platform/cortex-m4/*.[ch] platform/bes3005/*.[ch])
-clang-format --dry-run --Werror "${files[@]}"
-for target in host arm; do
-    opts=(-DCMAKE_C_COMPILER=clang)
-    if [[ $target == arm ]]; then
-        opts=(-DCMAKE_TOOLCHAIN_FILE="$root/cmake/arm.cmake" -DRENODE:FILEPATH="$renode")
-    fi
-    dir="$out/$target"
-    cmake -G Ninja -S . -B "$dir" -DCMAKE_BUILD_TYPE=Debug "${opts[@]}"
-    cmake --build "$dir"
-    if [[ $target == host ]]; then
-        clang-tidy -p "$dir" core/*.c tests/*.c
-    else
-        clang-tidy sim/*.c app/*.c boards/kz-t1/*.c platform/cortex-m4/*.c platform/bes3005/*.c -- -std=c17 -ffreestanding -Icore -Iplatform/bes3005 -Iplatform/cortex-m4 -Iboards/kz-t1 --target=arm-none-eabi -mcpu=cortex-m4
-        for variant in LATE SOF TUNE TRACK; do
-            defines=("-DKOZA_DMA_${variant}=1")
-            if [[ $variant == TRACK ]]; then
-                defines+=(-DKOZA_DMA_TUNE=1)
-            fi
-            clang-tidy platform/bes3005/dma_silence.c -- -std=c17 -ffreestanding -Icore \
-                -Iplatform/bes3005 --target=arm-none-eabi -mcpu=cortex-m4 "${defines[@]}"
-        done
-        arm-none-eabi-objcopy -O binary -j .probe "$dir/koza.elf" "$dir/embedded.bin"
-        for call in irq eq eq_self wake wake_self; do
-            arm-none-eabi-objcopy -O binary -j .call "$dir/${call}_sim.elf" "$dir/${call}_embedded.bin"
-            cmp "$dir/$call.bin" "$dir/${call}_embedded.bin"
-        done
-        cmp "$dir/probe.bin" "$dir/embedded.bin"
-        sha256sum "$dir/probe.bin" > "$out"/reports/probe.sha256
-        (cd "$dir" && sha256sum probe.bin dma_probe.bin dma_pair.bin dma_ring.bin dma_fifo.bin dma_pressure.bin dma_silence.bin dma_pcm.bin dma_burst.bin dma_late.bin dma_sof.bin dma_tune.bin dma_track.bin dma_track441.bin interactive.bin irq.bin eq.bin eq_self.bin wake.bin wake_self.bin) > "$out/reports/images.sha256"
-        arm-none-eabi-size -A "$dir/koza.elf" | tee "$out"/reports/sections.txt
-    fi
-    ctest --test-dir "$dir" --output-on-failure --no-tests=error \
-        --output-junit "$out/reports/$target.xml"
+for sim in analog engine headset switch; do
+    "$venv/bin/python" -B "sim/$sim.py"
 done
+echo "PASS all checks (simulation and host only)"

@@ -6,3 +6,4 @@ PointerAlignment: Right
 AllowShortFunctionsOnASingleLine: None
 AllowShortIfStatementsOnASingleLine: Never
 SortIncludes: Never
+AttributeMacros: [KOZA_START]

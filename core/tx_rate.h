@@ -3,11 +3,7 @@
 #include <stdint.h>
 
 // One second of stereo transfers, two per frame. Zero rejects the measurement.
-#ifdef KOZA_TX_44100
-enum { TX_HZ = 44100, TX_MIN = 0x38800000, TX_MAX = 0x3f000000 };
-#else
 enum { TX_HZ = 48000, TX_MIN = 0x3e000000, TX_MAX = 0x44000000 };
-#endif
 enum { TX_INTERVAL_WORDS = TX_HZ / 10, TX_DELTA = (1u << 30) / TX_INTERVAL_WORDS };
 
 static inline uint32_t tx_rate_q30(uint32_t words) {

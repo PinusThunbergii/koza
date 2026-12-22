@@ -12,8 +12,24 @@ uint32_t capture_session(void);
 // Polling owner only. Copy one completed 48-sample mono block.
 // False means closed, full or invalid input. Never submit an active DMA slot.
 bool capture_submit(const int16_t samples[48]);
-#ifdef KOZA_USB_44100
-// The board consumes 44 or 45 stereo frames synchronously. NULL signals a bad packet.
-void playback_packet(const int16_t *stereo, unsigned frames);
-#endif
+// Microphone gain, see core/mic_pcm.h: 4096 is the plain conversion, 0 mutes.
+void capture_gain(uint32_t gain);
+// Mute the recording to the host while set, keeping the gain (the in-line key).
+void capture_hold(bool hold);
+// Noise reduction on the recording; off by default. CAPTURE_GATE is the
+// level gate of core/noise_gate.h, CAPTURE_SPECTRAL the spectral suppression
+// of core/spectral_ns.h. Returns false for a mode it does not have.
+enum { CAPTURE_NOISE_OFF, CAPTURE_GATE, CAPTURE_SPECTRAL, CAPTURE_NOISE_MODES };
+bool capture_noise(uint32_t mode);
+uint32_t capture_noise_mode(void);
+// Build what the noise modes need before the stream starts: the spectral
+// tables take about 40 ms. Needs the FPU on.
+void capture_init(void);
+// How often the recording stream started over inside a session, by cause;
+// each leaves a gap. 0 if never. Bits 0-3 USB fell a whole ring behind the
+// DMA and then took packets again (overrun), 4-7 the DMA block counter read invalid, 8-11 the RX
+// rate step was refused, 12-13 the suppression fell behind taking blocks in, 14-15 the DMA reached
+// a block before its suppressed words were written back. Each count is capped at its field's
+// maximum.
+uint32_t capture_restarts(void);
 #endif

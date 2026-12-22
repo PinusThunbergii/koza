@@ -1,268 +1,178 @@
+# Firmware (default):  cmake -B build && cmake --build build
+#   build/koza_flash.bin and build/switch.bin  for flash (koza_flash.py on the bench)
+#   build/koza_ram.bin                         RAM image for the bench, nothing written to flash
+#   build/koza.elf, koza_ram.elf, switch.elf   the same with symbols
+# Host tests and the bench client:  cmake -B build/host -DKOZA_TESTS=ON
+#   cmake --build build/host && ctest --test-dir build/host
 cmake_minimum_required(VERSION 3.22)
+option(KOZA_TESTS "Build the host tests and the bench client instead of the firmware" OFF)
+if(NOT KOZA_TESTS AND NOT CMAKE_TOOLCHAIN_FILE)
+    set(CMAKE_TOOLCHAIN_FILE ${CMAKE_CURRENT_SOURCE_DIR}/cmake/arm.cmake)
+endif()
 project(koza LANGUAGES C)
 set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
-enable_testing()
-add_compile_options($<$<COMPILE_LANGUAGE:C>:-Wall>
-    -Wextra -Werror -Wconversion -Wshadow -Wstrict-prototypes -Wmissing-prototypes -Wvla)
+add_compile_options(-Wall -Wextra -Werror -Wconversion -Wshadow -Wstrict-prototypes
+    -Wmissing-prototypes -Wvla)
 include_directories(core)
-set(common core/button.c)
+include(cmake/tinyusb.cmake)
+koza_tinyusb(tinyusb_dir)
+set(tusb ${tinyusb_dir}/src)
+set(dwc2 ${tusb}/portable/synopsys/dwc2)
+set(usb platform/bes3005/usb)
+# The USB modes of the firmware (tusb_config.h).
+set(usb_modes KOZA_BES3005)
 
-if(CMAKE_CROSSCOMPILING)
-    enable_language(ASM)
-    function(dma_image name source layout)
-        set(script ${CMAKE_CURRENT_SOURCE_DIR}/platform/bes3005/${layout}.ld)
-        add_executable(${name}.elf platform/bes3005/${source}.c)
-        target_compile_options(${name}.elf PRIVATE -Os -ffreestanding -fno-stack-protector -fstack-usage)
-        target_link_options(${name}.elf PRIVATE -nostdlib -T${script} -Wl,--fatal-warnings)
-        set_property(TARGET ${name}.elf PROPERTY LINK_DEPENDS ${script})
-        add_custom_command(OUTPUT ${name}.bin
-            COMMAND ${CMAKE_OBJCOPY} -O binary -j .text $<TARGET_FILE:${name}.elf> ${name}.bin
-            DEPENDS ${name}.elf VERBATIM)
-        add_custom_target(${name}_bytes ALL DEPENDS ${name}.bin)
-    endfunction()
-    dma_image(dma_probe dma_probe dma_probe)
-    dma_image(dma_pair dma_pair dma_pair)
-    dma_image(dma_fifo dma_fifo dma_fifo)
-    dma_image(dma_pressure dma_pressure dma_pressure)
-    dma_image(dma_silence dma_silence dma_silence)
-    dma_image(output_probe output_probe output_probe)
-    target_sources(output_probe.elf PRIVATE core/pcm.c core/output.c core/dac.c sim/bridge_audio.c)
-    target_link_options(output_probe.elf PRIVATE -Wl,--wrap=pcm_receive,--wrap=pcm_render)
-    dma_image(dma_pcm dma_pcm dma_pcm)
-    dma_image(dma_burst dma_pcm dma_pcm)
-    target_compile_definitions(dma_burst.elf PRIVATE KOZA_DMA_BURST=1)
-    target_sources(dma_pcm.elf PRIVATE core/pcm.c)
-    target_compile_options(dma_pcm.elf PRIVATE -ffunction-sections)
-    target_link_options(dma_pcm.elf PRIVATE -Wl,--gc-sections)
-    dma_image(dma_late dma_silence dma_silence)
-    target_compile_definitions(dma_late.elf PRIVATE KOZA_DMA_LATE=1)
-    dma_image(dma_sof dma_silence dma_silence)
-    target_compile_definitions(dma_sof.elf PRIVATE KOZA_DMA_SOF=1)
-    dma_image(dma_tune dma_silence dma_tune)
-    target_compile_definitions(dma_tune.elf PRIVATE KOZA_DMA_TUNE=1)
-    dma_image(dma_track441 dma_silence dma_tune)
-    target_compile_definitions(dma_track441.elf PRIVATE KOZA_DMA_TUNE=1 KOZA_DMA_TRACK=1 KOZA_TX_44100=1)
-    dma_image(dma_track dma_silence dma_tune)
-    target_compile_definitions(dma_track.elf PRIVATE KOZA_DMA_TUNE=1 KOZA_DMA_TRACK=1)
-    dma_image(dma_ring dma_pair dma_pair)
-    target_compile_definitions(dma_ring.elf PRIVATE KOZA_DMA_RING=1)
-    add_library(calibration_arm OBJECT boards/kz-t1/calibration.c)
-    target_compile_options(calibration_arm PRIVATE -Os -ffreestanding -fstack-usage)
-    add_library(pcm_arm OBJECT core/eq_demo.c core/equalizer.c core/pcm.c core/cadence.c core/output.c core/dac.c core/muted.c core/tone.c)
-    target_compile_options(pcm_arm PRIVATE -Os -ffreestanding -fstack-usage)
-    set(linker ${CMAKE_CURRENT_SOURCE_DIR}/platform/bes3005/ram.ld)
-    add_executable(koza.elf platform/cortex-m4/start.S app/main.c ${common}
-        platform/cortex-m4/timer.c boards/kz-t1/io.c)
-    target_include_directories(koza.elf PRIVATE platform/cortex-m4 boards/kz-t1)
-    target_compile_options(koza.elf PRIVATE -ffreestanding -fno-builtin -fstack-usage
-        -ffunction-sections -fdata-sections)
-    target_link_options(koza.elf PRIVATE -nostdlib -T${linker}
-        -Wl,-Map=koza.map,--gc-sections,--print-memory-usage,--fatal-warnings)
-    set_property(TARGET koza.elf PROPERTY LINK_DEPENDS ${linker})
-    # The same callable Thumb bytes are used by the simulator and the lab fixture.
-    add_executable(probe.elf app/probe.c)
-    target_compile_options(probe.elf PRIVATE -Os -ffreestanding -fno-stack-protector -fstack-usage)
-    target_link_options(probe.elf PRIVATE -nostdlib -Wl,-Ttext=0x20006000,-e,koza_probe,-Map=probe.map)
-    add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/probe.bin
-        COMMAND ${CMAKE_OBJCOPY} -O binary -j .text $<TARGET_FILE:probe.elf> probe.bin
-        DEPENDS probe.elf VERBATIM)
-    add_custom_target(probe_bytes ALL DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/probe.bin)
-    add_dependencies(koza.elf probe_bytes)
-    set_property(SOURCE platform/cortex-m4/start.S PROPERTY OBJECT_DEPENDS
-        ${CMAKE_CURRENT_BINARY_DIR}/probe.bin)
-    set(call_script ${CMAKE_CURRENT_SOURCE_DIR}/platform/bes3005/interactive.ld)
-    add_executable(interactive.elf app/interactive.c ${common} boards/kz-t1/io.c boards/kz-t1/pads.c)
-    target_include_directories(interactive.elf PRIVATE boards/kz-t1 platform/bes3005)
-    target_compile_options(interactive.elf PRIVATE -Os -ffreestanding -fstack-usage -ffunction-sections)
-    target_link_options(interactive.elf PRIVATE -nostdlib -T${call_script} -Wl,--gc-sections,--fatal-warnings)
-    set_property(TARGET interactive.elf PROPERTY LINK_DEPENDS ${call_script})
-    add_custom_command(OUTPUT interactive.bin
-        COMMAND ${CMAKE_OBJCOPY} -O binary -j .text $<TARGET_FILE:interactive.elf> interactive.bin
-        DEPENDS interactive.elf VERBATIM)
-    add_custom_target(interactive_bytes ALL DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/interactive.bin)
-    set(irq_script ${CMAKE_CURRENT_SOURCE_DIR}/platform/bes3005/irq.ld)
-    set(irq_sim_script ${CMAKE_CURRENT_SOURCE_DIR}/sim/irq.ld)
-    function(add_returning_irq name)
-        add_executable(${name}.elf platform/cortex-m4/irq_call.S platform/bes3005/irq_window.c
-            platform/cortex-m4/timer.c ${ARGN})
-        target_include_directories(${name}.elf PRIVATE platform/bes3005 platform/cortex-m4)
-        target_compile_definitions(${name}.elf PRIVATE KOZA_SYSTICK_HZ=80000000u)
-        target_compile_options(${name}.elf PRIVATE -Os -ffreestanding -fstack-usage -ffunction-sections)
-        target_link_options(${name}.elf PRIVATE -nostdlib -T${irq_script}
-            -Wl,--gc-sections,--fatal-warnings,-Map=${name}.map)
-        set_property(TARGET ${name}.elf PROPERTY LINK_DEPENDS ${irq_script})
-        add_custom_command(OUTPUT ${name}.bin
-            COMMAND ${CMAKE_OBJCOPY} -O binary -j .text -j .workspace $<TARGET_FILE:${name}.elf> ${name}.bin
-            DEPENDS ${name}.elf VERBATIM)
-        add_custom_target(${name}_bytes ALL DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/${name}.bin)
-        add_executable(${name}_sim.elf sim/irq.S)
-        target_compile_definitions(${name}_sim.elf PRIVATE CALL_IMAGE="${name}.bin")
-        target_link_options(${name}_sim.elf PRIVATE -nostdlib -T${irq_sim_script})
-        set_property(TARGET ${name}_sim.elf PROPERTY LINK_DEPENDS ${irq_sim_script})
-        set_property(SOURCE sim/irq.S APPEND PROPERTY OBJECT_DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/${name}.bin)
-    endfunction()
-    add_returning_irq(irq)
-    add_returning_irq(eq boards/kz-t1/eq_irq.c boards/kz-t1/io.c ${common})
-    target_include_directories(eq.elf PRIVATE boards/kz-t1)
-    target_compile_definitions(eq.elf PRIVATE KOZA_EQ_IRQ)
-    add_returning_irq(eq_self boards/kz-t1/eq_irq.c boards/kz-t1/io.c ${common})
-    target_include_directories(eq_self.elf PRIVATE boards/kz-t1)
-    target_compile_definitions(eq_self.elf PRIVATE KOZA_EQ_IRQ KOZA_EQ_SELFTEST)
-    target_compile_options(eq_self.elf PRIVATE -flto)
-    target_link_options(eq_self.elf PRIVATE -flto -Wl,-u,irq_window)
-    foreach(target wake wake_self)
-        add_returning_irq(${target} boards/kz-t1/eq_irq.c)
-        target_include_directories(${target}.elf PRIVATE boards/kz-t1)
-        target_compile_definitions(${target}.elf PRIVATE KOZA_EQ_IRQ KOZA_EQ_WAKE KOZA_TICK_MS=100u)
-        target_compile_options(${target}.elf PRIVATE -flto)
-        target_link_options(${target}.elf PRIVATE -flto -Wl,-u,irq_window)
-    endforeach()
-    target_compile_definitions(wake_self.elf PRIVATE KOZA_WAKE_STIMULUS)
-    add_executable(wait_sim.elf platform/cortex-m4/start.S sim/wait.c platform/cortex-m4/timer.c)
-    target_include_directories(wait_sim.elf PRIVATE platform/cortex-m4)
-    target_compile_options(wait_sim.elf PRIVATE -ffreestanding -fno-builtin)
-    target_link_options(wait_sim.elf PRIVATE -nostdlib -T${linker})
-    set_property(TARGET wait_sim.elf PROPERTY LINK_DEPENDS ${linker})
-    add_dependencies(wait_sim.elf probe_bytes)
-    find_program(RENODE renode REQUIRED)
-    find_package(Python3 REQUIRED COMPONENTS Interpreter)
-    add_test(NAME renode COMMAND ${Python3_EXECUTABLE}
-        ${CMAKE_CURRENT_SOURCE_DIR}/tools/sim.py ${RENODE} $<TARGET_FILE:koza.elf>)
-    add_test(NAME irq_window COMMAND ${Python3_EXECUTABLE}
-        ${CMAKE_CURRENT_SOURCE_DIR}/tools/irq_sim.py ${RENODE} $<TARGET_FILE:irq_sim.elf>)
-    add_test(NAME eq_self COMMAND ${Python3_EXECUTABLE}
-        ${CMAKE_CURRENT_SOURCE_DIR}/tools/eq_sim.py ${RENODE} $<TARGET_FILE:eq_self_sim.elf>)
-    add_test(NAME eq_irq COMMAND ${Python3_EXECUTABLE}
-        ${CMAKE_CURRENT_SOURCE_DIR}/tools/eq_sim.py ${RENODE} $<TARGET_FILE:eq_sim.elf>)
-    set_tests_properties(eq_irq eq_self PROPERTIES TIMEOUT 75)
-    foreach(mode edge timeout)
-        add_test(NAME wake_${mode} COMMAND ${Python3_EXECUTABLE}
-            ${CMAKE_CURRENT_SOURCE_DIR}/tools/wake_sim.py ${RENODE} $<TARGET_FILE:wake_sim.elf> ${mode})
-    endforeach()
-    add_test(NAME wake_self COMMAND ${Python3_EXECUTABLE}
-        ${CMAKE_CURRENT_SOURCE_DIR}/tools/wake_sim.py ${RENODE} $<TARGET_FILE:wake_self_sim.elf> edge)
-    set_tests_properties(wake_timeout wake_edge wake_self PROPERTIES TIMEOUT 75)
-    add_test(NAME wait_race COMMAND ${Python3_EXECUTABLE}
-        ${CMAKE_CURRENT_SOURCE_DIR}/tools/wait_sim.py ${RENODE} $<TARGET_FILE:wait_sim.elf>)
-    set_tests_properties(renode irq_window wait_race PROPERTIES TIMEOUT 45)
-else()
+if(KOZA_TESTS)
+    enable_testing()
+    set(common core/button.c)
     add_executable(core_test tests/core_test.c ${common} boards/kz-t1/pads.c)
     target_include_directories(core_test PRIVATE boards/kz-t1)
-    add_executable(echo_probe_test tests/echo_probe_test.c)
-    add_executable(echo48_test tests/echo48_test.c)
-    add_executable(monitor_delay_test tests/monitor_delay_test.c core/monitor_delay.c)
-    add_test(NAME monitor_delay COMMAND monitor_delay_test)
-    add_executable(quality_fast_test tests/monitor_quality_test.c)
-    target_compile_definitions(quality_fast_test PRIVATE KOZA_MONITOR_FAST)
-    target_link_libraries(quality_fast_test PRIVATE m)
-    add_test(NAME quality_fast COMMAND quality_fast_test)
-    foreach(profile smooth half)
-        add_executable(monitor_${profile}_test tests/monitor_smooth_test.c)
-        add_executable(quality_${profile}_test tests/monitor_quality_test.c)
-        target_link_libraries(quality_${profile}_test PRIVATE m)
-        add_executable(timing_${profile}_test tests/monitor_timing_test.c)
-        add_executable(stress_${profile}_test tests/monitor_stress_test.c)
-        foreach(part monitor timing stress quality)
-            target_compile_definitions(${part}_${profile}_test PRIVATE KOZA_MONITOR_SMOOTH)
-            if(profile STREQUAL "half")
-                target_compile_definitions(${part}_${profile}_test PRIVATE KOZA_MONITOR_HALF)
-            endif()
-            add_test(NAME ${part}_${profile} COMMAND ${part}_${profile}_test)
-        endforeach()
-    endforeach()
-    foreach(profile pause release)
-        add_executable(${profile}_test tests/monitor_pause_test.c)
-        target_compile_definitions(${profile}_test PRIVATE KOZA_MONITOR_SMOOTH KOZA_MONITOR_HALF KOZA_MONITOR_TONE_NOISE)
-        if(profile STREQUAL "release")
-            target_compile_definitions(release_test PRIVATE KOZA_MONITOR_SHORT_RELEASE)
-        endif()
-        target_link_libraries(${profile}_test PRIVATE m)
-        add_test(NAME ${profile} COMMAND ${profile}_test)
-    endforeach()
-    foreach(profile original fit noise)
-        add_executable(sweep_${profile}_test tests/tone_noise_test.c)
-        target_compile_definitions(sweep_${profile}_test PRIVATE KOZA_MONITOR_SMOOTH KOZA_MONITOR_HALF)
-        if(profile STREQUAL "fit")
-            target_compile_definitions(sweep_${profile}_test PRIVATE KOZA_MONITOR_TONE_TRIAL)
-        elseif(profile STREQUAL "noise")
-            target_compile_definitions(sweep_${profile}_test PRIVATE KOZA_MONITOR_TONE_NOISE)
-        endif()
-        target_link_libraries(sweep_${profile}_test PRIVATE m)
-        add_test(NAME sweep_${profile} COMMAND sweep_${profile}_test)
-    endforeach()
-    add_executable(tone_noise_test tests/tone_fit_test.c)
-    target_compile_definitions(tone_noise_test PRIVATE KOZA_MONITOR_SMOOTH KOZA_MONITOR_HALF KOZA_MONITOR_TONE_TRIAL KOZA_MONITOR_TONE_NOISE)
-    target_link_libraries(tone_noise_test PRIVATE m)
-    add_test(NAME tone_noise COMMAND tone_noise_test)
-    add_executable(tone_fit_test tests/tone_fit_test.c)
-    target_compile_definitions(tone_fit_test PRIVATE KOZA_MONITOR_SMOOTH KOZA_MONITOR_HALF KOZA_MONITOR_TONE_TRIAL)
-    target_link_libraries(tone_fit_test PRIVATE m)
-    add_test(NAME tone_fit COMMAND tone_fit_test)
-    add_executable(monitor_cable_test tests/monitor_cable_test.c)
-    target_compile_definitions(monitor_cable_test PRIVATE KOZA_MONITOR_CABLE)
-    target_link_libraries(monitor_cable_test PRIVATE m)
-    add_executable(monitor_fast_test tests/monitor_cable_test.c)
-    target_link_libraries(monitor_fast_test PRIVATE m)
-    target_compile_definitions(monitor_fast_test PRIVATE KOZA_MONITOR_FAST)
-    add_executable(monitor_live_test tests/monitor_live_test.c)
-    target_link_libraries(monitor_live_test PRIVATE m)
-    add_executable(monitor_level_test tests/monitor_level_test.c)
-    target_link_libraries(monitor_level_test PRIVATE m)
-    add_executable(monitor_test tests/monitor_test.c)
-    add_executable(transparency_test tests/transparency_test.c)
-    add_executable(pcm_test tests/pcm_test.c core/pcm.c)
-    add_executable(eq_demo_test tests/eq_demo_test.c core/eq_demo.c)
-    add_executable(continuity_test tests/continuity_test.c core/continuity.c)
+    add_executable(volume_test tests/volume_test.c core/volume.c)
+    add_executable(mic_pcm_test tests/mic_pcm_test.c)
+    add_executable(flash_image_test tests/flash_image_test.c core/flash_image.c)
+    add_executable(flash_area_test tests/flash_area_test.c)
+    target_include_directories(flash_area_test PRIVATE platform/bes3005)
+    add_executable(settings_test tests/settings_test.c core/settings.c core/flash_image.c)
+    add_executable(mic_key_test tests/mic_key_test.c core/mic_key.c)
+    add_executable(sidetone_guard_test tests/sidetone_guard_test.c core/sidetone_guard.c)
+    add_executable(noise_gate_test tests/noise_gate_test.c core/noise_gate.c)
+    target_link_libraries(noise_gate_test PRIVATE m)
+    add_executable(rfft_test tests/rfft_test.c core/rfft.c)
+    target_link_libraries(rfft_test PRIVATE m)
+    add_executable(spectral_ns_test tests/spectral_ns_test.c core/spectral_ns.c core/rfft.c)
+    target_link_libraries(spectral_ns_test PRIVATE m)
+    target_link_libraries(mic_key_test PRIVATE m)
+    add_executable(mic_filter_test tests/mic_filter_test.c core/mic_filter.c)
+    target_link_libraries(mic_filter_test PRIVATE m)
     add_executable(equalizer_test tests/equalizer_test.c core/equalizer.c core/button.c core/gesture.c)
-    add_executable(output_test tests/output_test.c core/output.c core/dac.c)
-    add_executable(muted_test tests/muted_test.c core/muted.c core/pcm.c core/output.c)
-    add_executable(tone_test tests/tone_test.c core/tone.c core/output.c core/dac.c)
-    target_link_libraries(tone_test PRIVATE m)
-    add_executable(cadence_test tests/cadence_test.c core/pcm.c core/cadence.c)
     add_executable(tx_rate_test tests/tx_rate_test.c)
-    add_executable(tx_rate441_test tests/tx_rate_test.c)
-    target_compile_definitions(tx_rate441_test PRIVATE KOZA_TX_44100=1)
     add_executable(calibration_check tools/calibration_check.c boards/kz-t1/calibration.c)
     add_executable(calibration_test tests/calibration_test.c boards/kz-t1/calibration.c)
     target_include_directories(calibration_check PRIVATE boards/kz-t1)
     target_include_directories(calibration_test PRIVATE boards/kz-t1)
     foreach(test_target
-        pause_test release_test sweep_original_test sweep_fit_test sweep_noise_test tone_noise_test
-        tone_fit_test quality_fast_test quality_smooth_test quality_half_test
-        monitor_delay_test timing_smooth_test timing_half_test stress_smooth_test stress_half_test
-        monitor_half_test monitor_smooth_test monitor_cable_test monitor_fast_test monitor_live_test
-        monitor_level_test echo48_test echo_probe_test monitor_test transparency_test continuity_test
-        eq_demo_test equalizer_test core_test pcm_test output_test muted_test tone_test cadence_test
-        tx_rate_test tx_rate441_test calibration_test)
+        equalizer_test core_test volume_test mic_pcm_test mic_filter_test flash_image_test flash_area_test settings_test mic_key_test sidetone_guard_test noise_gate_test rfft_test spectral_ns_test
+        tx_rate_test calibration_test)
         target_compile_options(${test_target} PRIVATE -fsanitize=address,undefined
             -fno-sanitize-recover=all -fno-omit-frame-pointer -UNDEBUG)
         target_link_options(${test_target} PRIVATE -fsanitize=address,undefined)
     endforeach()
     add_test(NAME core COMMAND core_test)
-    add_test(NAME echo_probe COMMAND echo_probe_test)
-    add_test(NAME echo48 COMMAND echo48_test)
-    add_test(NAME monitor_cable COMMAND monitor_cable_test)
-    add_test(NAME monitor_fast COMMAND monitor_fast_test)
-    add_test(NAME monitor_live COMMAND monitor_live_test)
-    add_test(NAME monitor_level COMMAND monitor_level_test)
-    add_test(NAME monitor COMMAND monitor_test)
-    add_test(NAME transparency COMMAND transparency_test)
-    add_test(NAME pcm COMMAND pcm_test)
-    add_test(NAME eq_demo COMMAND eq_demo_test)
-    add_test(NAME continuity COMMAND continuity_test)
+    add_test(NAME volume COMMAND volume_test)
+    add_test(NAME mic_pcm COMMAND mic_pcm_test)
+    add_test(NAME mic_filter COMMAND mic_filter_test)
+    add_test(NAME flash_image COMMAND flash_image_test)
+    add_test(NAME flash_area COMMAND flash_area_test)
+    add_test(NAME settings COMMAND settings_test)
+    add_test(NAME mic_key COMMAND mic_key_test)
+    add_test(NAME sidetone_guard COMMAND sidetone_guard_test)
+    add_test(NAME noise_gate COMMAND noise_gate_test)
+    add_test(NAME rfft COMMAND rfft_test)
+    add_test(NAME spectral_ns COMMAND spectral_ns_test)
     add_test(NAME equalizer COMMAND equalizer_test)
-    add_test(NAME output COMMAND output_test)
-    add_test(NAME muted COMMAND muted_test)
-    add_test(NAME tone COMMAND tone_test)
-    add_test(NAME cadence COMMAND cadence_test)
     add_test(NAME tx_rate COMMAND tx_rate_test)
-    add_test(NAME tx_rate441 COMMAND tx_rate441_test)
     add_test(NAME calibration COMMAND calibration_test)
-    find_package(Python3 REQUIRED COMPONENTS Interpreter)
-    add_test(NAME koza_profile COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/koza_profile_test.py)
-    add_test(NAME continuity_trace COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/continuity_trace_test.py)
-    add_test(NAME output_trace COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/output_trace_test.py)
+
+    # The capture path on the host, with the board side as a model.
+    add_executable(capture_hw_test tests/capture_hw_test.c ${usb}/capture_pcm.c core/noise_gate.c
+        core/spectral_ns.c core/rfft.c)
+    target_include_directories(capture_hw_test PRIVATE ${usb})
+    target_link_libraries(capture_hw_test PRIVATE m)
+    target_compile_options(capture_hw_test PRIVATE -Wno-conversion) # floating point and enums
+    add_test(NAME capture_hw COMMAND capture_hw_test)
+    # The DWC2 driver's controller profile against a register fixture.
+    add_executable(dwc2_test tests/dwc2_test.c)
+    set_target_properties(dwc2_test PROPERTIES C_EXTENSIONS ON)
+    target_include_directories(dwc2_test PRIVATE ${usb} ${tusb} ${dwc2})
+    target_compile_definitions(dwc2_test PRIVATE ${usb_modes} KOZA_USB_HOST_TEST)
+    # Only the profile is linked; the driver's hooks stay unresolved.
+    target_compile_options(dwc2_test PRIVATE -w -ffunction-sections -fdata-sections)
+    target_link_options(dwc2_test PRIVATE -Wl,--gc-sections)
+    add_test(NAME dwc2 COMMAND dwc2_test)
+    foreach(test_target capture_hw_test dwc2_test)
+        target_compile_options(${test_target} PRIVATE -fsanitize=address,undefined
+            -fno-sanitize-recover=all -fno-omit-frame-pointer -UNDEBUG)
+        target_link_options(${test_target} PRIVATE -fsanitize=address,undefined)
+    endforeach()
+    # The bench client: plays and records on the Koza ALSA card.
+    add_executable(headset_check tools/headset_check.c)
+    target_link_libraries(headset_check PRIVATE asound m)
+    target_compile_options(headset_check PRIVATE -Wno-conversion)
+    add_test(NAME headset_check COMMAND headset_check --self-test)
+    return()
 endif()
+
+# TinyUSB; its own warnings stay out of -Werror.
+set(tusb_sources ${tusb}/tusb.c ${tusb}/device/usbd.c ${tusb}/common/tusb_fifo.c
+    ${tusb}/class/audio/audio_device.c ${tusb}/class/hid/hid_device.c ${dwc2}/dwc2_common.c
+    ${dwc2}/dcd_dwc2.c)
+set_source_files_properties(${tusb_sources} PROPERTIES COMPILE_OPTIONS "-w")
+
+# The spectral suppression runs on the FPU (FPv4-SP, docs/hardware.md);
+# softfp keeps the soft-float calling convention of the rest.
+set_source_files_properties(core/spectral_ns.c core/rfft.c PROPERTIES COMPILE_OPTIONS
+    "-mfloat-abi=softfp;-mfpu=fpv4-sp-d16;-O2")
+
+# The linker scripts take their addresses from platform/bes3005/memory_map.h.
+function(linker_script name source)
+    set(out ${CMAKE_CURRENT_BINARY_DIR}/${name}.ld)
+    add_custom_command(OUTPUT ${out}
+        COMMAND ${CMAKE_C_COMPILER} -E -P -x c -I${CMAKE_CURRENT_SOURCE_DIR}/platform/bes3005
+            ${CMAKE_CURRENT_SOURCE_DIR}/${source} -o ${out}
+        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/${source}
+            ${CMAKE_CURRENT_SOURCE_DIR}/platform/bes3005/memory_map.h VERBATIM)
+    add_custom_target(${name}_ld DEPENDS ${out})
+endfunction()
+linker_script(headset ${usb}/headset.lds)
+linker_script(switch platform/bes3005/boot/switch.lds)
+
+# An ELF and its raw .bin, built by default.
+function(firmware name script)
+    target_link_options(${name}.elf PRIVATE -nostdlib -T${CMAKE_CURRENT_BINARY_DIR}/${script}.ld
+        -Wl,--gc-sections)
+    set_property(TARGET ${name}.elf PROPERTY LINK_DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/${script}.ld)
+    add_dependencies(${name}.elf ${script}_ld)
+    add_custom_command(OUTPUT ${name}.bin
+        COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:${name}.elf> ${name}.bin
+        DEPENDS ${name}.elf VERBATIM)
+    add_custom_target(${name}_bin ALL DEPENDS ${name}.bin)
+endfunction()
+
+# koza-headset. koza: started from flash by the switch, with stored
+# settings. koza_ram: loaded into RAM by the bench; it never writes flash.
+function(koza_image name)
+    add_executable(${name}.elf app/main.c app/standalone.c app/loader_entry.c ${usb}/headset.c ${usb}/port.c
+        ${usb}/duplex.c ${usb}/capture_pcm.c ${usb}/speaker.c ${usb}/audio_clock.c ${usb}/update.c
+        core/volume.c core/button.c core/gesture.c core/equalizer.c core/mic_filter.c
+        core/settings.c core/flash_image.c core/mic_key.c core/sidetone_guard.c core/noise_gate.c
+        core/spectral_ns.c core/rfft.c platform/bes3005/flash.c
+        boards/kz-t1/pads.c boards/kz-t1/io.c boards/kz-t1/analog.c boards/kz-t1/dre.c
+        boards/kz-t1/calibration.c platform/bes3005/engine.c platform/bes3005/ispi.c
+        ${tusb_sources})
+    set_target_properties(${name}.elf PROPERTIES C_EXTENSIONS ON)
+    target_include_directories(${name}.elf PRIVATE ${usb} ${tusb} ${dwc2} core boards/kz-t1)
+    target_compile_definitions(${name}.elf PRIVATE ${usb_modes} ${ARGN})
+    target_compile_options(${name}.elf PRIVATE -Os -ffreestanding -ffunction-sections
+        -fdata-sections)
+    target_link_libraries(${name}.elf PRIVATE c gcc)
+    firmware(${name} headset)
+endfunction()
+koza_image(koza KOZA_STANDALONE KOZA_SETTINGS)
+koza_image(koza_ram)
+
+# The flash switch for slot B (docs/standalone-boot.md).
+add_executable(switch.elf platform/bes3005/boot/switch.c core/flash_image.c)
+target_compile_options(switch.elf PRIVATE -Os -ffreestanding -ffunction-sections
+    -fdata-sections -fno-stack-protector)
+firmware(switch switch)
+
+# koza.bin with the header the switch checks. Nothing here writes flash.
+add_custom_command(OUTPUT koza_flash.bin
+    COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/tools/flash_image.py
+        $<TARGET_FILE:koza.elf> koza.bin koza_flash.bin
+    DEPENDS koza_bin ${CMAKE_CURRENT_BINARY_DIR}/koza.bin
+        ${CMAKE_CURRENT_SOURCE_DIR}/tools/flash_image.py VERBATIM)
+add_custom_target(koza_flash_bin ALL DEPENDS koza_flash.bin)
