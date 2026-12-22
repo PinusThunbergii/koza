@@ -1,0 +1,8 @@
+# Access to T1 for tools/flash.py and tools/koza_ctl.py, for the user at the
+# local seat (uaccess). Copy to /etc/udev/rules.d/, then
+#   sudo udevadm control --reload && sudo udevadm trigger
+# Koza: its HID node (settings, flash writes).
+KERNEL=="hidraw*", ATTRS{idVendor}=="cafe", ATTRS{idProduct}=="4b5c", TAG+="uaccess"
+# Stock firmware (request to enter the loader) and the chip's download loader.
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="be57", ATTR{idProduct}=="0238", TAG+="uaccess"
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="be57", ATTR{idProduct}=="0101", TAG+="uaccess"

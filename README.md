@@ -1,21 +1,115 @@
 # Koza
 
-Reading the code for the first time: [docs/code-tour.md](docs/code-tour.md) (route, entry point, memory map).
+Koza is an independent USB audio firmware for BES3005 devices. The first
+target is the KZ Acoustics T1 headset. It builds without the BES SDK or any
+private research material.
 
-Koza is an independent USB audio firmware for BES3005 devices. The first target is the KZ Acoustics T1 headset.
-
-Builds work without the BES SDK or access to private research materials.
-
-See the [project roadmap](ROADMAP.md) for milestones and acceptance criteria, and [how audio travels from USB to the headphone drivers](docs/playback-path.md) for the playback diagrams.
+Reading the code for the first time: [docs/code-tour.md](docs/code-tour.md)
+(route, entry point, memory map).
 
 ## Status
 
-Koza runs on T1 as a USB headset: 48 kHz 16-bit stereo playback and mono capture, the codec sidetone (transparency, four levels), the T1 key and the in-line key with media gestures, EQ presets, a mains hum filter, noise reduction (a level gate, or spectral suppression by default), and settings kept in flash. It starts from flash at power-up through a switch in slot B; the stock firmware stays in slot A and starts when the key is held at power-up or when Koza fails ([docs/standalone-boot.md](docs/standalone-boot.md)). The same images also run from RAM through the bench. Keys and LED: [docs/controls.md](docs/controls.md). See [what the firmware does](docs/firmware.md) and [what is known about the hardware](docs/hardware.md).
+Koza runs on T1 as a USB headset, started from flash at power-up:
+
+- 48 kHz 16-bit stereo playback and mono capture over USB full speed;
+- transparency (the codec sidetone) in four levels, with a howl guard;
+- three EQ presets, a mains hum filter, and noise reduction of the
+  recording (spectral suppression by default, or a level gate);
+- the T1 key (tap: preset, hold: transparency) and the in-line key on the
+  cable (tap: Play/Pause, hold: Next Track); the LED shows the level and,
+  for 1 s after a change, the preset ([docs/controls.md](docs/controls.md));
+- settings kept in flash; updates over USB without opening the headset.
+
+The stock firmware stays in flash as a fallback. It starts when the T1 key
+is held at power-up, or by itself when Koza fails to start
+([docs/standalone-boot.md](docs/standalone-boot.md)).
+
+Checked on one T1 only, under Linux, plus a short check on Android. More in
+[what the firmware does](docs/firmware.md), [what is known about the
+hardware](docs/hardware.md) and the [roadmap](ROADMAP.md).
+
+## Quick start
+
+Linux x86-64. Tools: Git, Python 3, CMake 3.22+, Ninja, Clang, ARM GCC with
+newlib; the full list is in [CONTRIBUTING.md](CONTRIBUTING.md). `flash.py`
+needs only the Python standard library.
+
+### 1. Build
+
+```
+git clone --recursive https://github.com/PinusThunbergii/koza
+cd koza
+cmake -B build && cmake --build build
+```
+
+This gives `build/koza_flash.bin` (the image for flash), `build/switch.bin`
+(the small start code, written once) and `build/koza_ram.bin` (the same
+firmware run from RAM, used for installing and for trials).
+
+To check everything that runs without a headset (formatting, host tests,
+clang-tidy, the firmware on an emulated Cortex-M4), run `./tools/check.sh`.
+CI runs the same command.
+
+### 2. Access to the device
+
+The tools talk to T1 through hidraw and USB device nodes. Allow it for your
+user once:
+
+```
+sudo cp tools/70-koza.rules /etc/udev/rules.d/
+sudo udevadm control --reload && sudo udevadm trigger
+```
+
+Then reconnect T1.
+
+### 3. First install
+
+T1 runs the stock firmware (`lsusb` shows `be57:0238`).
+
+```
+python3 tools/flash.py ram           # optional trial: Koza from RAM, nothing written
+python3 tools/flash.py install --yes
+```
+
+`install` asks the stock firmware to restart into the chip's download
+loader, starts `koza_ram` from RAM, writes the switch, the image and the
+slot B marker, reads each back, and restarts T1. Koza then appears as
+`cafe:4b5c`, Koza Duplex.
+
+What `install` changes, and how to go back:
+
+- The second stock copy (firmware B at 0x2e000) is overwritten by the switch.
+  Firmware A stays and remains the fallback. If you want the second copy,
+  make a flash dump before the first install.
+- Stock without Koza: hold the T1 key while plugging in, or run
+  `python3 tools/flash.py boot-stock --yes`. The second one makes stock start
+  at every power-up again; Koza stays in flash, unused, until the next
+  `install`.
+
+### 4. Updates
+
+With Koza running from flash:
+
+```
+git pull && cmake --build build
+python3 tools/flash.py status        # what runs, both image slots, the switch
+python3 tools/flash.py update --yes
+```
+
+`update` writes the new image into the image slot that does not hold the
+newest one, header last, and restarts T1. If the new image is broken or the
+write breaks off, the previous image starts. The switch and the marker are
+not touched; `install` is needed again only to repair them.
+
+Settings and the keys from the host: `python3 tools/koza_ctl.py`
+([docs/controls.md](docs/controls.md)). Details of flashing and the flash
+layout: [docs/flashing.md](docs/flashing.md).
 
 ## Working in the repository
 
-- Build: `cmake -B build && cmake --build build` gives `build/koza_flash.bin`, `build/switch.bin` (flash) and `build/koza_ram.bin` (bench, RAM). Details in [CONTRIBUTING.md](CONTRIBUTING.md).
-- Flash: `python3 tools/flash.py update --yes` through a running Koza, `install --yes` through the chip's download loader ([docs/flashing.md](docs/flashing.md)).
-- `./tools/check.sh` builds and tests everything that runs without a headset: host tests with sanitizers, the firmware and the firmware on an emulated Cortex-M4. CI runs the same command.
-- [Architecture](ARCHITECTURE.md), [setup](CONTRIBUTING.md), [decisions](docs/adr/).
-- [Run journal](docs/journal/README.md): chronological T1 and simulator runs. The tags `lab-2026-12-18`, `lab-2026-12-22` and `lab-images-2026-12-22` hold every probe and lab image used in those runs.
+- [Architecture](ARCHITECTURE.md), [setup and rules](CONTRIBUTING.md),
+  [decisions](docs/adr/).
+- [How audio travels from USB to the drivers](docs/playback-path.md).
+- [Run journal](docs/journal/README.md): chronological T1 and simulator
+  runs. The tags `lab-2026-12-18`, `lab-2026-12-22` and
+  `lab-images-2026-12-22` hold every probe and lab image used in those runs.
