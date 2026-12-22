@@ -44,8 +44,9 @@ uint32_t headset_transparency(void);
 // 1 on, 0 off. On from the start; a request is applied on the next poll.
 void headset_set_filter(uint32_t on);
 uint32_t headset_filter(void);
-// The noise gate on the recording, 0 or 1 (HID report 6).
-void headset_set_noise(uint32_t on);
+// Noise reduction on the recording (HID report 6): 0 off, 1 the level gate,
+// 2 spectral suppression in builds that have it; other values are ignored.
+void headset_set_noise(uint32_t mode);
 uint32_t headset_noise(void);
 // USB string descriptor HEADSET_COUNTERS, readable while the session runs and
 // in the short reconnect after it:

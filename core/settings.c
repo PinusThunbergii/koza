@@ -27,7 +27,7 @@ static bool decode(const uint32_t *r, const struct settings_limits *limits, uint
         return false;
     const struct settings got = {(uint8_t)r[1], (uint8_t)(r[1] >> 8), (uint8_t)(r[1] >> 16),
                                  v1 ? noise : (uint8_t)(r[1] >> 24)};
-    if (got.level >= limits->levels || got.eq >= limits->presets || got.hum > 1 || got.noise > 1)
+    if (got.level >= limits->levels || got.eq >= limits->presets || got.hum > 1 || got.noise > 2)
         return false;
     *s = got;
     return true;

@@ -2,6 +2,11 @@
 #include "capture.h"
 #include "../../../core/mic_pcm.h"
 #include "../../../core/noise_gate.h"
+#ifdef KOZA_SPECTRAL_NS
+#include "../../../core/spectral_ns.h"
+_Static_assert((unsigned)CAPTURE_WORDS == (unsigned)SNS_HOP,
+               "one suppression block per capture block");
+#endif
 #ifdef KOZA_USB_CAPTURE_HW_RATE
 #include "rx_rate.h"
 #endif
@@ -22,6 +27,7 @@ void capture_gain(uint32_t value) {
 #else
 static uint32_t gain = MIC_PCM_PLAIN;
 static bool held, gate_on, gate_ready;
+static uint32_t noise_mode;
 static struct noise_gate gate;
 static uint32_t gate_gain; // for the packet being sent, kept across retries
 
@@ -41,21 +47,91 @@ static uint32_t block_level(uint32_t block) {
 }
 #endif
 
-void capture_noise(bool on) {
+#ifdef KOZA_SPECTRAL_NS
+// Spectral suppression works whole capture blocks in the main loop, one
+// step per poll, and writes each result back over the block it belongs to
+// (the output lags its input by one block), so that the packets, the volume
+// and the mute read it as they read the codec's words. Packets wait for
+// blocks that are final; the capture backlog (CAPTURE_TARGET) leaves room.
+// Outside the image (headset.ld .work): sns_init fills all of it.
+__attribute__((section(".work"))) static struct sns ns;
+static bool ns_on, ns_tables;
+static uint32_t ns_next;  // the next block to take in
+static uint32_t ns_first; // the stream's first block; output before it is dropped
+static uint32_t ns_final; // blocks below this one are final
+
+static void ns_restart(uint32_t first) {
+    sns_reset(&ns);
+    ns_next = ns_first = ns_final = first;
+}
+
+// One step of work; false when the suppression fell too far behind.
+static bool ns_work(uint32_t active) {
+    if (!ns.step) {
+        if (ns_next >= active)
+            return true;
+        if (active - ns_next >= CAPTURE_SLOTS - 2)
+            return false;
+        const volatile uint32_t *src = capture_slot(ns_next % CAPTURE_SLOTS);
+        int16_t in[SNS_HOP];
+        for (unsigned i = 0; i < SNS_HOP; i++)
+            in[i] = mic_pcm(src[i], MIC_PCM_PLAIN);
+        sns_push(&ns, in);
+        ++ns_next;
+        return true;
+    }
+    if (!sns_step(&ns))
+        return true;
+    const uint32_t done = ns_next - 1u; // the block just taken in
+    if (done > ns_first) {
+        volatile uint32_t *dst = capture_slot_rewrite((done - 1u) % CAPTURE_SLOTS);
+        // Back to codec words: the plain level is the top 16 of 20 bits.
+        for (unsigned i = 0; i < SNS_HOP; i++)
+            dst[i] = (uint32_t)((int32_t)ns.out[i] * 16) & 0xfffffu;
+    }
+    ns_final = done;
+    return true;
+}
+#endif
+
+bool capture_noise(uint32_t mode) {
 #ifndef KOZA_USB_CAPTURE_TRACK
-    gate_on = on;
+#ifdef KOZA_SPECTRAL_NS
+    if (mode == CAPTURE_SPECTRAL && !ns_tables)
+        return false;
+    ns_on = mode == CAPTURE_SPECTRAL;
+    ns_restart(0);
+#else
+    if (mode == CAPTURE_SPECTRAL)
+        return false;
+#endif
+    if (mode >= CAPTURE_NOISE_MODES)
+        return false;
+    noise_mode = mode;
+    gate_on = mode == CAPTURE_GATE;
     gate = (struct noise_gate){0};
     gate_ready = false;
+    return true;
 #else
-    (void)on;
+    return mode == CAPTURE_NOISE_OFF;
 #endif
 }
 
-bool capture_noise_on(void) {
+uint32_t capture_noise_mode(void) {
 #ifndef KOZA_USB_CAPTURE_TRACK
-    return gate_on;
+    return noise_mode;
 #else
-    return false;
+    return CAPTURE_NOISE_OFF;
+#endif
+}
+
+void capture_init(void) {
+#if defined KOZA_SPECTRAL_NS && !defined KOZA_USB_CAPTURE_TRACK
+    // CP10 and CP11 full access (Cortex-M4 CPACR) before any FPU instruction.
+    *(volatile uint32_t *)0xE000ED88u |= 0xFu << 20;
+    __asm volatile("dsb\n isb" ::: "memory");
+    sns_init(&ns, 0.25f); // the floor of the gate, -12 dB
+    ns_tables = true;
 #endif
 }
 
@@ -114,6 +190,9 @@ void capture_poll(void) {
         offset = 0;
         gate = (struct noise_gate){0};
         gate_ready = false;
+#ifdef KOZA_SPECTRAL_NS
+        ns_restart(block);
+#endif
 #endif
 #ifdef KOZA_USB_CAPTURE_HW_RATE
         boundary = active;
@@ -145,6 +224,16 @@ void capture_poll(void) {
     if (!capture_ready() || !capture_interpolate(&rate, active, block, pcm))
         return;
 #else
+#ifdef KOZA_SPECTRAL_NS
+    if (ns_on) {
+        if (!ns_work(active) || (ns_next + 1u < active && !ns_work(active))) {
+            stream = 0; // fell behind: start over, as after an overrun
+            return;
+        }
+        if (block >= ns_final)
+            return;
+    }
+#endif
     if (!capture_ready())
         return;
     // The noise gate decides per block, looking at the next block too when

@@ -8,6 +8,8 @@ uint32_t sim_connects, sim_disconnects, sim_tasks, sim_blocks;
 // A host volume request: at task sim_volume_at, set sim_volume_q15. A host
 // transparency request: at task sim_level_at, set sim_level.
 uint32_t sim_volume_at, sim_volume_q15, sim_level_at, sim_level;
+// A host noise mode request (HID report 6): at task sim_noise_at, set sim_noise.
+uint32_t sim_noise_at, sim_noise;
 
 static uint32_t ticks(void) {
     return *(volatile const uint32_t *)0x40004004u;
@@ -37,6 +39,8 @@ void port_task(void) {
         headset_volume(sim_volume_q15);
     if (sim_tasks == sim_level_at)
         headset_set_transparency(sim_level);
+    if (sim_tasks == sim_noise_at)
+        headset_set_noise(sim_noise);
 }
 
 void port_end(void) {

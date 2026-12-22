@@ -125,6 +125,25 @@ int main(void) {
     printf("steady tone: %+.1f dB in its first second, %+.1f dB after 4 s\n", first, after);
     assert(first > -1.0);
     assert(after < -10.0);
+    // Step by step gives the same output as whole blocks, in SNS_STEPS steps.
+    static int16_t whole[LEN];
+    for (unsigned i = 0; i < LEN; i++)
+        noisy[i] = (int16_t)lrint(clean[i] + 300.0 * noise_sample());
+    run(0.25f);
+    for (unsigned i = 0; i < LEN; i++)
+        whole[i] = out[i];
+    sns_init(&s, 0.25f);
+    for (unsigned i = 0; i + SNS_HOP <= LEN; i += SNS_HOP) {
+        sns_push(&s, noisy + i);
+        unsigned steps = 1;
+        while (!sns_step(&s))
+            ++steps;
+        assert(steps == SNS_STEPS);
+        assert(!sns_step(&s));
+        for (unsigned j = 0; j < SNS_HOP; j++)
+            assert(s.out[j] == whole[i + j]);
+    }
+    puts("steps: same output as whole blocks");
     fflush(stdout);
     puts("PASS spectral_ns: pass-through, noise cut in pauses, speech kept");
     return 0;

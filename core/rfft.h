@@ -6,7 +6,7 @@
 // Twiddles are laid out per stage in the order the loops read them. The
 // forward transform is unscaled; the inverse divides by 512, so that
 // inverse(forward(x)) == x. Single-precision float, no allocation.
-enum { RFFT_N = 512, RFFT_BINS = RFFT_N / 2 + 1 };
+enum { RFFT_N = 512, RFFT_BINS = RFFT_N / 2 + 1, RFFT_FORWARD_PARTS = 5, RFFT_INVERSE_PARTS = 6 };
 
 struct rfft {
     float stage[2 * 3 * 85]; // W, W^2, W^3 for k < L/4 of stages L = 256, 64, 16
@@ -20,4 +20,11 @@ void rfft_init(struct rfft *t);
 void rfft_forward(const struct rfft *t, float x[RFFT_N], float spec[2 * RFFT_BINS]);
 // spec: 257 bins (re, im), destroyed; x: 512 samples.
 void rfft_inverse(const struct rfft *t, float spec[2 * RFFT_BINS], float x[RFFT_N]);
+// The same transforms in parts of about a fifth each, for callers that must
+// not hold the core for a whole transform: parts 0 .. RFFT_FORWARD_PARTS - 1
+// (or RFFT_INVERSE_PARTS - 1) in order, with the same arrays.
+void rfft_forward_part(const struct rfft *t, unsigned part, float x[RFFT_N],
+                       float spec[2 * RFFT_BINS]);
+void rfft_inverse_part(const struct rfft *t, unsigned part, float spec[2 * RFFT_BINS],
+                       float x[RFFT_N]);
 #endif

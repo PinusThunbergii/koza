@@ -34,7 +34,7 @@ enum { ISO_INTERVAL = 1, HID_INTERVAL = 10 };
 // control media keys, IN. Reports 2 and 3: the equalizer preset and the
 // transparency level, one-byte vendor features the host reads and writes
 // over EP0. Report 5: the hum filter on the recording, 0 or 1. Report 6: the
-// noise gate on the recording, 0 or 1.
+// noise reduction on the recording: 0 off, 1 gate, 2 spectral.
 enum { MEDIA_ID = 1, EQ_ID = 2, LEVEL_ID = 3, PEEK_ID = 4, FILTER_ID = 5, NOISE_ID = 6 };
 static const uint8_t media_report[] = {
     TUD_HID_REPORT_DESC_CONSUMER(HID_REPORT_ID(MEDIA_ID)),

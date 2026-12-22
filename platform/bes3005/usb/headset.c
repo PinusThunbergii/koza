@@ -234,17 +234,16 @@ uint32_t headset_filter(void) {
     return engine_mic_filtered();
 }
 
-void headset_set_noise(uint32_t on) {
-    if (on <= 1) {
-        capture_noise(on);
+void headset_set_noise(uint32_t mode) {
+    if (capture_noise(mode)) {
 #ifdef KOZA_SETTINGS
-        wanted.noise = (uint8_t)on;
+        wanted.noise = (uint8_t)mode;
 #endif
     }
 }
 
 uint32_t headset_noise(void) {
-    return capture_noise_on();
+    return capture_noise_mode();
 }
 
 static void filter(void) {
@@ -285,7 +284,8 @@ __attribute__((noinline)) static void settings_load(void) {
     start_level = wanted.level;
     headset_set_eq(wanted.eq);
     filter_request = wanted.hum;
-    capture_noise(wanted.noise);
+    if (!capture_noise(wanted.noise))
+        wanted.noise = (uint8_t)capture_noise_mode();
 }
 
 // Live report byte: loaded | usable << 1 | off << 2 | writes << 3 (to 31).
@@ -788,6 +788,7 @@ __attribute__((section(".entry"))) void koza_usb_main(void) {
     // loader's pad state, run without them.
     const bool pads = t1_begin(ports);
     stage(pads ? 2 : 0x12);
+    capture_init();
     capture_noise(KOZA_NOISE_GATE); // a stored setting overrides it
 #ifdef KOZA_SETTINGS
     settings_load();

@@ -25,12 +25,17 @@ DONE = 0x444f4e45
 GPIO, PADS = 0x40001000, 0x4000d000
 
 
-def build(*flags, session=1500):
+def build(*flags, session=1500, spectral=False):
     with tempfile.TemporaryDirectory() as tmp:
         elf = Path(tmp) / "headset.elf"
         usb = "platform/bes3005/usb"
+        # The spectral suppression needs the FPU; softfp keeps the calling
+        # convention, as the firmware build does for its two files.
+        fpu = (["-mfloat-abi=softfp", "-mfpu=fpv4-sp-d16", "-DKOZA_SPECTRAL_NS"] if spectral
+               else ["-mfloat-abi=soft"])
+        extra = ["core/spectral_ns.c", "core/rfft.c"] if spectral else []
         subprocess.run(["arm-none-eabi-gcc", "-std=c17", "-Os", "-mcpu=cortex-m4", "-mthumb",
-                        "-mfloat-abi=soft", "-ffreestanding", "-nostdlib", "-Wall", "-Wextra",
+                        *fpu, "-ffreestanding", "-nostdlib", "-Wall", "-Wextra",
                         "-Werror", "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections",
                         "-DKOZA_USB_CAPTURE_HW_RATE", f"-DKOZA_SESSION_MS={session}u", f"-I{usb}",
                         analog.UNIT_CRC, *flags,
@@ -40,7 +45,7 @@ def build(*flags, session=1500):
                         "boards/kz-t1/analog.c", "boards/kz-t1/dre.c",
                         "boards/kz-t1/calibration.c", "core/volume.c", "core/button.c",
                         "core/gesture.c", "core/mic_filter.c", "core/mic_key.c", "core/sidetone_guard.c", "core/noise_gate.c", "boards/kz-t1/pads.c",
-                        "boards/kz-t1/io.c", "-lc", "-lgcc", "-o", elf],
+                        "boards/kz-t1/io.c", *extra, "-lc", "-lgcc", "-o", elf],
                        cwd=ROOT, check=True)
         sections = subprocess.check_output(["arm-none-eabi-objdump", "-h", elf], text=True)
         assert ".entry" in sections
@@ -61,6 +66,9 @@ class Board(engine.Board):
         cpu = self.cpu
         cpu.mem_write(ENTRY, code)
         cpu.mem_map(analog.ISPI, 4096)
+        # System control space: the spectral build sets CPACR (0xE000ED88).
+        # Unicorn runs FPU instructions whatever it holds.
+        cpu.mem_map(0xE000E000, 4096)
         # Loader pad state: key GPIO4 without pull-up, LEDs off (docs/hardware.md).
         cpu.mem_map(GPIO, 4096)
         cpu.mem_map(PADS, 4096)
@@ -238,6 +246,29 @@ def main():
     board.baseline()
     board.analog.loader_state(0)
     print("PASS headset volume: muted at start, full volume gives the ceiling 0xff958")
+
+    # Spectral suppression (HID report 6 = 2) from task 300: every capture
+    # block after it is worked and written back over its slot, the packets
+    # keep flowing, and the work never falls behind.
+    board = Board(build("-DKOZA_HEADSET_OUTPUT", spectral=True))
+    board.put(board.symbols["sim_noise_at"], 300)
+    board.put(board.symbols["sim_noise"], 2)
+    rewrites = []
+    board.cpu.hook_add(UC_HOOK_MEM_WRITE, lambda *a: rewrites.append(a[2]),
+                       begin=engine.RX_SLOTS, end=engine.RX_SLOTS + engine.RX_SLOT_COUNT * engine.RX_WORDS * 4 - 1)
+    board.session()
+    report = [board.word("koza_report", i) for i in range(20)]
+    assert report[1:4] == [0, 0, 0] and report[19] == DONE, report
+    rx, ms = report[7], report[4]
+    assert board.word("noise_mode") == 2 and board.word("ns_tables") & 0xff == 1
+    blocks = board.word("sim_blocks")
+    rewritten = len(rewrites) // engine.RX_WORDS
+    assert len(rewrites) % engine.RX_WORDS == 0 and rewritten >= rx - 600 // engine.CAPTURE_MS, (rewritten, rx)
+    assert blocks >= engine.CAPTURE_MS * (rx - 200 // engine.CAPTURE_MS), (blocks, rx)
+    board.baseline()
+    board.analog.loader_state(0)
+    print(f"PASS headset spectral suppression: {rewritten} of {rx} blocks worked and written back, "
+          f"{blocks} capture packets in {ms} ms")
 
     # Host transparency request (HID feature report 3): +18 dB, LED red.
     board = Board(build("-DKOZA_HEADSET_OUTPUT"))

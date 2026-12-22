@@ -27,6 +27,7 @@ void sns_reset(struct sns *s) {
         s->since[k] = 0;
     }
     s->frames = 0;
+    s->step = 0;
 }
 
 void sns_init(struct sns *s, float floor) {
@@ -80,7 +81,15 @@ static float rising_tail(const struct sns *s, unsigned i) {
     return i == 0 ? 1.0f : s->window[SNS_HOP - i];
 }
 
-void sns_block(struct sns *s, const int16_t in[SNS_HOP], int16_t out[SNS_HOP]) {
+enum {
+    GAIN_PARTS = 4,
+    GAIN_CHUNK = (RFFT_BINS + GAIN_PARTS - 1) / GAIN_PARTS,
+    FIRST_GAIN = RFFT_FORWARD_PARTS,
+    FIRST_INVERSE = FIRST_GAIN + GAIN_PARTS,
+    LAST_STEP = FIRST_INVERSE + RFFT_INVERSE_PARTS, // overlap-add and output
+};
+
+void sns_push(struct sns *s, const int16_t in[SNS_HOP]) {
     float *x = s->frame;
     for (unsigned i = 0; i < SNS_HOP; i++) {
         const float now = (float)in[i];
@@ -90,20 +99,48 @@ void sns_block(struct sns *s, const int16_t in[SNS_HOP], int16_t out[SNS_HOP]) {
     }
     for (unsigned i = SNS_WINDOW; i < RFFT_N; i++)
         x[i] = 0.0f;
-    rfft_forward(&s->fft, x, s->spec);
-    for (unsigned k = 0; k < RFFT_BINS; k++) {
-        float *b = s->spec + 2 * k;
-        const float g = gain_for(s, k, b[0] * b[0] + b[1] * b[1]);
-        b[0] *= g;
-        b[1] *= g;
+    s->step = 1;
+}
+
+bool sns_step(struct sns *s) {
+    if (!s->step)
+        return false;
+    const unsigned at = s->step - 1u;
+    float *x = s->frame;
+    if (at < FIRST_GAIN) {
+        rfft_forward_part(&s->fft, at, x, s->spec);
+    } else if (at < FIRST_INVERSE) {
+        const unsigned from = (at - FIRST_GAIN) * GAIN_CHUNK;
+        const unsigned to = from + GAIN_CHUNK < RFFT_BINS ? from + GAIN_CHUNK : RFFT_BINS;
+        for (unsigned k = from; k < to; k++) {
+            float *b = s->spec + 2 * k;
+            const float g = gain_for(s, k, b[0] * b[0] + b[1] * b[1]);
+            b[0] *= g;
+            b[1] *= g;
+        }
+        if (to == RFFT_BINS)
+            ++s->frames;
+    } else if (at < LAST_STEP) {
+        rfft_inverse_part(&s->fft, at - FIRST_INVERSE, s->spec, x);
+    } else {
+        // Synthesis window and overlap-add; the padding tail is dropped.
+        for (unsigned i = 0; i < SNS_HOP; i++) {
+            float y = s->overlap[i] + x[i] * s->window[i];
+            y = y > 32767.0f ? 32767.0f : y < -32768.0f ? -32768.0f : y;
+            s->out[i] = (int16_t)(y < 0.0f ? y - 0.5f : y + 0.5f);
+            s->overlap[i] = x[SNS_HOP + i] * rising_tail(s, i);
+        }
+        s->step = 0;
+        return true;
     }
-    ++s->frames;
-    rfft_inverse(&s->fft, s->spec, x);
-    // Synthesis window and overlap-add; the padding tail is dropped.
-    for (unsigned i = 0; i < SNS_HOP; i++) {
-        float y = s->overlap[i] + x[i] * s->window[i];
-        y = y > 32767.0f ? 32767.0f : y < -32768.0f ? -32768.0f : y;
-        out[i] = (int16_t)(y < 0.0f ? y - 0.5f : y + 0.5f);
-        s->overlap[i] = x[SNS_HOP + i] * rising_tail(s, i);
+    ++s->step;
+    return false;
+}
+
+void sns_block(struct sns *s, const int16_t in[SNS_HOP], int16_t out[SNS_HOP]) {
+    sns_push(s, in);
+    while (!sns_step(s)) {
     }
+    for (unsigned i = 0; i < SNS_HOP; i++)
+        out[i] = s->out[i];
 }

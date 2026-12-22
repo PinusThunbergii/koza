@@ -40,34 +40,39 @@ void rfft_init(struct rfft *t) {
 }
 
 // Radix-4 decimation in frequency, forward (e^-i), in place on M points
-// stored re, im; the result is in base-4 digit-reversed order.
-static void radix4(const float *w, float *z) {
-    for (unsigned len = M; len >= 16; len /= 4) {
-        const unsigned q = len / 4;
-        for (unsigned j = 0; j < M; j += len) {
-            const float *tw = w;
-            for (unsigned k = 0; k < q; k++, tw += 6) {
-                float *a = z + 2 * (j + k), *b = a + 2 * q, *c = b + 2 * q, *d = c + 2 * q;
-                const float t0r = a[0] + c[0], t0i = a[1] + c[1];
-                const float t1r = a[0] - c[0], t1i = a[1] - c[1];
-                const float t2r = b[0] + d[0], t2i = b[1] + d[1];
-                const float t3r = b[1] - d[1], t3i = d[0] - b[0]; // (b - d) * -i
-                a[0] = t0r + t2r;
-                a[1] = t0i + t2i;
-                const float y1r = t1r + t3r, y1i = t1i + t3i;
-                const float y2r = t0r - t2r, y2i = t0i - t2i;
-                const float y3r = t1r - t3r, y3i = t1i - t3i;
-                b[0] = y1r * tw[0] - y1i * tw[1];
-                b[1] = y1r * tw[1] + y1i * tw[0];
-                c[0] = y2r * tw[2] - y2i * tw[3];
-                c[1] = y2r * tw[3] + y2i * tw[2];
-                d[0] = y3r * tw[4] - y3i * tw[5];
-                d[1] = y3r * tw[5] + y3i * tw[4];
-            }
+// stored re, im; the result is in base-4 digit-reversed order. One stage of
+// length len (256, 64 or 16) per call; w is that stage's table.
+static void radix4_stage(const float *w, unsigned len, float *z) {
+    const unsigned q = len / 4;
+    for (unsigned j = 0; j < M; j += len) {
+        const float *tw = w;
+        for (unsigned k = 0; k < q; k++, tw += 6) {
+            float *a = z + 2 * (j + k), *b = a + 2 * q, *c = b + 2 * q, *d = c + 2 * q;
+            const float t0r = a[0] + c[0], t0i = a[1] + c[1];
+            const float t1r = a[0] - c[0], t1i = a[1] - c[1];
+            const float t2r = b[0] + d[0], t2i = b[1] + d[1];
+            const float t3r = b[1] - d[1], t3i = d[0] - b[0]; // (b - d) * -i
+            a[0] = t0r + t2r;
+            a[1] = t0i + t2i;
+            const float y1r = t1r + t3r, y1i = t1i + t3i;
+            const float y2r = t0r - t2r, y2i = t0i - t2i;
+            const float y3r = t1r - t3r, y3i = t1i - t3i;
+            b[0] = y1r * tw[0] - y1i * tw[1];
+            b[1] = y1r * tw[1] + y1i * tw[0];
+            c[0] = y2r * tw[2] - y2i * tw[3];
+            c[1] = y2r * tw[3] + y2i * tw[2];
+            d[0] = y3r * tw[4] - y3i * tw[5];
+            d[1] = y3r * tw[5] + y3i * tw[4];
         }
-        w += 6 * q;
     }
-    // The last stage, L = 4: no twiddles.
+}
+
+static unsigned digit_reverse(unsigned i) { // four base-4 digits
+    return (i & 3u) << 6 | (i & 12u) << 2 | (i & 48u) >> 2 | (i & 192u) >> 6;
+}
+
+// The last stage, length 4 (no twiddles), then digit reversal.
+static void radix4_last(float *z) {
     for (float *a = z; a < z + 2 * M; a += 8) {
         float *b = a + 2, *c = a + 4, *d = a + 6;
         const float t0r = a[0] + c[0], t0i = a[1] + c[1];
@@ -83,15 +88,6 @@ static void radix4(const float *w, float *z) {
         d[0] = t1r - t3r;
         d[1] = t1i - t3i;
     }
-}
-
-static unsigned digit_reverse(unsigned i) { // four base-4 digits
-    return (i & 3u) << 6 | (i & 12u) << 2 | (i & 48u) >> 2 | (i & 192u) >> 6;
-}
-
-// Complex FFT of M points in natural order.
-static void cfft(const struct rfft *t, float *z) {
-    radix4(t->stage, z);
     for (unsigned i = 0; i < M; i++) {
         const unsigned r = digit_reverse(i);
         if (r > i) {
@@ -102,6 +98,15 @@ static void cfft(const struct rfft *t, float *z) {
             z[2 * r + 1] = im;
         }
     }
+}
+
+// Complex FFT part p of 4 (three stages, then the last with reversal).
+static void cfft_part(const struct rfft *t, unsigned p, float *z) {
+    static const unsigned offset[3] = {0, 6 * 64, 6 * (64 + 16)};
+    if (p < 3)
+        radix4_stage(t->stage + offset[p], M >> (2 * p), z);
+    else
+        radix4_last(z);
 }
 
 // The real spectrum's twiddle for bin k in 0..256 (e^(-2 pi i k / 512)).
@@ -116,9 +121,7 @@ static void split_twiddle(const struct rfft *t, unsigned k, float *c, float *s) 
     }
 }
 
-void rfft_forward(const struct rfft *t, float x[RFFT_N], float spec[2 * RFFT_BINS]) {
-    cfft(t, x);
-    const float *z = x;
+static void split(const struct rfft *t, const float *z, float *spec) {
     // spec[k] = (Z[k] + conj Z[M-k]) / 2 - i W^k (Z[k] - conj Z[M-k]) / 2
     spec[0] = z[0] + z[1];
     spec[1] = 0.0f;
@@ -138,29 +141,54 @@ void rfft_forward(const struct rfft *t, float x[RFFT_N], float spec[2 * RFFT_BIN
     }
 }
 
-void rfft_inverse(const struct rfft *t, float spec[2 * RFFT_BINS], float x[RFFT_N]) {
-    // Undo the split: Z[k] = E + O with E = (spec[k] + conj spec[M-k]) / 2 and
-    // O = i conj(W^k) (spec[k] - conj spec[M-k]) / 2, so that the inverse complex
+static void unsplit(const struct rfft *t, const float *spec, float *x) {
+    // Undo the split: Z[k] = E + O with E = (X[k] + conj X[M-k]) / 2 and
+    // O = i conj(W^k) (X[k] - conj X[M-k]) / 2, so that the inverse complex
     // FFT of Z gives x[2n] + i x[2n+1]. The inverse complex FFT is done as
-    // conj(FFT(conj(Z))) / M.
+    // conj(FFT(conj(Z))) / M, so conj(Z) is stored.
     for (unsigned k = 0; k < M; k++) {
         const float ar = spec[2 * k], ai = spec[2 * k + 1];
-        const float br = spec[2 * (M - k)], bi = -spec[2 * (M - k) + 1]; // conj spec[M-k]
+        const float br = spec[2 * (M - k)], bi = -spec[2 * (M - k) + 1]; // conj X[M-k]
         const float er = 0.5f * (ar + br), ei = 0.5f * (ai + bi);
         const float dr = 0.5f * (ar - br), di = 0.5f * (ai - bi);
         float c, s;
         split_twiddle(t, k, &c, &s);
         // O = i * conj(W) * d, conj(W) = c - i s
         const float pr = c * dr + s * di, pi = c * di - s * dr;
-        const float orr = -pi, oi = pr;
-        // conj(Z) for the forward transform
-        x[2 * k] = er + orr;
-        x[2 * k + 1] = -(ei + oi);
+        x[2 * k] = er - pi;
+        x[2 * k + 1] = -(ei + pr);
     }
-    cfft(t, x);
-    const float scale = 1.0f / (float)M;
-    for (unsigned i = 0; i < RFFT_N; i += 2) {
-        x[i] *= scale;
-        x[i + 1] *= -scale;
+}
+
+void rfft_forward_part(const struct rfft *t, unsigned part, float x[RFFT_N],
+                       float spec[2 * RFFT_BINS]) {
+    if (part < 4)
+        cfft_part(t, part, x);
+    else
+        split(t, x, spec);
+}
+
+void rfft_inverse_part(const struct rfft *t, unsigned part, float spec[2 * RFFT_BINS],
+                       float x[RFFT_N]) {
+    if (part == 0) {
+        unsplit(t, spec, x);
+    } else if (part < 5) {
+        cfft_part(t, part - 1, x);
+    } else {
+        const float scale = 1.0f / (float)M;
+        for (unsigned i = 0; i < RFFT_N; i += 2) {
+            x[i] *= scale;
+            x[i + 1] *= -scale;
+        }
     }
+}
+
+void rfft_forward(const struct rfft *t, float x[RFFT_N], float spec[2 * RFFT_BINS]) {
+    for (unsigned p = 0; p < RFFT_FORWARD_PARTS; p++)
+        rfft_forward_part(t, p, x, spec);
+}
+
+void rfft_inverse(const struct rfft *t, float spec[2 * RFFT_BINS], float x[RFFT_N]) {
+    for (unsigned p = 0; p < RFFT_INVERSE_PARTS; p++)
+        rfft_inverse_part(t, p, spec, x);
 }
