@@ -1,5 +1,7 @@
 # Koza
 
+Reading the code for the first time: [docs/code-tour.md](docs/code-tour.md) (route, entry points, memory map).
+
 Koza is an independent USB audio firmware project for BES3005 devices. The first target is the KZ Acoustics T1 headset.
 
 The first milestone is a RAM-resident USB headset with 48 kHz, 16-bit stereo playback and mono capture. Development starts with C17, minimal assembly, native tests and a Renode model.
