@@ -1449,9 +1449,9 @@ key taps: +12 -> +18 -> off -> +6 -> +12 dB.
 Digital: all four taps counted, level back at +12 dB, no howl, no engine
 fault, one TX underrun in the session (earlier runs had none).
 
-Subjective (the owner): the tone was "quiet to normal"; each tap changed what
+Subjective (the owner): the tone was "quiet but OK"; each tap changed what
 was heard; +6 and +12 dB were preferred; the delay at +6 dB is "tolerable, but
-I'd like it shorter"; no click or gap noticed.
+I want it shorter"; no click or gap noticed.
 
 Decision: +18 dB is dropped; the key steps off, +6, +12 dB, starting at +12.
 The single underrun is open.
@@ -1569,7 +1569,7 @@ and the session relies on nothing below 0x20005f00 except possibly the first
 KB, which was not touched.
 
 Listener report on the music session: at full desktop volume the music was
-too quiet ("not loud enough"); no clicks, gaps, hiss or distortion; transparency
+too quiet ("not enough"); no clicks, gaps, hiss or distortion; transparency
 at +12 dB did not get in the way of the music.
 
 ## Volume ceiling at the stock cap — 2026-12-18
