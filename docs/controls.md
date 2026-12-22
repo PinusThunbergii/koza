@@ -2,27 +2,24 @@
 
 What the keys and the LED do with Koza running on the KZ T1. Two keys: the
 **T1 key** on the adapter, and the **in-line key** on the microphone unit of
-the cable. Both give the same four actions, in a different order.
+the cable. The T1 key sets the sound, the in-line key controls the player.
 
 ## Gestures
 
 | Gesture | How |
 |---|---|
-| Tap | one short press |
+| Tap | one short press; acts 0.3 s after the release |
 | Double press | the second press within 0.3 s after the first is released |
-| Hold | held from 0.65 to 2 s; acts on release |
-| Long hold | held for 2 s; acts at once, the release does nothing |
+| Hold | held for 0.65 s; acts at once, while the key is still down |
 
 Timing: `core/gesture.c`.
 
 ## The menu
 
-| Action | T1 key | In-line key |
-|---|---|---|
-| Next transparency level | tap | hold |
-| Play / Pause | double press | tap |
-| Next track | hold | double press |
-| Next equalizer preset | long hold | long hold |
+| Key | Tap | Double press | Hold |
+|---|---|---|---|
+| T1 key | next equalizer preset | — | next transparency level |
+| In-line key | Play / Pause | — | next track |
 
 Media keys go to the host as HID consumer controls (Play/Pause 0xcd, Next
 Track 0xb5), so they work in any player that follows the system media keys.
@@ -31,7 +28,7 @@ Checked on Linux and Android.
 ## Transparency and the LED
 
 Transparency is the codec sidetone: the microphone mixed into the headphones.
-Each step goes to the next level in a cycle, and the LED shows it:
+Each hold of the T1 key goes to the next level in a cycle, and the LED shows it:
 
 | Level | LED |
 |---|---|
@@ -50,14 +47,15 @@ Each step goes to the next level in a cycle, and the LED shows it:
 
 ## Equalizer presets
 
-Cycle: flat, warm, clear. No LED indication: listen for the change, which is
-smooth over 20 ms.
+Cycle: flat, warm, clear. On a change, from the key or the host, the LED
+lights in the preset's colour for 1 s, then shows the transparency level
+again. The sound changes smoothly, over 20 ms.
 
-| Preset | Sound |
-|---|---|
-| Flat | unchanged |
-| Warm | highs 6 dB quieter |
-| Clear | lows quieter |
+| Preset | Sound | LED for 1 s |
+|---|---|---|
+| Flat | unchanged | white |
+| Warm | highs 6 dB quieter | yellow |
+| Clear | lows quieter | cyan |
 
 ## Settings kept in flash
 

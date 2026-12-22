@@ -103,7 +103,7 @@ Each pass of the loop:
 | `port_task` | TinyUSB: control requests, playback and recording ISO packets |
 | `engine_poll` | Extends the DMA chains, fills playback blocks, checks for DMA errors, stall and howl, adjusts the TX rate |
 | `capture_poll` | Moves recorded samples from the ADC slots to USB, adjusts the RX rate |
-| `keys` | Polls the key: a press toggles transparency, double press and hold queue a media key |
+| `keys` | Polls the T1 key: a tap selects the next preset, a hold the next transparency level |
 | `media` | Sends the media key over HID: first the press, then the release |
 
 `engine_poll` must be called at least once every 2 ms. On the T1 the loop runs
@@ -155,6 +155,8 @@ Host → USB OUT 0x02 → 512-frame queue → 48-frame blocks → DMA channel 1
   - Preset changes are smooth, over 20 ms.
   - A new stream starts with a clean filter history.
   - At start: flat, or in the flash build the stored preset.
+  - A change lights the LED for 1 s: flat white, warm yellow, clear cyan
+    ([controls.md](controls.md)).
   - The computer selects the preset (see "Media keys and HID").
 - **DAC filters** are the default ones: bypassing the half-band filters
   shortened the path by 0.4–0.7 ms but changed nothing audible.
@@ -218,9 +220,8 @@ Microphone → bias and gain (analog) → ADC → hum filter (IIR_A) → RX resa
 - **How it works.** The codec itself mixes the ADC signal into the DAC; the
   processor takes no part in it. The level is set by the bit 3–7 field of
   register 0x80: gain 36 − 2·code dB, code 31 is off.
-- **Key.** A short press cycles through the levels.
-  - A press counts 0.3 s after release: we wait to see whether a second press
-    follows.
+- **Key.** Holding the T1 key for 0.65 s cycles through the levels; it acts
+  at once, while the key is still down ([controls.md](controls.md)).
   - Debounce takes 20 ms (`core/button.c`); `core/gesture.c` recognizes the
     presses.
 
@@ -245,16 +246,15 @@ Microphone → bias and gain (analog) → ADC → hum filter (IIR_A) → RX resa
 ## Media keys and HID
 
 - **Gestures** are recognized by `core/gesture.c`:
+  - tap: counts 0.3 s after the release, when no second press followed;
   - double press: the second press within 0.3 s after the first is released;
-  - hold: the key was held from 0.65 to 2 s; counts on release;
-  - long hold: the key is held for 2 s; counts at once, the release after it
-    does nothing.
-- **What they do:**
-  - double press: Play/Pause (usage 0xcd);
-  - hold: next track (0xb5);
-  - long hold: next equalizer preset in a cycle (flat, warm, clear). This way
-    the preset changes even where there is no `koza_ctl.py`, for example on
-    Android.
+  - hold: the key is held for 0.65 s; counts at once.
+- **What they do** ([controls.md](controls.md)):
+  - T1 key: a tap selects the next equalizer preset (flat, warm, clear), a hold
+    the next transparency level. It sends no media keys.
+  - In-line key: a tap is Play/Pause (usage 0xcd), a hold next track (0xb5).
+    A double press does nothing: the second press often falls in the 200 ms
+    after a release that the detector skips.
 
   HID consumer control report on interface 3, endpoint 0x82, polled every
   10 ms. Each action is two reports: press and release. If the previous report
@@ -445,7 +445,10 @@ firmware recognizes it from the recording (`core/mic_key.c`, tests in
 `tests/mic_key_test.c`):
 
 - **Press**: a jump from noise to a level above +20000 in less than two
-  samples, then a smooth decay: 32 consecutive samples above +6000.
+  samples, then a smooth decay: 32 consecutive samples above +6000, and none
+  above 6000 from 20 ms to 40 ms after the jump. With the hum filter off the
+  decay is slow, about 9500 at 10 ms: the check started at 10 ms until
+  2026-12-22, and no press was recognized then.
 - **Hold**: the recording is flat.
 - **Release**: a sample below −12000, with bounce. For 200 ms after the release
   a new press does not count.
@@ -457,9 +460,7 @@ recording the microphone.
 | Gesture | What it does |
 |---|---|
 | press | Play/Pause |
-| double press | next track |
-| hold 0.65–2 s | next transparency level |
-| hold from 2 s | next equalizer preset |
+| hold 0.65 s | next track |
 
 - **Muting.** While the key is pressed and for 300 ms after release, the
   recording to the host is muted and transparency is off. This way the clicks

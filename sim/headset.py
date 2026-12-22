@@ -206,13 +206,13 @@ def main():
           "sidetone +12 dB, loader state restored")
 
 
-    # Transparency: three key taps step the sidetone +12 -> +18 dB -> off ->
-    # +6 dB, the LED follows, and the pads return to the loader state at the
-    # end. Then a double press sends Play/Pause and a hold Next Track, each
-    # with a release.
+    # The T1 key (docs/controls.md): three holds step the sidetone +12 ->
+    # +18 dB -> off -> +6 dB, the LED follows, and the pads return to the
+    # loader state at the end. A double press does nothing; a tap selects the
+    # next preset. The T1 key sends no media keys.
     board = Board(build(session=6000))
-    board.presses = [(300, 380), (800, 880), (1300, 1380), (1800, 1860), (1940, 2000), (2400, 3100),
-                     (3400, 5700)]
+    board.presses = [(300, 1000), (1400, 2100), (2500, 3200), (3600, 3660), (3740, 3800),
+                     (4300, 4380)]
     adc = []
     board.cpu.hook_add(UC_HOOK_MEM_WRITE, lambda *a: adc.append(a[4]) if a[2] == engine.ADC else None,
                        begin=engine.ADC, end=engine.ADC + 3)
@@ -221,22 +221,20 @@ def main():
                        begin=GPIO, end=GPIO + 3)
     board.session()
     report = [board.word("koza_report", i) for i in range(20)]
-    assert report[1:4] == [0, 0, 0] and report[16:19] == [3, 0x101, 1] and report[19] == DONE, report
-    # Press then release for each: 0xcd, 0, 0xb5, 0 as four 16-bit reports.
-    media = [board.word("sim_media", i) for i in range(2)]
-    assert media == [0xcd, 0xb5] and board.word("sim_media_count", 0) == 4, [hex(v) for v in media]
-    # The last press, held past 2 s, selects the next preset and sends nothing.
+    assert report[1:4] == [0, 0, 0] and report[16:19] == [1, 0, 1] and report[19] == DONE, report
+    assert board.word("sim_media_count", 0) == 0
     assert board.word("sim_eq", 0) == 1, board.word("sim_eq", 0)
     levels = [v for v in adc if v in (0x10ff, 0x107f, 0x1067, 0x104f)]
     assert levels == [0x1067, 0x104f, 0x10ff, 0x107f], [hex(v) for v in adc]
-    # Green at start, red, off, blue; the last write turns the LEDs off.
+    # Green at start, red, off, blue; the tap's preset (warm) yellow for 1 s,
+    # then blue again; the last write turns the LEDs off.
     changes = [v for i, v in enumerate(leds) if i == 0 or v != leds[i - 1]]
-    assert changes == [4, 8, 0, 2, 0], leds
+    assert changes == [4, 8, 0, 2, 12, 2, 0], leds
     assert board.pads_idle()
     board.baseline()
     board.analog.loader_state(0)
-    print("PASS headset key taps step the sidetone +12 -> +18 dB -> off -> +6 dB, LED follows, pads restored;"
-          " double press sends Play/Pause, hold Next Track, long hold the next preset")
+    print("PASS headset T1 key: holds step the sidetone +12 -> +18 dB -> off -> +6 dB, LED follows,"
+          " pads restored; a tap selects the next preset, shown yellow for 1 s; no media keys")
 
     # USB volume: muted until the host sets it, then the DAC gain follows,
     # capped at the ceiling (1704, -7.6 dB).
