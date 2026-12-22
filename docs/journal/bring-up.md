@@ -24,7 +24,7 @@ The separate `probe.bin` contains a single Thumb C function, embedded byte-for-b
 
 ### Physical KZ T1 result · 2026-12-16
 
-**PASS for the returning function** from commit `6a1963a`. The 80 transmitted code bytes matched both the standalone binary and the section extracted from the Renode ELF. SHA-256 was `1f24effe29f21600efc2f02c29d847cfc2cb9682410006ce4a9959bce0b6525d`.
+**PASS for the returning function** from commit `59908c9`. The 80 transmitted code bytes matched both the standalone binary and the section extracted from the Renode ELF. SHA-256 was `1f24effe29f21600efc2f02c29d847cfc2cb9682410006ce4a9959bce0b6525d`.
 
 | Observation | Result |
 |---|---|
@@ -315,7 +315,7 @@ live counters showed:
 On the Pixel 7a, Koza from flash (707c37fca723) played nothing (user report).
 The speaker feature unit started muted, and only a host's SET_CUR unmuted it.
 PipeWire sends one at once; Android keeps its own software volume and did not.
-Since 0ca1fec the headset starts unmuted at 0 dB (the bridge build still starts
+Since 0e25f6d the headset starts unmuted at 0 dB (the bridge build still starts
 muted). The Linux behaviour is unchanged.
 
 With that build in flash (9ea4a32bfd94), the user reported that sound plays on
@@ -387,12 +387,12 @@ presses and sent 9 Play/Pause keys; Linux received each one (KEY_PLAYPAUSE,
 disconnects. With a player running, the key paused and resumed it (user
 report). In transparency the press click is still unpleasant.
 
-**Click fix** (db4a259). The loop now reads the active RX block as far as
+**Click fix** (93397d4). The loop now reads the active RX block as far as
 the RX channel's destination register shows it written, and cuts the
 sidetone at the first suspicious rise, before confirmation. In-ear,
 `music` session at +6 dB: the click at the press is gone (user report).
 
-**Earlier sidetone cut** (db4a259). The loop now reads the active RX block
+**Earlier sidetone cut** (93397d4). The loop now reads the active RX block
 as far as the RX channel's destination has advanced, and cuts the sidetone
 at the first rise. With transparency at +6 dB the firmware counted 10
 presses, but the user heard the press click "the same" as before. The
