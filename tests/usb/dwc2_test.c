@@ -5,6 +5,10 @@
 #include "dwc2_common.c"
 #include "dcd_dwc2.c"
 
+// The firmware's fixed FIFO layout (duplex.c) is not under test here.
+void koza_duplex_fifo_init(void) {
+}
+
 static tusb_speed_t observed;
 static unsigned resets;
 

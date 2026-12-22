@@ -1,0 +1,13 @@
+--- a/src/portable/synopsys/dwc2/dwc2_common.h
++++ b/src/portable/synopsys/dwc2/dwc2_common.h
+@@ -48,7 +48,9 @@
+   - dwc2_remote_wakeup_delay
+ */
+ 
+-#if defined(TUP_USBIP_DWC2_STM32)
++#if defined(KOZA_BES3005)
++  #include "dwc2_bes3005.h"
++#elif defined(TUP_USBIP_DWC2_STM32)
+   #include "dwc2_stm32.h"
+ #elif defined(TUP_USBIP_DWC2_ESP32)
+   #include "dwc2_esp32.h"

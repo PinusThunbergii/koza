@@ -63,16 +63,18 @@ else()
     add_test(NAME koza_profile COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/koza_profile_test.py)
 endif()
 
-# koza-headset RAM images for T1, from the pinned TinyUSB copy that
-# tools/tinyusb.sh prepares. tools/check-usb.sh builds the headset_images
-# target; the bench loads build/usb/headset*.bin.
-set(KOZA_TINYUSB_DIR "" CACHE PATH "TinyUSB 0.21.0 as prepared by tools/tinyusb.sh")
-if(CMAKE_CROSSCOMPILING AND KOZA_TINYUSB_DIR)
-    set(tusb ${KOZA_TINYUSB_DIR}/src)
+# koza-headset images for T1, with TinyUSB from the submodule
+# (cmake/tinyusb.cmake). tools/check-usb.sh builds the headset_images target;
+# the bench loads build/usb/headset*.bin.
+option(KOZA_HEADSET "Build the koza-headset images and the flash switch" ON)
+if(CMAKE_CROSSCOMPILING AND KOZA_HEADSET)
+    include(cmake/tinyusb.cmake)
+    koza_tinyusb(tinyusb_dir)
+    set(tusb ${tinyusb_dir}/src)
     set(dwc2 ${tusb}/portable/synopsys/dwc2)
     set(usb platform/bes3005/usb)
     set(tusb_sources ${tusb}/tusb.c ${tusb}/device/usbd.c ${tusb}/common/tusb_fifo.c
-        ${tusb}/class/audio/audio_device.c ${tusb}/class/hid/hid_device.c ${dwc2}/dwc2_common.c ${KOZA_TINYUSB_DIR}/duplex_dcd.c)
+        ${tusb}/class/audio/audio_device.c ${tusb}/class/hid/hid_device.c ${dwc2}/dwc2_common.c ${dwc2}/dcd_dwc2.c)
     # Third-party code keeps its own warnings out of -Werror.
     set_source_files_properties(${tusb_sources} PROPERTIES COMPILE_OPTIONS "-w")
     # The spectral suppression runs on the FPU (FPv4-SP, docs/hardware.md);

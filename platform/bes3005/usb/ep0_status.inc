@@ -1,4 +1,4 @@
-// Include at the end of the pinned TinyUSB DWC2 driver, where
+// Included at the end of the pinned TinyUSB DWC2 driver (patch 0002), where
 // dma_setup_prepare is visible. The controller can retire the OUT
 // descriptor after the data callback. Leave an arriving SETUP alone.
 void dcd_edpt0_status_complete(uint8_t rhport, tusb_control_request_t const *request) {
@@ -10,7 +10,7 @@ void dcd_edpt0_status_complete(uint8_t rhport, tusb_control_request_t const *req
     }
 }
 
-// tools/tinyusb.sh renames the driver's dcd_edpt_open, whose dynamic FIFO
+// The 0002 patch renames the driver's dcd_edpt_open, whose dynamic FIFO
 // allocation does not know Koza's fixed layout. The only endpoint opened
 // this way is the HID media-key IN endpoint 0x82, whose FIFO is TX2:
 // 32 words at word 193 (duplex.c).

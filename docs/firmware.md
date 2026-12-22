@@ -253,7 +253,7 @@ koza-headset — прошивка Koza для наушников KZ T1 (SoC BES3
   предыдущий отчёт ещё не забрали, отправка ждёт следующего прохода цикла.
 - **FIFO.** Конечная точка 0x82 использует FIFO TX2 из фиксированной
   раскладки (32 слова). Обычное открытие конечной точки в TinyUSB
-  перераспределило бы FIFO, поэтому `tools/tinyusb.sh` переименовывает
+  перераспределило бы FIFO, поэтому патч `third_party/tinyusb-patches/0002` переименовывает
   его. Вместо него работает `dcd_edpt_open` из `ep0_status.inc`: он
   открывает только 0x82 и только при ожидаемой раскладке.
 - **Пресет эквалайзера** — это HID feature report 2: один байт, 0–2.
@@ -509,7 +509,7 @@ PipeWire задаёт громкость через узел PipeWire (`wpctl`),
 ## Сборки
 
 Все образы собирает CMake, цель `headset_images`. Её запускает
-`tools/check-usb.sh`; TinyUSB 0.21.0 готовит `tools/tinyusb.sh`.
+`tools/check-usb.sh`; TinyUSB 0.21.0 — submodule `third_party/tinyusb`, патчи накладывает `cmake/tinyusb.cmake`.
 
 | Образ | Что делает |
 |---|---|

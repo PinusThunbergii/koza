@@ -146,7 +146,7 @@ HID-отчёты в `duplex.c` (`tud_hid_get_report_cb`, `tud_hid_set_report_cb`
 
 ## Что пропустить при первом чтении
 
-- `platform/bes3005/usb/ep0_status.inc` и правки TinyUSB в `tools/tinyusb.sh`
+- `platform/bes3005/usb/ep0_status.inc` и правки TinyUSB в `third_party/tinyusb-patches/`
   — заплатки драйвера DWC2, нужны только при работе с USB на низком уровне;
 - `KOZA_HEADSET_LATENCY`, `KOZA_HEADSET_AB`, `KOZA_HEADSET_MEMTEST`,
   `KOZA_INLINE_NO_MUTE`, `KOZA_HEADSET_PEEK` — диагностические сборки для
