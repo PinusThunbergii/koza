@@ -307,7 +307,7 @@ integrated serial flash, UART and USB download, "hardware DSP").
 ## 8. Codec IIR coefficient memory (T1, 2026-12-19)
 
 Found with the diagnostic image `headset_peek_dry` (HID report 4 reads and
-writes codec words, `tools/koza_peek.py`), gate closed. Lead: the SDK's
+writes codec words, `tools/koza_peek.py`; both in the tag `lab-images-2026-12-22`), gate closed. Lead: the SDK's
 prebuilt BES2300P IIR loader writes Q27 words to codec +0x2000 in 0xa0
 blocks; this chip has no loader in the SDK.
 

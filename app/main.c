@@ -43,7 +43,8 @@ static const struct t1_ports ports = {(volatile uint32_t *)0x40001000u,
 static void serve(uint32_t until_ms, bool audio) {
     const uint32_t began = port_ms(), gate_at = began + GATE_MS;
     bool open = false;
-    while (port_ms() < until_ms && !headset_leaving()) {
+    // The leave request ends the session, not the report window after it.
+    while (port_ms() < until_ms && !(audio && headset_leaving())) {
         standalone_tick(began, audio);
         port_task();
         if (audio) {

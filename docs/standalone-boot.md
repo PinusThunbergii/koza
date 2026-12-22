@@ -101,7 +101,7 @@ flowchart LR
 
 Step 1:
 - Done: the switch (`platform/bes3005/boot/switch.c`), the image format
-  (`core/flash_image.c`) and packing of `build/usb/koza_flash.bin`
+  (`core/flash_image.c`) and packing of `build/koza_flash.bin`
   (`tools/flash_image.py`) with checks in simulation (`sim/switch.py`).
 - Done: the standalone Koza build (`KOZA_STANDALONE`). It feeds
   the watchdog, clears bit 31 after 3 s of clean running, and at the end of a session

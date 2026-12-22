@@ -10,13 +10,14 @@ The product is two programs:
 1. **The switch** `platform/bes3005/boot/switch.c`. It lives in flash in
    slot B (0x2e000). At power-on it decides what to run: Koza or
    the stock firmware.
-2. **The headset firmware**: the `headset_*` image, built by the
-   `headset_image` function in `CMakeLists.txt`. It runs from RAM. Image variants
-   differ only in `KOZA_*` flags: `headset_standalone` is written to
-   flash, `headset_music`, `headset_soak_dry` and others are loaded by the bench.
+2. **Headset firmware**, built by the `koza_image` function in
+   `CMakeLists.txt` in two variants. It runs from RAM. `koza` is written to
+   flash (`build/koza_flash.bin`) and starts through the switch; `koza_ram`
+   is loaded by the bench. The only difference is the flags `KOZA_STANDALONE` and
+   `KOZA_SETTINGS`.
 
 There is no other ARM code in the repository: the lab images and the hardware
-bring-up stages were removed on Dec 22 and are in the tag `lab-2026-12-22`.
+hardware bring-up were removed on Dec 22 and are in the tags `lab-2026-12-22` and `lab-images-2026-12-22`.
 
 ## Memory map
 

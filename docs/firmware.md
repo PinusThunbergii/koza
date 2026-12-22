@@ -5,12 +5,12 @@ the T1 into a USB headset: stereo playback and mono recording at 48 kHz, volume
 from the host, transparency (sidetone) and media keys from the headset
 key.
 
-Status as of 2026-12-20. There are two ways to start. A temporary image in RAM
-is loaded and started by the T1 stock download loader from the bench; the session lasts
-20 seconds, then T1 returns to the stock firmware. The build
-`headset_standalone` is written to flash and starts at T1 power-on through
-the switch ([standalone-boot.md](standalone-boot.md)); `koza_ctl.py stock`
-returns to stock for this power cycle.
+State as of 2026-12-22. There are two ways to run. The `koza` build
+is written to flash and starts when the T1 powers on, through the switch
+([standalone-boot.md](standalone-boot.md)); `koza_ctl.py stock` returns to
+the stock firmware for this power cycle. The `koza_ram` build is loaded into RAM and started by
+the T1 download loader from the bench; the session lasts until the bench sends the same
+`stock` request, then Koza returns to the loader.
 Values in the tables were checked on one T1 unless marked otherwise. Facts about
 registers and their sources are collected in [codec-interface.md](codec-interface.md)
 and [hardware.md](hardware.md); they are not repeated here.
@@ -355,12 +355,9 @@ is running, sets the volume through the PipeWire node (`wpctl`), so it is also
 kept; without PipeWire it writes to ALSA directly. Volume written to ALSA
 bypassing PipeWire is not remembered by it.
 
-**Diagnostic image `headset_peek`** (and `_dry`) adds HID report 4:
-reading and writing codec words (0x40300000–0x4030ffff), the first CMU words, the
-GPIO output word (LEDs, for marking segments while listening) and, at address
-0x50000000 | page << 10 | register << 2, analog registers: reading any
-on pages 0 and 1, writing only the mic words p0 0x66, 0x67 and p1 0x73,
-0x79. The tool is `tools/koza_peek.py`. Working images have no report 4.
+There is no HID report 4: it was used by the diagnostic image
+`headset_peek` (codec register access), removed on Dec 22 (tag
+`lab-images-2026-12-22`).
 
 ## Recording noise suppression
 
@@ -468,8 +465,7 @@ the host is not recording the mic.
 
 ## Settings in flash
 
-The flash build (`headset_standalone`) and the test RAM build
-`headset_settings` remember settings after power is removed:
+The flash build (`koza`) remembers settings after power-off:
 
 - the transparency level chosen with the key or from the host (switching off
   by howl protection is not saved);
@@ -477,7 +473,7 @@ The flash build (`headset_standalone`) and the test RAM build
 - hum filter on the recording;
 - recording noise suppression (since record version 2, 2026-12-22).
 
-Other RAM builds do not touch flash.
+the RAM build `koza_ram` does not touch flash.
 
 - **Where.** Sector 0x7c000–0x7cfff, free in the stock copy, right below
   the codec calibration (0x7d000). The bench `koza_flash.py` does not erase it and
@@ -508,24 +504,19 @@ Other RAM builds do not touch flash.
 
 ## Builds
 
-CMake builds all images, target `headset_images`. It is run by
-`tools/check-usb.sh`; TinyUSB 0.21.0 is the submodule `third_party/tinyusb`, the patches are applied by `cmake/tinyusb.cmake`.
+`cmake -B build && cmake --build build` (more in
+[CONTRIBUTING.md](../CONTRIBUTING.md)). TinyUSB 0.21.0 — submodule
+`third_party/tinyusb`, the patches are applied by `cmake/tinyusb.cmake`.
 
 | Image | What it does |
 |---|---|
-| `headset` | Output closed (M1) |
-| `headset_out` | Working build: output open, transparency, volume, key, media |
-| `headset_out_dry` | Same, but the output does not open. For quiet checks on the T1 |
-| `headset_long_dry`, `headset_soak_dry` | Like `headset_out_dry`, but with 5- and 30-minute sessions |
-| `headset_music` | Like `headset_out`, but with a 10-minute session: for listening from a regular player |
-| `headset_peek`, `_dry` | Diagnostics: register access over HID report 4, 5-minute session |
-| `headset_latency`, `_dry` | Diagnostics: a schedule of filter modes for measuring latency on the desk |
-| `headset_ab`, `_dry` | Diagnostics: A/B listening to filters |
-| `headset_settings` | Like `headset_out`, but with settings in flash, 5-minute session: checking settings writes from RAM |
-| `headset_standalone` | Build for flash: starts by itself, with settings in flash |
+| `koza` → `koza_flash.bin` | Flash build: starts through the switch, watchdog, ATTEMPT bit, settings in flash |
+| `koza_ram` | The same from RAM for the bench, no settings in flash; the session ends with a `stock` request |
+| `switch` | Switch in slot B |
 
-Builds differ by macros: `KOZA_HEADSET_OUTPUT`, `KOZA_GATE_MS`,
-`KOZA_HEADSET_LATENCY`, `KOZA_HEADSET_AB` and `KOZA_SESSION_MS`.
+Diagnostic builds (register access, filter schedules for measuring
+latency and A/B listening, memory test, high speed, quiet and long
+variants) were removed on Dec 22; they are in the tag `lab-images-2026-12-22`.
 
 ## Verification
 
@@ -534,13 +525,15 @@ Builds differ by macros: `KOZA_HEADSET_OUTPUT`, `KOZA_GATE_MS`,
   - `sim/headset.py` runs the whole image in Unicorn on a model of the codec, DMA,
     analog section and pads. Scenarios: closed output, analog section
     error, DMA stall, open output, two key presses,
-    volume, gestures and HID reports, diagnostic build schedules.
+    volume, gestures and HID reports, start from flash.
   - The simulation models neither sound nor USB timing.
-- **On the T1** (bench `usbval/t1_headset.py`):
-  - first a quiet `_dry` run checked by counters;
-  - then listening, only with the listener's consent.
+- **On the T1** (bench `usbval/t1_headset.py`, image `koza_ram`):
+  - `quick` (20 s), `long` (5 min), `soak` (30 min), `resets` (bus
+    resets): the client plays no tone, the check uses the counters;
+  - `music` (10 min): volume −24 dB, sound from a regular player, only with
+    the listener's consent.
 
-  Results are recorded in `docs/journal/codec.md`.
+  The results are recorded in `docs/journal/`.
 
 ## Code
 
@@ -562,8 +555,7 @@ Builds differ by macros: `KOZA_HEADSET_OUTPUT`, `KOZA_GATE_MS`,
 | `boards/kz-t1/dre.c`, `calibration.c` | board | DRE words of this unit, calibration check by CRC |
 | `boards/kz-t1/pads.c`, `io.c` | board | Pads, key, LED |
 | `core/volume.c`, `mic_pcm.h`, `button.c`, `gesture.c`, `equalizer.c`, `rx_rate.h`, `tx_rate.h` | core | Pure logic without registers, with host tests |
-| `tools/koza_ctl.py` | host | Equalizer preset, transparency level and hum filter over hidraw; mic volume over ALSA; `stock` — exit to stock from the flash build |
-| `tools/koza_peek.py` | host | Reading and writing registers in the `headset_peek` image |
+| `tools/koza_ctl.py` | computer | Equalizer preset, transparency level and hum filter via hidraw; mic volume via ALSA; `stock` ends the session (from flash: to the stock firmware) |
 | `core/mic_pcm.h`, `core/mic_filter.c` | core | Mic volume during conversion to PCM16; hum filter stages |
 
 ## Not yet done
