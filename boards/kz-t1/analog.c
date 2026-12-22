@@ -1,4 +1,5 @@
 #include "analog.h"
+#include "../../platform/bes3005/start.h"
 #include "dre.h"
 #include "../../platform/bes3005/ispi.h"
 #include "../../platform/bes3005/regs.h"
@@ -88,7 +89,7 @@ static bool step(unsigned p, uint8_t reg, uint16_t value, uint32_t ticks) {
     return ispi_read(reg, &v) && (v & mask) == (value & mask);
 }
 
-static bool pmu(bool on) {
+KOZA_START static bool pmu(bool on) {
     uint16_t bias, ldo;
     const uint16_t want_bias = on ? 0x3154 : 0x0014, want_ldo = on ? 0x0010 : 0x0000;
     for (unsigned attempt = 0; attempt < 2; attempt++) {
@@ -115,7 +116,7 @@ static bool pmu_idle(void) {
     return (bias == 0x016e && ldo == 0x0164) || (bias == 0x0014 && ldo == 0x0000);
 }
 
-static bool loader_state(void) {
+KOZA_START static bool loader_state(void) {
     if (!select_page(0))
         return false;
     for (unsigned i = 0; i < sizeof loader / sizeof loader[0]; i++)
@@ -124,7 +125,7 @@ static bool loader_state(void) {
     return expect(0x82, 0);
 }
 
-static bool output_start(void) {
+KOZA_START static bool output_start(void) {
     static const struct {
         uint8_t page, reg;
         uint16_t value, ticks;
@@ -146,7 +147,7 @@ static bool output_start(void) {
 }
 
 // Section 5e step 2. Each stop write mirrors an attempted start write.
-static bool output_stop(void) {
+KOZA_START static bool output_stop(void) {
     bool ok = true;
     uint16_t now = 0;
     if (!select_page(1) || !ispi_read(MARK, &now))
@@ -184,7 +185,7 @@ static bool output_stop(void) {
     return ok && (loader_state() || loader_state());
 }
 
-static bool mic(bool on) {
+KOZA_START static bool mic(bool on) {
     if (on) {
         if (!select_page(1) || !expect(0x83, 0x1c00) || !expect(0x73, 0x0c78) ||
             !expect(0x79, 0x00a0) || !ispi_write(0x73, 0x0c79))
@@ -235,7 +236,7 @@ bool t1_gate(bool open) {
     return false;
 }
 
-bool t1_analog_begin(bool output) {
+KOZA_START bool t1_analog_begin(bool output) {
     status = 0;
     attempted = 0;
     gate_open = mic_on = dre_words = dre_on = false;
@@ -260,7 +261,7 @@ bool t1_analog_begin(bool output) {
     return !status;
 }
 
-void t1_analog_end(void) {
+KOZA_START void t1_analog_end(void) {
     if (gate_open && !t1_gate(false))
         fail(41);
     // Section 5b step 8: DRE_EN off once the digital path is quiet.
@@ -282,6 +283,6 @@ void t1_analog_end(void) {
         fail(45);
 }
 
-unsigned t1_analog_status(void) {
+KOZA_START unsigned t1_analog_status(void) {
     return status;
 }

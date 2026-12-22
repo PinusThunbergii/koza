@@ -1,4 +1,5 @@
 #include "ispi.h"
+#include "start.h"
 #include "regs.h"
 
 enum {
@@ -45,7 +46,7 @@ static bool frame(uint32_t word, uint32_t *response) {
     return wait_idle() && ispi[SR] == SR_IDLE;
 }
 
-bool ispi_drain(void) {
+KOZA_START bool ispi_drain(void) {
     if (!wait_idle())
         return false;
     for (unsigned i = 0; i < STALE && (ispi[SR] & SR_RNE); i++)
@@ -53,7 +54,7 @@ bool ispi_drain(void) {
     return ispi[SR] == SR_IDLE;
 }
 
-bool ispi_select(enum ispi_device device) {
+KOZA_START bool ispi_select(enum ispi_device device) {
     if (!ispi_drain())
         return false;
     ispi[CR1] = (uint32_t)device;
@@ -61,7 +62,7 @@ bool ispi_select(enum ispi_device device) {
     return selected == (uint32_t)device;
 }
 
-bool ispi_read(uint8_t reg, uint16_t *value) {
+KOZA_START bool ispi_read(uint8_t reg, uint16_t *value) {
     uint32_t response;
     if (!frame((1u << 24) | ((uint32_t)reg << 16), &response) || response > 0xffffu)
         return false;
@@ -69,12 +70,12 @@ bool ispi_read(uint8_t reg, uint16_t *value) {
     return true;
 }
 
-bool ispi_write(uint8_t reg, uint16_t value) {
+KOZA_START bool ispi_write(uint8_t reg, uint16_t value) {
     uint32_t response;
     return frame(((uint32_t)reg << 16) | value, &response);
 }
 
-bool ispi_phy_check(void) {
+KOZA_START bool ispi_phy_check(void) {
     uint16_t id = 0, mode = 0;
     const uint16_t want = 0x58f9, want_mode = 0x0088;
     const bool ok = selected == ISPI_PHY && ispi_read(0x01, &id) && id == want &&
@@ -82,7 +83,7 @@ bool ispi_phy_check(void) {
     return ok;
 }
 
-bool ispi_begin(void) {
+KOZA_START bool ispi_begin(void) {
     if (ispi[CR0] != FRAME || ispi[CR1] != ISPI_PHY || ispi[CPSR] != 2 || ispi[IMSC] || ispi[MIS] ||
         ispi[DMACR])
         return false;
@@ -90,8 +91,8 @@ bool ispi_begin(void) {
     return ispi_drain() && ispi_phy_check();
 }
 
-// Outside .text.ispi_*: the start area of RAM images is full.
-__attribute__((section(".text.setup_ispi"))) bool ispi_setup(void) {
+// Not KOZA_START: the start region is full.
+bool ispi_setup(void) {
     const uint32_t cr1 = ispi[CR1];
     if (ispi[CR0] == FRAME && ispi[CPSR] == 2 && !ispi[IMSC] && !ispi[DMACR] &&
         (cr1 == ISPI_PMU || cr1 == ISPI_ANALOG || cr1 == ISPI_PHY)) {
@@ -108,6 +109,6 @@ __attribute__((section(".text.setup_ispi"))) bool ispi_setup(void) {
     return selected == ISPI_PHY && ispi_drain();
 }
 
-__attribute__((section(".text.raw_ispi"))) uint32_t ispi_raw(unsigned index) {
+uint32_t ispi_raw(unsigned index) {
     return index == DR ? 0 : ispi[index];
 }

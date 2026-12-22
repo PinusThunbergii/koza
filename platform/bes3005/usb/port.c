@@ -1,6 +1,7 @@
 // TinyUSB glue shared by every T1 USB image: time, polled DCD and the
 // warm handoff from the loader's connected controller.
 #include "port.h"
+#include "../start.h"
 #include "../timer0.h"
 #include "device/dcd.h"
 #include "dwc2_common.h"
@@ -150,7 +151,7 @@ uint32_t port_ms(void) {
     return tusb_time_millis_api();
 }
 
-bool port_start(void) {
+KOZA_START bool port_start(void) {
     const tusb_rhport_init_t init = {.role = TUSB_ROLE_DEVICE, .speed = TUSB_SPEED_FULL};
     return tud_rhport_init(0, &init);
 }

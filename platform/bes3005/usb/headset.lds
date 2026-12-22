@@ -22,14 +22,11 @@ MEMORY {
 }
 PHDRS { code PT_LOAD FLAGS(5); state PT_LOAD FLAGS(6); }
 SECTIONS {
-    /* The entry first, then code that runs only at start and stop, which
-     * fits below the caller's stack and leaves room for state above. */
+    /* The entry first, then the code marked KOZA_START, which runs at the
+     * start and the end of a session and fits below the caller's stack. */
     .entry : {
         KEEP(*(.entry))
-        *(.text.t1_analog_* .text.t1_dre_* .text.ispi_* .text.engine_start .text.engine_stop)
-        *(.text.output_start .text.output_stop .text.loader_state .text.pmu .text.mic)
-        *(.text.start_dma .text.teardown .text.baseline)
-        *(.text.t1_begin .text.t1_restore .text.port_start .text.memtest)
+        *(.text.start) /* KOZA_START, platform/bes3005/start.h */
     } > START :code
     .text : {
         /* The download loader's way in (app/loader_entry.c), RAM build only. */

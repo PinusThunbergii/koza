@@ -1,4 +1,5 @@
 #include "dre.h"
+#include "../../platform/bes3005/start.h"
 #include "calibration.h"
 #include "../../platform/bes3005/memory_map.h"
 #include "../../platform/bes3005/regs.h"
@@ -53,7 +54,7 @@ static bool all(bool active) {
     return true;
 }
 
-bool t1_dre_unit(void) {
+KOZA_START bool t1_dre_unit(void) {
     uint8_t copy[T1_RECORD_BYTES];
     for (size_t i = 0; i < sizeof copy; i++)
         copy[i] = record[i];
@@ -69,11 +70,11 @@ static bool write_all(bool active) {
     return all(active);
 }
 
-bool t1_dre_begin(void) {
+KOZA_START bool t1_dre_begin(void) {
     return all(false) && write_all(true);
 }
 
-bool t1_dre_enable(bool on) {
+KOZA_START bool t1_dre_enable(bool on) {
     volatile uint32_t *d0 = reg(0x0d0), *d1 = reg(0x0d8);
     const uint32_t base = 0x10000808u;
     if (on) {
@@ -93,6 +94,6 @@ bool t1_dre_enable(bool on) {
     return *d0 == base && *d1 == base;
 }
 
-bool t1_dre_end(void) {
+KOZA_START bool t1_dre_end(void) {
     return write_all(false);
 }

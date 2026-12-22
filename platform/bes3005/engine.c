@@ -1,4 +1,5 @@
 #include "engine.h"
+#include "start.h"
 #include "regs.h"
 #include "../../core/rx_rate.h"
 #include "../../core/tx_rate.h"
@@ -139,7 +140,7 @@ static bool channel_clear(volatile uint32_t *ch) {
     return !ch[SRC] && !ch[DST] && !ch[LLI] && !ch[CTRL] && !ch[CFG];
 }
 
-static bool baseline(void) {
+KOZA_START static bool baseline(void) {
     return !d[CONFIG] && !d[FLUSH] && d[THRESHOLD] == 0x44 && !d[RX_COUNT] &&
            (d[TX_STATUS] == 0x10 || d[TX_STATUS] == 0x20) && d[MODE] == 1 && !d[SYNC] &&
            !d[CLOCK] && d[RESET] == 63 && d[ADC] == ADC_IDLE && d[ADC0] == 8 && !d[IIR_CFG] &&
@@ -255,7 +256,7 @@ volatile uint32_t *capture_slot_rewrite(unsigned slot) {
     return rx_slots + (slot % CAPTURE_SLOTS) * CAPTURE_WORDS;
 }
 
-static bool start_dma(void) {
+KOZA_START static bool start_dma(void) {
     // Step 1: rings and mode.
     rx_active = tx_active = 0;
     for (uint32_t seq = 0; seq <= RX_AHEAD; seq++) {
@@ -352,7 +353,7 @@ __attribute__((noinline)) static bool load_mic_iir(void) {
     return loaded && (!cfg.mic_stages || set(IIR_CFG, IIR_A_ON | cfg.mic_stages << 15));
 }
 
-bool engine_start(const struct engine_config *config) {
+KOZA_START bool engine_start(const struct engine_config *config) {
     status = 0;
     stats = (struct engine_stats){0};
     starved = 0;
@@ -585,7 +586,7 @@ static bool chain_ended(void) {
     return (dma[DMA_TC] & 3u) == 3u;
 }
 
-static void teardown(void) {
+KOZA_START static void teardown(void) {
     // Section 5b steps 3 to 5 and 5d steps 1 to 6.
     bool ok = set(GAIN_UPDATE, 0) && set(GAIN0, 0) && set(GAIN1, 0) && set(GAIN_UPDATE, 1) &&
               set(GAIN_UPDATE, 0);
@@ -624,7 +625,7 @@ static void teardown(void) {
         fail(70);
 }
 
-void engine_stop(void) {
+KOZA_START void engine_stop(void) {
     if (!running)
         return;
     // Stop extending and let both chains end on silence (section 5b step 2).
