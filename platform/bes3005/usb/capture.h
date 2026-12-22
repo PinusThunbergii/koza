@@ -28,9 +28,9 @@ uint32_t capture_noise_mode(void);
 void capture_init(void);
 // How often the recording stream started over inside a session, by cause;
 // each leaves a gap. 0 if never. Bits 0-3 USB fell a whole ring behind the
-// DMA (overrun), 4-7 the DMA block counter read invalid, 8-11 the RX rate
-// step was refused, 12-13 the suppression fell behind taking blocks in,
-// 14-15 the DMA reached a block before its suppressed words were written
-// back. Each count is capped at its field's maximum.
+// DMA and then took packets again (overrun), 4-7 the DMA block counter read invalid, 8-11 the RX
+// rate step was refused, 12-13 the suppression fell behind taking blocks in, 14-15 the DMA reached
+// a block before its suppressed words were written back. Each count is capped at its field's
+// maximum.
 uint32_t capture_restarts(void);
 #endif

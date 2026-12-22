@@ -25,6 +25,10 @@ static uint32_t gate_gain; // for the packet being sent, kept across retries
 // The stream started over, by cause (see capture_restarts in capture.h).
 enum { OVERRUN, INVALID, STEP, NS_BEHIND, NS_RACE, CAUSES };
 static uint8_t restarts[CAUSES];
+// An overrun counts once the host takes a packet again: a host that stopped
+// reading but has not yet closed the stream (after its client exits) loses
+// nothing.
+static bool overrun_pending;
 static void restart(unsigned cause) {
     if (restarts[cause] < 255u)
         ++restarts[cause];
@@ -175,8 +179,7 @@ void capture_poll(void) {
         return;
     }
     if (stream != id || (active >= block && active - block >= CAPTURE_SLOTS)) {
-        if (stream == id)
-            restart(OVERRUN);
+        overrun_pending = stream == id;
 #ifdef KOZA_USB_CAPTURE_STATS
         if (stream == id) {
             ++capture_stats.overruns;
@@ -256,6 +259,10 @@ void capture_poll(void) {
     }
     if (!capture_submit(pcm))
         return;
+    if (overrun_pending) {
+        overrun_pending = false;
+        restart(OVERRUN);
+    }
 #ifdef KOZA_USB_CAPTURE_STATS
     ++capture_stats.submitted;
 #endif
