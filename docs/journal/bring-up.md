@@ -550,3 +550,24 @@ Its timing was close to the right one but the result was wrong, and the
 alias stage hung; a watchdog set by the probe brought the loader back
 after about 2 s. The probe now pads to the load address. A Unicorn run of
 the same binary caught the shift before the next T1 run.
+
+## Spectral noise suppression on T1 — 2026-12-22
+
+RAM session (`music`), spoken speech with pauses into the T1 microphone,
+the mode switched every 15 s; levels per 20 ms window, first second after
+each switch left out, recording at the host's default microphone volume:
+
+| Segment | Mode | quietest 10 % | median | loudest 2 % (dBFS) |
+|---|---|---|---|---|
+| 0–15 s | off | −74.6 | −71.6 | −46.4 |
+| 15–30 s | spectral | −85.5 | −76.9 | −47.3 |
+| 30–45 s | gate | −85.7 | −65.1 | −45.9 |
+| 45–60 s | spectral | −80.0 | −65.6 | −42.5 |
+| 60–75 s | off | −68.7 | −63.6 | −42.4 |
+| 75–90 s | spectral | −78.3 | −63.9 | −42.2 |
+
+Pauses come out 10–11 dB lower than with suppression off, about as low as
+the gate; speech peaks are unchanged. The engine reported fault 0,
+underruns 0 and drops 0. No sample jumps over 8000 in the recording, no
+dropouts inside the segments; each switch to the spectral mode restarts the
+capture stream, a 23–27 ms gap. Listening by the user: pending.
