@@ -4,9 +4,9 @@
 // (headset.lds; the whole map is platform/bes3005/memory_map.h).
 // koza_usb_main is the first byte of the
 // image, in the .entry section. Two callers jump to it:
-// - the bench loader (usbval), after loading a RAM image over USB; it sets
-//   the stack below 0x2000a000 and its own reset deadline, longer than
-//   KOZA_SESSION_MS plus the report time;
+// - the bench loader (usbval), after loading the koza_ram image over USB; it
+//   sets the stack below 0x2000a000 and its own reset deadline, and ends the
+//   session with the leave request;
 // - the flash switch in slot B (platform/bes3005/boot/switch.c), after
 //   copying a KOZA_STANDALONE image out of flash; it also arms the watchdog
 //   and sets the attempt bit (app/standalone.c).
@@ -27,14 +27,12 @@
 #include "io.h"
 #include "pads.h"
 
+// The session runs until a fault or the leave request (koza_ctl.py stock).
+// The simulation sets a short KOZA_SESSION_MS.
 #ifndef KOZA_SESSION_MS
-#define KOZA_SESSION_MS 20000u
+#define KOZA_SESSION_MS 4000000000u
 #endif
-// A dry run sets KOZA_GATE_MS beyond the session so the output gate never opens.
-#ifndef KOZA_GATE_MS
-#define KOZA_GATE_MS 200u
-#endif
-enum { REPORT_MS = 2500, GATE_MS = KOZA_GATE_MS };
+enum { REPORT_MS = 2500, GATE_MS = 200 };
 
 // The key GPIO and the pad mux, as the stock loader leaves them (docs/hardware.md).
 static const struct t1_ports ports = {(volatile uint32_t *)0x40001000u,
@@ -106,33 +104,6 @@ static void report(void) {
     port_connect(false);
 }
 
-#ifdef KOZA_HEADSET_MEMTEST
-// Diagnostic: is SRAM outside the image real, distinct memory? The SDK gives
-// BEST3005 160 KB at 0x20000000. Below the bench's load address (leaving the
-// first KB, where the SDK puts the ROM's vectors and reboot parameters) and
-// above the RX slots, write each word's own address, then its inverse, and read both
-// back; an alias of another bank fails the first pass. Returns the failing
-// words, saturated at 0xffff, | the first failing address's 1 KB index << 16.
-// The bench guard resets T1 after the session, so nothing here is restored.
-static uint32_t memtest(void) {
-    static const uint32_t ranges[][2] = {{MEM_SRAM + 0x400u, MEM_IMAGE - 0x100u},
-                                         {MEM_RX_SLOTS, MEM_SRAM_END}};
-    uint32_t fails = 0, first = 0;
-    for (unsigned pass = 0; pass < 2; pass++) {
-        for (unsigned r = 0; r < 2; r++)
-            for (uint32_t a = ranges[r][0]; a < ranges[r][1]; a += 4)
-                *(volatile uint32_t *)a = pass ? ~a : a;
-        for (unsigned r = 0; r < 2; r++)
-            for (uint32_t a = ranges[r][0]; a < ranges[r][1]; a += 4)
-                if (*(volatile uint32_t *)a != (pass ? ~a : a)) {
-                    if (!fails++)
-                        first = (a - MEM_SRAM) >> 10;
-                }
-    }
-    return (fails > 0xffffu ? 0xffffu : fails) | first << 16;
-}
-#endif
-
 // The whole session. Out of line, so the start region holds only the entry.
 __attribute__((noinline)) static void session(void) {
     const uint32_t cpacr = fpu_enable();
@@ -140,9 +111,6 @@ __attribute__((noinline)) static void session(void) {
     standalone_stage(1);
     port_begin();
     koza_report = (struct headset_report){.magic = HEADSET_MAGIC};
-#ifdef KOZA_HEADSET_MEMTEST
-    koza_report.variant = memtest();
-#endif
     // The key needs its pull-up and the LEDs their outputs. Without the
     // loader's pad state, run without them.
     const bool pads = t1_begin(ports);

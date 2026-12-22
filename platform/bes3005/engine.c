@@ -100,7 +100,7 @@ static const int32_t TX_KP = 100000, TX_KI = 2700, TX_TRIM = 1 << 26;
 static const int32_t HOWL = 1 << 18;
 static int32_t trim;
 static uint32_t rspl; // codec 0xe4 while both resamplers run
-static unsigned tx_shift, howl_blocks;
+static unsigned howl_blocks;
 static uint32_t howl_checked;
 static struct engine_stats stats;
 
@@ -358,7 +358,7 @@ bool engine_start(const struct engine_config *config) {
     starved = 0;
     depth_sum = depth_polls = 0;
     trim = 0;
-    tx_shift = howl_blocks = 0;
+    howl_blocks = 0;
     howl_checked = 0;
     queue_head = queue_count = 0;
     stopping = primed = false;
@@ -420,8 +420,6 @@ static void adjust_tx(void) {
         step = TX_MIN;
     if (step > TX_MAX)
         step = TX_MAX;
-    // Each bypassed DAC half-band stage doubles the rate the resampler feeds.
-    step >>= tx_shift;
     if ((uint32_t)step != tx_step) {
         tx_step = (uint32_t)step;
         stats.step = tx_step;
@@ -488,21 +486,6 @@ bool engine_mic_filter(bool on) {
 
 bool engine_mic_filtered(void) {
     return running && (d[ADC0] & IIR_ROUTE);
-}
-
-bool engine_variant(uint32_t dac_bits, uint32_t adc_cfg, unsigned shift) {
-    if (!running || stopping || status || (dac_bits & ~0x3800u) || shift > 3 ||
-        (adc_cfg & ~0x1fffu) || (adc_cfg & 7u) != 7u)
-        return false;
-    const uint32_t base = tx_step << tx_shift;
-    tx_shift = shift;
-    tx_step = base >> shift;
-    stats.step = tx_step;
-    if (!set_tx_step(tx_step) || !set(DAC, (DAC_OFF + 7) | dac_bits) || !set(ADC, adc_cfg)) {
-        fail(69);
-        return false;
-    }
-    return true;
 }
 
 bool engine_dac_gain(uint32_t word) {

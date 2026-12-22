@@ -1,18 +1,36 @@
 #!/usr/bin/env bash
-# The one check to run after source changes. Simulation and host only, no T1.
-#   tools/check.sh          everything CI runs
-#   tools/check.sh --core   host tests and ARM images only
+# Everything CI runs, on the computer only: no T1. Simulation and host tests.
+#   format, firmware build, host tests, clang-tidy, Unicorn simulations
 set -euo pipefail
 cd "$(dirname "$0")/.."
-bash tools/check-core.sh
-if [[ ${1:-} == --core ]]; then
-    exit 0
-fi
-bash tools/check-usb.sh
+
+clang-format --dry-run --Werror app/*.[ch] core/*.[ch] tests/*.c tests/usb/*.c sim/*.c tools/*.c \
+    boards/kz-t1/*.[ch] platform/bes3005/*.[ch] platform/bes3005/usb/*.[ch] \
+    platform/bes3005/boot/*.[ch]
+
+# The firmware, as anyone builds it.
+cmake -B build > /dev/null
+cmake --build build
+python3 tools/flash_image.py --check build/koza_flash.bin
+arm-none-eabi-size build/koza.elf build/koza_ram.elf build/switch.elf
+
+# Host tests and the bench client.
+cmake -B build/host -DKOZA_TESTS=ON -DCMAKE_C_COMPILER=clang > /dev/null
+cmake --build build/host
+ctest --test-dir build/host --output-on-failure --no-tests=error --output-junit report.xml
+
+clang-tidy -p build/host core/*.c tests/*.c
+arm=(--target=arm-none-eabi -mcpu=cortex-m4 -ffreestanding -Icore -Iplatform/bes3005 -Iboards/kz-t1)
+clang-tidy sim/*.c boards/kz-t1/*.c platform/bes3005/*.c -- -std=c17 "${arm[@]}"
+clang-tidy app/*.c -- -std=gnu17 -DKOZA_STANDALONE -DKOZA_HEADSET_OUTPUT -Iplatform/bes3005/usb "${arm[@]}"
+
+# The images in the Unicorn emulator (sim/*.py).
 venv=build/sim-venv
 if [[ ! -x $venv/bin/python ]] || ! "$venv/bin/python" -c 'import unicorn' 2>/dev/null; then
     python3 -m venv "$venv"
     "$venv/bin/python" -m pip install --quiet unicorn==2.1.4
 fi
-PYTHON=$venv/bin/python bash tools/check-stream.sh
+for sim in analog engine headset switch; do
+    "$venv/bin/python" -B "sim/$sim.py"
+done
 echo "PASS all checks (simulation and host only)"

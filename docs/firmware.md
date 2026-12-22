@@ -310,7 +310,7 @@ Error codes:
 | 66 | Chains did not finish playing at stop |
 | 67 | TX stalled |
 | 68 | Howl |
-| 69–71 | Changing filters, DAC gain or transparency while running |
+| 70–71 | Changing DAC gain and transparency at run time |
 | 72 | Hum filter stages were not written to codec memory or IIR_A did not turn on |
 | 73 | The codec did not accept turning the hum filter on or off |
 

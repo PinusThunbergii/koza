@@ -1,7 +1,7 @@
 // Host check for koza-headset: stereo OUT and mono IN at once on hw PCM.
 // Plays a 1 kHz digital sine at -12 dBFS and records the microphone. With the
-// output gate closed (M1) nothing is audible. Prints the microphone level per
-// 500 ms and the longest run of exact zeros, which marks a capture gap.
+// output gate closed nothing is audible. HEADSET_SECONDS sets the length. Prints the microphone
+// level per 500 ms and the longest run of exact zeros, which marks a capture gap.
 #define _POSIX_C_SOURCE 200809L
 #include <alsa/asoundlib.h>
 #include <errno.h>
@@ -10,18 +10,22 @@
 #include <stdint.h>
 #include <time.h>
 
-#ifndef HEADSET_SECONDS
-#define HEADSET_SECONDS 12
-#endif
-enum {
-    RATE = 48000,
-    BLOCK = 480,
-    PRIME = 1920,
-    SECONDS = HEADSET_SECONDS,
-    WINDOW = SECONDS * RATE
-};
+enum { RATE = 48000, BLOCK = 480, PRIME = 1920, SECONDS = 12 };
 enum { BIN = RATE / 2, SKIP = RATE / 2, AMPLITUDE = 8192 };
-static int16_t tx[2 * (WINDOW + PRIME)], rx[WINDOW];
+// The recorded frames: HEADSET_SECONDS (default SECONDS) at RATE.
+static int window;
+static int16_t *tx, *rx;
+
+static bool buffers(void) {
+    const char *seconds = getenv("HEADSET_SECONDS");
+    const long s = seconds ? strtol(seconds, NULL, 10) : SECONDS;
+    if (s < 1 || s > 7200)
+        return false;
+    window = (int)s * RATE;
+    tx = calloc(2 * (size_t)(window + PRIME), sizeof *tx);
+    rx = calloc((size_t)window, sizeof *rx);
+    return tx && rx;
+}
 
 static bool matches(int card) {
     char path[96], line[256];
@@ -37,7 +41,7 @@ static bool matches(int card) {
 // Uniform white noise from a fixed xorshift32 seed, peak AMPLITUDE (-12 dBFS).
 static void noise(void) {
     uint32_t r = 0x6b6f7a61u;
-    for (int i = 0; i < WINDOW + PRIME; i++) {
+    for (int i = 0; i < window + PRIME; i++) {
         r ^= r << 13;
         r ^= r >> 17;
         r ^= r << 5;
@@ -59,7 +63,7 @@ static void sine(void) {
     const char *click = getenv("HEADSET_CLICK_MS");
     if (click && atoi(click) > 0) {
         const int period = atoi(click) * RATE / 1000;
-        for (int i = 0; i < WINDOW + PRIME; i++) {
+        for (int i = 0; i < window + PRIME; i++) {
             int16_t v = i % period < 4 ? 16384 : 0;
             tx[2 * i] = v;
             tx[2 * i + 1] = v;
@@ -67,8 +71,8 @@ static void sine(void) {
         return;
     }
     const char *limit = getenv("HEADSET_TONE_S");
-    const int frames = limit ? atoi(limit) * RATE : WINDOW + PRIME;
-    for (int i = 0; i < WINDOW + PRIME; i++) {
+    const int frames = limit ? atoi(limit) * RATE : window + PRIME;
+    for (int i = 0; i < window + PRIME; i++) {
         int16_t v =
             i >= frames
                 ? 0
@@ -165,7 +169,7 @@ static int exercise(snd_pcm_t *in, snd_pcm_t *out) {
     clock_gettime(CLOCK_MONOTONIC, &start);
     if ((err = snd_pcm_start(in)) < 0)
         return err;
-    for (int i = 0; i < WINDOW; i += BLOCK) {
+    for (int i = 0; i < window; i += BLOCK) {
         if ((err = transfer(in, false, rx + i, BLOCK)) < 0 ||
             (err = transfer(out, true, tx + 2 * (PRIME + i), BLOCK)) < 0) {
             fprintf(stderr, "OBS stopped at frame=%d: %s\n", i, snd_strerror(err));
@@ -175,11 +179,11 @@ static int exercise(snd_pcm_t *in, snd_pcm_t *out) {
     }
     clock_gettime(CLOCK_MONOTONIC, &end);
     double elapsed = (end.tv_sec - start.tv_sec) + (end.tv_nsec - start.tv_nsec) * 1e-9;
-    printf("OBS window=%d elapsed=%.4f s\n", WINDOW, elapsed);
-    save(WINDOW);
-    if (elapsed < (double)WINDOW / RATE - 0.05 || elapsed > (double)WINDOW / RATE + 0.15)
+    printf("OBS window=%d elapsed=%.4f s\n", window, elapsed);
+    save(window);
+    if (elapsed < (double)window / RATE - 0.05 || elapsed > (double)window / RATE + 0.15)
         return -EIO;
-    return report(rx, WINDOW);
+    return report(rx, window);
 }
 
 // HEADSET_VOLUME_DB sets the card's playback volume in dB (0 = full) and
@@ -229,13 +233,17 @@ static int open_retry(snd_pcm_t **pcm, const char *name, snd_pcm_stream_t stream
 }
 
 int main(int argc, char **argv) {
+    if (!buffers()) {
+        fprintf(stderr, "HEADSET_SECONDS: 1 to 7200\n");
+        return 2;
+    }
     if (argc == 2 && !strcmp(argv[1], "--self-test")) {
-        for (int i = 0; i < WINDOW; i++)
+        for (int i = 0; i < window; i++)
             rx[i] = (int16_t)(i % 7 - 3);
-        if (report(rx, WINDOW))
+        if (report(rx, window))
             return 1;
         memset(rx + RATE, 0, 96 * sizeof *rx);
-        if (!report(rx, WINDOW))
+        if (!report(rx, window))
             return 1;
         puts("PASS headset checker rejects a capture gap");
         return 0;

@@ -4,9 +4,6 @@
 #include "device/dcd.h"
 #include "dwc2_common.h"
 #include "tusb.h"
-#ifdef KOZA_USB_HS
-#include "../boot/cold.h"
-#endif
 
 static bool polling;
 
@@ -38,7 +35,7 @@ void dwc2_dcd_int_disable(uint8_t rhport) {
     polling = false;
 }
 
-#if defined(KOZA_STANDALONE) || defined(KOZA_USB_HS)
+#ifdef KOZA_STANDALONE
 static bool cold_start;
 // Soft reset of the core, bounded: CSRST clears itself on this core revision.
 static uint32_t reset_step; // the step a failed reset stopped at, for diagnostics
@@ -97,27 +94,6 @@ static bool core_setup(dwc2_regs_t *regs, bool full_speed) {
 }
 #endif
 
-#ifdef KOZA_USB_HS
-// High speed from any start, in the stock firmware's order: leave the bus,
-// PMU for USB, USB clocks and module reset, PHY open, release the PHY's
-// suspend, then the core.
-static bool core_hs(dwc2_regs_t *regs) {
-    regs->gahbcfg &= ~GAHBCFG_GINT;
-    dcd_disconnect(0);
-    if (!ispi_setup() || !cold_hs_save() || !cold_pmu_usb_hs() || !cold_usb_hs_clocks() ||
-        !cold_phy_hs())
-        return false;
-    cold_usbif_hs();
-    const bool ok = core_setup(regs, false);
-    COLD_HS_DIAG[0] = 0x4b5a4853u; // "SHZK"
-    COLD_HS_DIAG[1] = (uint32_t)ok | reset_step << 4 | (regs->grstctl & 0xfff00000u);
-    COLD_HS_DIAG[3] = regs->gusbcfg;
-    COLD_HS_DIAG[4] = regs->dcfg;
-    COLD_HS_DIAG[5] = regs->gotgctl;
-    return ok;
-}
-#endif
-
 #ifdef KOZA_STANDALONE
 
 // A start without the loader leaves the core unconfigured (GAHBCFG 0,
@@ -132,13 +108,6 @@ static bool core_cold(dwc2_regs_t *regs) {
 
 bool dcd_init(uint8_t rhport, const tusb_rhport_init_t *init) {
     dwc2_regs_t *regs = DWC2_REG(0);
-#ifdef KOZA_USB_HS
-    if (!core_hs(regs))
-        return false;
-    const tusb_speed_t speed = TUSB_SPEED_HIGH;
-    const uint32_t gusbcfg_mask = 0x40003c68u, gusbcfg = 0x40001400u, dspd = 0;
-    const bool speed_ok = true; // not enumerated yet
-#else
 #ifdef KOZA_STANDALONE
     if (!core_cold(regs))
         return false;
@@ -149,7 +118,6 @@ bool dcd_init(uint8_t rhport, const tusb_rhport_init_t *init) {
 #endif
     const tusb_speed_t speed = TUSB_SPEED_FULL;
     const uint32_t gusbcfg_mask = UINT32_MAX, gusbcfg = 0x40001440u, dspd = 3;
-#endif
     if (rhport || init->speed != speed || regs->gsnpsid != 0x5532400au || regs->ghwcfg1 != 0 ||
         regs->ghwcfg2 != 0x238ed950u || regs->ghwcfg3 != 0x03c8f4e8u ||
         regs->ghwcfg4 != 0xd7f08020u || regs->gahbcfg != 0x2fu ||
@@ -177,9 +145,6 @@ void port_begin(void) {
 }
 
 void port_poll(void) {
-#ifdef KOZA_USB_HS
-    COLD_HS_DIAG[6] = DWC2_REG(0)->dsts;
-#endif
     if (polling)
         dcd_int_handler(0);
 }
@@ -189,11 +154,7 @@ uint32_t port_ms(void) {
 }
 
 bool port_start(void) {
-#ifdef KOZA_USB_HS
-    const tusb_rhport_init_t init = {.role = TUSB_ROLE_DEVICE, .speed = TUSB_SPEED_HIGH};
-#else
     const tusb_rhport_init_t init = {.role = TUSB_ROLE_DEVICE, .speed = TUSB_SPEED_FULL};
-#endif
     return tud_rhport_init(0, &init);
 }
 
@@ -203,14 +164,6 @@ void port_task(void) {
 }
 
 void port_end(void) {
-#ifdef KOZA_USB_HS
-    dwc2_regs_t *regs = DWC2_REG(0);
-    regs->gahbcfg &= ~GAHBCFG_GINT;
-    dcd_disconnect(0);
-    COLD_HS_DIAG[12] = 0x454e4400u | cold_hs_saved.valid; // "END"
-    cold_hs_restore();
-    COLD_HS_DIAG[13] = port_ms();
-#endif
 }
 
 void port_connect(bool on) {

@@ -18,16 +18,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: koza-simulator-${{ github.sha }}
+          name: koza-${{ github.sha }}
           path: |
-            build/arm/*.elf
-            build/arm/*.map
-            build/arm/probe.bin
-            build/arm/irq.bin
-            build/arm/eq.bin
-            build/arm/eq_self.bin
-            build/arm/wake.bin
-            build/arm/wake_self.bin
-            build/usb/*.txt
-            build/reports/
-            build/*/Testing/Temporary/LastTest.log
+            build/*.elf
+            build/*.bin
+            build/host/report.xml
+            build/host/Testing/Temporary/LastTest.log

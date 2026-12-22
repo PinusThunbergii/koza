@@ -14,7 +14,7 @@ from unicorn import UC_ARCH_ARM, UC_HOOK_CODE, UC_MODE_MCLASS, UC_MODE_THUMB, Uc
 from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_MSP, UC_ARM_REG_PC, UC_ARM_REG_SP
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / "build/usb"
+OUT = ROOT / "build"
 sys.path.insert(0, str(ROOT / "tools"))
 from memory_map import MEM  # noqa: E402
 
@@ -30,7 +30,7 @@ class Board:
     def __init__(self, image, key=False, bootmode=0x2):
         self.cpu = Uc(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS)
         flash = bytearray(b"\xff" * SIZE)
-        switch = (OUT / "flash_switch.bin").read_bytes()
+        switch = (OUT / "switch.bin").read_bytes()
         flash[SLOT_B:SLOT_B + len(switch)] = switch
         flash[KOZA:KOZA + len(image)] = image
         for base in (FLASHX, FLASH):

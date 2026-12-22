@@ -103,11 +103,6 @@ static void cold_start(void) {
 }
 
 void standalone_begin(void) {
-#ifdef KOZA_STANDALONE_ARM
-    // RAM test of the standalone build: arm what the flash switch would.
-    boot_mode_change(BOOT_ATTEMPT, 0);
-    watchdog_start();
-#endif
     cold_start();
 }
 

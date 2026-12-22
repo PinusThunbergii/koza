@@ -28,16 +28,6 @@
 #endif
 
 enum { OUTPUT = HEADSET_OUTPUT };
-#ifdef KOZA_HEADSET_LATENCY
-enum { LATENCY = 1 }; // louder playback for an acoustic measurement on the table
-#else
-enum { LATENCY = 0 };
-#endif
-#if defined(KOZA_HEADSET_LATENCY) || defined(KOZA_HEADSET_AB)
-enum { MUTED_START = 1 }; // the schedule sets the sidetone
-#else
-enum { MUTED_START = 0 };
-#endif
 
 struct headset_report koza_report;
 
@@ -52,8 +42,6 @@ struct headset_report koza_report;
 static uint32_t dac_word; // set from the speaker control before the engine starts
 
 void headset_volume(uint32_t q15) {
-    if (LATENCY)
-        return; // the measurement keeps its fixed gain
     dac_word = volume_dac_word(q15, KOZA_DAC_CEILING);
     if (engine_running())
         (void)engine_dac_gain(dac_word);
@@ -167,16 +155,15 @@ static void set_level(uint32_t level) {
     }
 }
 
-// Level HEADSET_LEAVE ends a standalone session: the chip resets into the
-// stock firmware, so the bench reaches its loader without a replug.
+// Level HEADSET_LEAVE ends the session. Started from flash, the chip then
+// resets into the stock firmware; loaded into RAM, Koza returns to the
+// bench loader, which ends its sessions this way.
 static volatile bool leave;
 void headset_set_transparency(uint32_t level) {
     if (level < LEVELS)
         level_request = (uint8_t)level;
-#ifdef KOZA_STANDALONE
     if (level == HEADSET_LEAVE)
         leave = true;
-#endif
 }
 bool headset_leaving(void) {
     return leave;
@@ -408,10 +395,8 @@ void headset_inline_keys(void) {
     // the release, which hides the release click.
     const bool quiet = inline_key.down || mic_key_suspect(&inline_key) ||
                        (inline_pressed && now - inline_up_ms < INLINE_MUTE_MS);
-#ifndef KOZA_INLINE_NO_MUTE // diagnostic: keep the key's waveform in the recording
     capture_hold(quiet);
-#endif
-    if (OUTPUT && quiet != inline_quiet && koza_report.level != NO_PADS && !MUTED_START) {
+    if (OUTPUT && quiet != inline_quiet && koza_report.level != NO_PADS) {
         if (quiet)
             (void)engine_sidetone(transparency[0]);
         inline_quiet = quiet;
@@ -427,7 +412,7 @@ void headset_inline_keys(void) {
             koza_report.media += gesture == GESTURE_TAP ? 0x100u : 1u;
         }
     } else if (gesture == GESTURE_HOLD) {
-        if (koza_report.level != NO_PADS && !MUTED_START)
+        if (koza_report.level != NO_PADS)
             set_level((koza_report.level + 1) % LEVELS);
     } else if (gesture == GESTURE_LONG) {
         headset_set_eq((headset_eq() + 1u) % HEADSET_PRESETS);
@@ -435,7 +420,7 @@ void headset_inline_keys(void) {
 }
 
 static void keys(void) {
-    if (koza_report.level == NO_PADS || MUTED_START)
+    if (koza_report.level == NO_PADS)
         return;
     const uint32_t now = port_ms();
     if (mic_loud) {
@@ -474,76 +459,12 @@ static void keys(void) {
 }
 
 struct engine_config headset_engine_config(void) {
-    return (struct engine_config){.adc_cfg = MUTED_START ? 0x10ff
-                                             : OUTPUT    ? transparency[start_level]
-                                                         : 0x187f,
+    return (struct engine_config){.adc_cfg = OUTPUT ? transparency[start_level] : 0x187f,
                                   .mic_gain = 4096,
-                                  .dac_gain = LATENCY ? 0xffe00 : dac_word,
+                                  .dac_gain = dac_word,
                                   .mic_iir = mic_filter,
                                   .mic_stages = MIC_FILTER_STAGES};
 }
-
-#if defined(KOZA_HEADSET_LATENCY) || defined(KOZA_HEADSET_AB)
-#define KOZA_HEADSET_SCHEDULE
-// A diagnostic schedule of codec configurations, each held for its own time
-// from the start of audio: DAC half-band bypass bits, the ADC config with the
-// sidetone gain, and the matching TX step divider. Sidetone codes (bits 3-7,
-// 36 - 2 * code dB): 31 = mute (0x10ff), 27 = -18 dB (0x10df), 12 = +12 dB
-// (0x1067). The bypass settings match the SDK's low-latency 96 and 192 kHz
-// DAC rows; on T1 they shorten the playback path by 0.43 and 0.63 ms.
-struct step {
-    uint16_t dac_bits, adc_cfg;
-    uint8_t shift;
-    uint16_t ms;
-};
-#ifdef KOZA_HEADSET_LATENCY
-// Earbud fixed to the microphone, played white noise: the sidetone stays
-// muted for 8 s while the TX rate control settles (before that the TX step
-// strays by hundreds of ppm), then sidetone and muted pairs follow in each
-// filter configuration. -12 dB howled there (T1).
-static const struct step steps[] = {
-    {0, 0x10ff, 0, 8000},      // settle
-    {0, 0x10df, 0, 5000},      // -18 dB, default filters
-    {0, 0x10ff, 0, 5000},      // muted, default filters
-    {0x0800, 0x10ff, 1, 5000}, // muted, DAC HBF3 bypassed (96 kHz)
-    {0x0800, 0x10df, 1, 5000}, // -18 dB, DAC HBF3 bypassed
-    {0x1800, 0x10df, 2, 5000}, // -18 dB, DAC HBF2 and HBF3 bypassed (192 kHz)
-    {0x1800, 0x10ff, 2, 5000}, // muted, DAC HBF2 and HBF3 bypassed
-};
-#else
-// Listening comparison in the ears, host silent: the sidetone at +12 dB with
-// default filters (A), DAC HBF3 bypassed (B), HBF2 and HBF3 bypassed (C), and
-// A again, each for 5 s. A 0.7 s muted gap marks each change and hides the
-// filter switch.
-static const struct step steps[] = {
-    {0, 0x10ff, 0, 1200},      // gate opens at 200 ms
-    {0, 0x1067, 0, 5000},      // A
-    {0x0800, 0x10ff, 1, 700},  // gap
-    {0x0800, 0x1067, 1, 5000}, // B
-    {0x1800, 0x10ff, 2, 700},  // gap
-    {0x1800, 0x1067, 2, 5000}, // C
-    {0, 0x10ff, 0, 700},       // gap
-    {0, 0x1067, 0, 5000},      // A again
-    {0, 0x10ff, 0, 1000},      // muted to the end
-};
-#endif
-enum { STEPS = sizeof steps / sizeof steps[0] };
-
-#ifndef KOZA_STEP_SCALE
-#define KOZA_STEP_SCALE 1u // the simulation shortens the schedule
-#endif
-
-static void schedule(uint32_t since_start) {
-    unsigned n = 0;
-    for (uint32_t end = steps[0].ms / KOZA_STEP_SCALE; n + 1 < STEPS && since_start >= end;
-         end += steps[n].ms / KOZA_STEP_SCALE)
-        n++;
-    if (n + 1 == koza_report.variant)
-        return;
-    koza_report.variant = n + 1;
-    (void)engine_variant(steps[n].dac_bits, steps[n].adc_cfg, steps[n].shift);
-}
-#endif
 
 void headset_begin(bool pads) {
     capture_init();
@@ -557,12 +478,7 @@ void headset_begin(bool pads) {
 }
 
 void headset_controls(uint32_t since_start) {
-#ifdef KOZA_HEADSET_SCHEDULE
-    // Timed from the start of audio, so a dry run steps too.
-    schedule(since_start);
-#else
     (void)since_start;
-#endif
     filter();
     keys();
     media();

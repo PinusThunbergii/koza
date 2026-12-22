@@ -14,83 +14,35 @@ enum {
 enum { IN_EP = 0x81, OUT_EP = 2, MONO = 96, STEREO = 192, FRAMES = 48, CLOCK_ID = 4 };
 // One packet per millisecond at either speed: bInterval counts frames at full
 // speed and 2^(n-1) microframes at high speed. HID polls about every 8-10 ms.
-#ifdef KOZA_USB_HS
-enum { ISO_INTERVAL = 4, HID_INTERVAL = 7 };
-#else
 enum { ISO_INTERVAL = 1, HID_INTERVAL = 10 };
-#endif
 // HID on interface 3. EP2 IN uses the fixed TX2 FIFO. Report 1: consumer-
 // control media keys, IN. Reports 2 and 3: the equalizer preset and the
 // transparency level, one-byte vendor features the host reads and writes
 // over EP0. Report 5: the hum filter on the recording, 0 or 1. Report 6: the
 // noise reduction on the recording: 0 off, 1 gate, 2 spectral.
-enum { MEDIA_ID = 1, EQ_ID = 2, LEVEL_ID = 3, PEEK_ID = 4, FILTER_ID = 5, NOISE_ID = 6 };
-static const uint8_t media_report[] = {
-    TUD_HID_REPORT_DESC_CONSUMER(HID_REPORT_ID(MEDIA_ID)),
-    HID_USAGE_PAGE_N(HID_USAGE_PAGE_VENDOR, 2), HID_USAGE(1),
-    HID_COLLECTION(HID_COLLECTION_APPLICATION), HID_REPORT_ID(EQ_ID) HID_USAGE(2),
-    HID_LOGICAL_MIN(0), HID_LOGICAL_MAX(EQ_COUNT - 1), HID_REPORT_SIZE(8), HID_REPORT_COUNT(1),
-    HID_FEATURE(HID_DATA | HID_VARIABLE | HID_ABSOLUTE), HID_REPORT_ID(LEVEL_ID) HID_USAGE(3),
-    HID_LOGICAL_MIN(0), HID_LOGICAL_MAX_N(0xff, 2), HID_REPORT_SIZE(8), HID_REPORT_COUNT(1),
-    HID_FEATURE(HID_DATA | HID_VARIABLE | HID_ABSOLUTE), HID_REPORT_ID(FILTER_ID) HID_USAGE(5),
-    HID_LOGICAL_MAX(1), HID_FEATURE(HID_DATA | HID_VARIABLE | HID_ABSOLUTE),
-    HID_REPORT_ID(NOISE_ID) HID_USAGE(6), HID_FEATURE(HID_DATA | HID_VARIABLE | HID_ABSOLUTE),
-#ifdef KOZA_HEADSET_PEEK
-    // Diagnostic: report 4, eight bytes,
-    // address then value, see peek().
-    HID_REPORT_ID(PEEK_ID) HID_USAGE(4), HID_REPORT_COUNT(8),
-    HID_FEATURE(HID_DATA | HID_VARIABLE | HID_ABSOLUTE),
-#endif
-    HID_COLLECTION_END};
-#ifdef KOZA_HEADSET_PEEK
-#include "analog.h"
-// Diagnostic register access for finding the codec's IIR coefficient memory.
-// Setting report 4 to {address, value} (little endian) reads the word, or
-// writes the value first when address bit 0 is set; getting report 4 returns
-// {address, word}. Only the codec block, the first CMU words and the GPIO
-// output word (the LEDs, to mark test phases for a listener) are reachable,
-// and for reading also the flash controller's first words, the flash, the
-// GPIO input word (0x40001050) and the PMU (0x50010000 | reg << 2).
-// 0x50000000 | page << 10 | reg << 2 is an analog register (16 bits); a
-// failed analog access reads 0xffffffff.
-static uint32_t peek_at, peek_word;
-static void peek(const uint8_t *buf) {
-    uint32_t at = 0, value = 0;
-    for (unsigned i = 0; i < 4; i++) {
-        at |= (uint32_t)buf[i] << (8 * i);
-        value |= (uint32_t)buf[4 + i] << (8 * i);
-    }
-    const bool write = at & 1u;
-    at &= ~3u;
-    if (!write && at >= 0x50010000u && at < 0x50010400u) { // PMU, read only
-        uint16_t v = 0;
-        const bool ok = t1_peek_pmu((uint8_t)((at >> 2) & 0xffu), &v);
-        peek_at = at;
-        peek_word = ok ? v : 0xffffffffu;
-        return;
-    }
-    if (at >= 0x50000000u && at < 0x50000800u) {
-        uint16_t v = 0;
-        const bool ok = t1_peek_analog((at >> 10) & 1u, (uint8_t)((at >> 2) & 0xffu), write,
-                                       (uint16_t)value, &v);
-        peek_at = at;
-        peek_word = ok ? v : 0xffffffffu;
-        return;
-    }
-    // Read only: the flash controller's mode and status words (not 0x10, the
-    // RX FIFO, which a read pops) and the flash through its uncached alias.
-    const bool look = !write && ((at >= 0x40140000u && at < 0x40140020u && at != 0x40140010u) ||
-                                 (at >= 0x38000000u && at < 0x38080000u) || at == 0x40001050u);
-    if (!look && !((at >= 0x40300000u && at < 0x40310000u) ||
-                   (at >= 0x40000000u && at < 0x40000100u) || at == 0x40001000u))
-        return;
-    volatile uint32_t *const word = (volatile uint32_t *)at;
-    if (write)
-        *word = value;
-    peek_at = at;
-    peek_word = *word;
-}
-#endif
+enum { MEDIA_ID = 1, EQ_ID = 2, LEVEL_ID = 3, FILTER_ID = 5, NOISE_ID = 6 };
+static const uint8_t media_report[] = {TUD_HID_REPORT_DESC_CONSUMER(HID_REPORT_ID(MEDIA_ID)),
+                                       HID_USAGE_PAGE_N(HID_USAGE_PAGE_VENDOR, 2),
+                                       HID_USAGE(1),
+                                       HID_COLLECTION(HID_COLLECTION_APPLICATION),
+                                       HID_REPORT_ID(EQ_ID) HID_USAGE(2),
+                                       HID_LOGICAL_MIN(0),
+                                       HID_LOGICAL_MAX(EQ_COUNT - 1),
+                                       HID_REPORT_SIZE(8),
+                                       HID_REPORT_COUNT(1),
+                                       HID_FEATURE(HID_DATA | HID_VARIABLE | HID_ABSOLUTE),
+                                       HID_REPORT_ID(LEVEL_ID) HID_USAGE(3),
+                                       HID_LOGICAL_MIN(0),
+                                       HID_LOGICAL_MAX_N(0xff, 2),
+                                       HID_REPORT_SIZE(8),
+                                       HID_REPORT_COUNT(1),
+                                       HID_FEATURE(HID_DATA | HID_VARIABLE | HID_ABSOLUTE),
+                                       HID_REPORT_ID(FILTER_ID) HID_USAGE(5),
+                                       HID_LOGICAL_MAX(1),
+                                       HID_FEATURE(HID_DATA | HID_VARIABLE | HID_ABSOLUTE),
+                                       HID_REPORT_ID(NOISE_ID) HID_USAGE(6),
+                                       HID_FEATURE(HID_DATA | HID_VARIABLE | HID_ABSOLUTE),
+                                       HID_COLLECTION_END};
 static struct equalizer eq; // flat until the host selects a preset
 enum { MEDIA_EP = 0x82, INTERFACES = 4, HID_BYTES = TUD_HID_DESC_LEN };
 enum {
@@ -153,15 +105,6 @@ const uint8_t *tud_hid_descriptor_report_cb(uint8_t instance) {
 }
 uint16_t tud_hid_get_report_cb(uint8_t instance, uint8_t id, hid_report_type_t type, uint8_t *buf,
                                uint16_t length) {
-#ifdef KOZA_HEADSET_PEEK
-    if (!instance && id == PEEK_ID && type == HID_REPORT_TYPE_FEATURE && length >= 8) {
-        for (unsigned i = 0; i < 4; i++) {
-            buf[i] = (uint8_t)(peek_at >> (8 * i));
-            buf[4 + i] = (uint8_t)(peek_word >> (8 * i));
-        }
-        return 8;
-    }
-#endif
     if (instance || (id != EQ_ID && id != LEVEL_ID && id != FILTER_ID && id != NOISE_ID) ||
         type != HID_REPORT_TYPE_FEATURE || !length)
         return 0;
@@ -174,12 +117,6 @@ uint16_t tud_hid_get_report_cb(uint8_t instance, uint8_t id, hid_report_type_t t
 void tud_hid_set_report_cb(uint8_t instance, uint8_t id, hid_report_type_t type, const uint8_t *buf,
                            uint16_t length) {
     // The change slews over 20 ms in eq_render.
-#ifdef KOZA_HEADSET_PEEK
-    if (!instance && id == PEEK_ID && type == HID_REPORT_TYPE_FEATURE && length == 8) {
-        peek(buf);
-        return;
-    }
-#endif
     if (instance || type != HID_REPORT_TYPE_FEATURE || length != 1)
         return;
     if (id == EQ_ID)
@@ -203,22 +140,6 @@ uint32_t headset_eq(void) {
     return eq.preset;
 }
 
-#ifdef KOZA_USB_HS
-// A high-speed device answers the qualifier: the same device at full speed.
-const uint8_t *tud_descriptor_device_qualifier_cb(void) {
-    static const tusb_desc_device_qualifier_t qualifier = {
-        .bLength = sizeof(tusb_desc_device_qualifier_t),
-        .bDescriptorType = TUSB_DESC_DEVICE_QUALIFIER,
-        .bcdUSB = 0x0200,
-        .bDeviceClass = 0xef,
-        .bDeviceSubClass = 2,
-        .bDeviceProtocol = 1,
-        .bMaxPacketSize0 = 64,
-        .bNumConfigurations = 1,
-        .bReserved = 0};
-    return (const uint8_t *)&qualifier;
-}
-#endif
 const uint8_t *tud_descriptor_device_cb(void) {
     return (const uint8_t *)&device;
 }

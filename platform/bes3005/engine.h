@@ -40,11 +40,6 @@ bool engine_tx_silent(void);
 bool engine_mic_filter(bool on);
 bool engine_mic_filtered(void);
 
-// Diagnostic: change the codec filter path while running. dac_bits are the
-// DAC half-band bypass bits 11-13 of 0x8c, adc_cfg replaces 0x80, and shift
-// divides the TX step by 2^shift for the bypassed stages. Fault 69 on failure.
-bool engine_variant(uint32_t dac_bits, uint32_t adc_cfg, unsigned shift);
-
 // Change the DAC digital gain (0x90/0x94, latched through 0x98) while
 // running. Fault 70 if a write does not read back.
 bool engine_dac_gain(uint32_t word);
