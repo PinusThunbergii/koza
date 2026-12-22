@@ -79,7 +79,19 @@ if(CMAKE_CROSSCOMPILING AND KOZA_TINYUSB_DIR)
     # softfp keeps the soft-float calling convention of the rest.
     set_source_files_properties(core/spectral_ns.c core/rfft.c PROPERTIES COMPILE_OPTIONS
         "-mfloat-abi=softfp;-mfpu=fpv4-sp-d16;-O2")
-    set(headset_script ${CMAKE_CURRENT_SOURCE_DIR}/${usb}/headset.ld)
+    # The linker scripts take their addresses from platform/bes3005/memory_map.h.
+    function(linker_script name source)
+        set(out ${CMAKE_CURRENT_BINARY_DIR}/${name}.ld)
+        add_custom_command(OUTPUT ${out}
+            COMMAND ${CMAKE_C_COMPILER} -E -P -x c -I${CMAKE_CURRENT_SOURCE_DIR}/platform/bes3005
+                ${CMAKE_CURRENT_SOURCE_DIR}/${source} -o ${out}
+            DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/${source}
+                ${CMAKE_CURRENT_SOURCE_DIR}/platform/bes3005/memory_map.h VERBATIM)
+        add_custom_target(${name}_ld DEPENDS ${out})
+    endfunction()
+    linker_script(headset ${usb}/headset.lds)
+    linker_script(switch platform/bes3005/boot/switch.lds)
+    set(headset_script ${CMAKE_CURRENT_BINARY_DIR}/headset.ld)
     add_custom_target(headset_images)
     function(headset_image name session)
         add_executable(${name}.elf app/main.c app/standalone.c ${usb}/headset.c ${usb}/port.c ${usb}/duplex.c
@@ -100,6 +112,7 @@ if(CMAKE_CROSSCOMPILING AND KOZA_TINYUSB_DIR)
         target_link_options(${name}.elf PRIVATE -nostdlib -T${headset_script} -Wl,--gc-sections)
         target_link_libraries(${name}.elf PRIVATE c gcc)
         set_property(TARGET ${name}.elf PROPERTY LINK_DEPENDS ${headset_script})
+        add_dependencies(${name}.elf headset_ld)
         add_custom_command(OUTPUT ${name}.bin
             COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:${name}.elf> ${name}.bin
             DEPENDS ${name}.elf VERBATIM)
@@ -108,12 +121,13 @@ if(CMAKE_CROSSCOMPILING AND KOZA_TINYUSB_DIR)
     endfunction()
     # The flash switch for slot B and the headset image wrapped for it
     # (docs/standalone-boot.md). Nothing here is written to flash by the build.
-    set(switch_script ${CMAKE_CURRENT_SOURCE_DIR}/platform/bes3005/boot/switch.ld)
+    set(switch_script ${CMAKE_CURRENT_BINARY_DIR}/switch.ld)
     add_executable(flash_switch.elf platform/bes3005/boot/switch.c core/flash_image.c)
     target_compile_options(flash_switch.elf PRIVATE -Os -ffreestanding -ffunction-sections
         -fdata-sections -fno-stack-protector)
     target_link_options(flash_switch.elf PRIVATE -nostdlib -T${switch_script} -Wl,--gc-sections)
     set_property(TARGET flash_switch.elf PROPERTY LINK_DEPENDS ${switch_script})
+    add_dependencies(flash_switch.elf switch_ld)
     add_custom_command(OUTPUT flash_switch.bin
         COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:flash_switch.elf> flash_switch.bin
         DEPENDS flash_switch.elf VERBATIM)

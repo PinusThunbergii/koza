@@ -1,7 +1,8 @@
 // The entry of every koza-headset image, and the session from start to end.
 //
-// Who calls it: the image is linked to run at 0x20006400 (headset.ld; the
-// memory map is in docs/code-tour.md). koza_usb_main is the first byte of the
+// Who calls it: the image is linked to run at MEM_ENTRY, 0x20006400
+// (headset.lds; the whole map is platform/bes3005/memory_map.h).
+// koza_usb_main is the first byte of the
 // image, in the .entry section. Two callers jump to it:
 // - the bench loader (usbval), after loading a RAM image over USB; it sets
 //   the stack below 0x2000a000 and its own reset deadline, longer than
@@ -17,6 +18,7 @@
 // in reverse and a short reconnect so the host can read the final counters.
 #include "standalone.h"
 #include "../platform/bes3005/engine.h"
+#include "../platform/bes3005/memory_map.h"
 #include "../platform/bes3005/usb/capture.h"
 #include "../platform/bes3005/usb/headset.h"
 #include "../platform/bes3005/usb/port.h"
@@ -112,7 +114,8 @@ static void report(void) {
 // words, saturated at 0xffff, | the first failing address's 1 KB index << 16.
 // The bench guard resets T1 after the session, so nothing here is restored.
 static uint32_t memtest(void) {
-    static const uint32_t ranges[][2] = {{0x20000400u, 0x20005f00u}, {0x20018000u, 0x20028000u}};
+    static const uint32_t ranges[][2] = {{MEM_SRAM + 0x400u, MEM_IMAGE - 0x100u},
+                                         {MEM_RX_SLOTS, MEM_SRAM_END}};
     uint32_t fails = 0, first = 0;
     for (unsigned pass = 0; pass < 2; pass++) {
         for (unsigned r = 0; r < 2; r++)
@@ -122,7 +125,7 @@ static uint32_t memtest(void) {
             for (uint32_t a = ranges[r][0]; a < ranges[r][1]; a += 4)
                 if (*(volatile uint32_t *)a != (pass ? ~a : a)) {
                     if (!fails++)
-                        first = (a - 0x20000000u) >> 10;
+                        first = (a - MEM_SRAM) >> 10;
                 }
     }
     return (fails > 0xffffu ? 0xffffu : fails) | first << 16;

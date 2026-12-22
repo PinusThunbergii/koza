@@ -1,6 +1,7 @@
 #include "engine.h"
 #include "../../core/rx_rate.h"
 #include "../../core/tx_rate.h"
+#include "memory_map.h"
 #include "timer0.h"
 #include "usb/capture_pcm.h"
 
@@ -72,7 +73,8 @@ static volatile uint32_t *const dma = (volatile uint32_t *)0x40130000u;
 static volatile uint32_t *const rx_ch = (volatile uint32_t *)0x40130100u;
 static volatile uint32_t *const tx_ch = (volatile uint32_t *)0x40130120u;
 // RX slots live outside the image, as on the bench (CAPTURE_MS each).
-static volatile uint32_t *const rx_slots = (volatile uint32_t *)0x20018000u;
+static volatile uint32_t *const rx_slots = (volatile uint32_t *)MEM_RX_SLOTS;
+_Static_assert(4u * CAPTURE_SLOTS * CAPTURE_WORDS <= MEM_RX_SLOTS_SIZE, "RX slots past their area");
 
 struct node {
     uint32_t source, dest, next, control;

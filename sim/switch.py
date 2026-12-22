@@ -8,17 +8,21 @@ The boot mode register stores writes two bits higher, as measured on T1
 """
 from pathlib import Path
 import struct
+import sys
 
 from unicorn import UC_ARCH_ARM, UC_HOOK_CODE, UC_MODE_MCLASS, UC_MODE_THUMB, Uc
 from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_MSP, UC_ARM_REG_PC, UC_ARM_REG_SP
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "build/usb"
-FLASHX, FLASH, SIZE = 0x0C000000, 0x3C000000, 0x80000
-SLOT_B, KOZA = 0x2E000, 0x51000
-STOCK_ENTRY = FLASHX + 0x6010
-RAM = 0x20000000
-TRAIL = 0x20012000  # one of the switch trail copies, inside the image
+sys.path.insert(0, str(ROOT / "tools"))
+from memory_map import MEM  # noqa: E402
+
+FLASHX, FLASH, SIZE = MEM["MEM_FLASH_EXEC"], MEM["MEM_FLASH_DATA"], 0x80000
+SLOT_B, KOZA = MEM["MEM_FLASH_SLOT_B"], MEM["MEM_FLASH_KOZA"]
+STOCK_ENTRY = FLASHX + MEM["MEM_FLASH_SLOT_A"] + 16
+RAM = MEM["MEM_SRAM"]
+TRAIL = MEM["MEM_SWITCH_TRAIL_4"]  # the switch trail copy inside the image
 LOADER = {0x04: 0xFFFFFF, 0x08: 0x3F, 0x2C: 0xC0}  # pads as the loader leaves them
 
 

@@ -8,9 +8,10 @@
 // an offset into the flash and must lie in the settings sector.
 #include <stdbool.h>
 #include <stdint.h>
+#include "memory_map.h"
 
 enum {
-    FLASH_SETTINGS = 0x7c000u, // one 4 KB sector below the codec calibration
+    FLASH_SETTINGS = MEM_FLASH_SETTINGS, // one 4 KB sector below the codec calibration
     FLASH_SECTOR = 0x1000u,
     FLASH_PAGE = 0x100u,
     FLASH_FIFO = 16u, // TX FIFO bytes: one program command carries at most this

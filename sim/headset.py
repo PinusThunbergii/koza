@@ -1,6 +1,6 @@
 """Run the linked koza-headset session on one synthetic board.
 
-The image is built from platform/bes3005/usb/headset.c with headset.ld, the
+The image is built from platform/bes3005/usb/headset.c with headset.lds, the
 real engine, ISPI and analog drivers and the capture path, and USB stand-ins
 from sim/headset_port.c. The board combines the ISPI model of sim/analog.py
 with the codec and DMA model of sim/engine.py. It checks a 1.5 s session end
@@ -10,6 +10,7 @@ reconnect, and the loader state afterwards. No T1 and no USB host.
 from pathlib import Path
 import struct
 import subprocess
+import sys
 import tempfile
 
 from unicorn import UC_HOOK_MEM_READ, UC_HOOK_MEM_WRITE
@@ -19,8 +20,11 @@ import analog
 import engine
 
 ROOT = Path(__file__).resolve().parents[1]
-ENTRY = 0x20006400
-STACK = 0x2000a000
+sys.path.insert(0, str(ROOT / "tools"))
+from memory_map import MEM  # noqa: E402
+
+ENTRY = MEM["MEM_ENTRY"]
+STACK = MEM["MEM_STACK_TOP"]
 DONE = 0x444f4e45
 GPIO, PADS = 0x40001000, 0x4000d000
 
@@ -29,6 +33,9 @@ def build(*flags, session=1500, spectral=False):
     with tempfile.TemporaryDirectory() as tmp:
         elf = Path(tmp) / "headset.elf"
         usb = "platform/bes3005/usb"
+        script = Path(tmp) / "headset.ld"
+        subprocess.run(["arm-none-eabi-gcc", "-E", "-P", "-x", "c", "-Iplatform/bes3005",
+                        f"{usb}/headset.lds", "-o", script], cwd=ROOT, check=True)
         # The spectral suppression needs the FPU; softfp keeps the calling
         # convention, as the firmware build does for its two files.
         fpu = (["-mfloat-abi=softfp", "-mfpu=fpv4-sp-d16", "-DKOZA_SPECTRAL_NS"] if spectral
@@ -39,7 +46,7 @@ def build(*flags, session=1500, spectral=False):
                         "-Werror", "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections",
                         "-DKOZA_USB_CAPTURE_HW_RATE", f"-DKOZA_SESSION_MS={session}u", f"-I{usb}",
                         analog.UNIT_CRC, *flags,
-                        "-Iboards/kz-t1", "-Icore", f"-T{usb}/headset.ld",
+                        "-Iboards/kz-t1", "-Icore", f"-T{script}",
                         "app/main.c", "app/standalone.c",
                         f"{usb}/headset.c", f"{usb}/capture_pcm.c", "sim/headset_port.c",
                         "platform/bes3005/engine.c", "platform/bes3005/ispi.c",
