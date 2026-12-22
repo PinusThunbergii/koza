@@ -1,5 +1,5 @@
 #include "mic_key.h"
-#include <assert.h>
+#include "check.h"
 #include <math.h>
 #include <stdio.h>
 
@@ -63,21 +63,21 @@ static int16_t click(unsigned i) {
 }
 
 int main(void) {
-    assert(!feed(48000, quiet));
+    CHECK(!feed(48000, quiet));
     // Down after the confirmation window, held while flat.
     const unsigned held = feed(48000, press);
-    assert(held >= 48000 - 2 - MIC_KEY_SETTLE - 1 && held <= 48000 - 2 - MIC_KEY_SETTLE + 1 &&
-           k.down);
+    CHECK(held >= 48000 - 2 - MIC_KEY_SETTLE - 1 && held <= 48000 - 2 - MIC_KEY_SETTLE + 1 &&
+          k.down);
     // The release ends it at once; the bounce does not start a new press.
-    assert(feed(400, release) <= 40 && !k.down);
-    assert(!feed(48000, quiet));
+    CHECK(feed(400, release) <= 40 && !k.down);
+    CHECK(!feed(48000, quiet));
     // A tone at full scale, a full-scale click every 100 ms: never the key.
-    assert(!feed(480000, loud));
-    assert(!feed(480000, click));
+    CHECK(!feed(480000, loud));
+    CHECK(!feed(480000, click));
     // Clipped loud music, and knocks from quiet: never the key.
-    assert(!feed(480000, clipped));
-    assert(!feed(48000, quiet));
-    assert(!feed(480000, knock));
+    CHECK(!feed(480000, clipped));
+    CHECK(!feed(48000, quiet));
+    CHECK(!feed(480000, knock));
     // Two presses 0.5 s apart both count.
     unsigned presses = 0;
     for (unsigned n = 0; n < 2; n++) {
@@ -85,12 +85,12 @@ int main(void) {
         (void)feed(400, release);
         (void)feed(24000 - 400, quiet);
     }
-    assert(presses == 2);
+    CHECK_EQ(presses, 2);
     // A press held beyond 30 s is dropped.
     (void)feed(4000, press);
     for (unsigned s = 0; s < 31 && k.down; s++)
         (void)feed(48000, quiet);
-    assert(!k.down);
+    CHECK(!k.down);
     puts("PASS in-line key: press, hold, release, no trigger from tones, clicks, clipped music or "
          "knocks, stuck press dropped");
     return 0;

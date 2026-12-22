@@ -1,5 +1,5 @@
 #include "spectral_ns.h"
-#include <assert.h>
+#include "check.h"
 #include <math.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -63,7 +63,7 @@ int main(void) {
     run(1.0f);
     const double through = rms(out, noisy, SNS_HOP, LEN);
     printf("pass-through: error %.3f LSB rms\n", through);
-    assert(through < 0.6);
+    CHECK(through < 0.6);
 
     run(0.25f);
     // Pauses after the first second: 0.6..1.2 s in each 1.2 s cycle.
@@ -87,9 +87,9 @@ int main(void) {
     const double level = db(sqrt(voice_out / voice));
     printf("pauses: %.1f dB; voice SNR %.1f -> %.1f dB; voice level %+.2f dB\n", pause_cut, snr_in,
            snr_out, level);
-    assert(pause_cut < -10.0);
-    assert(snr_out > snr_in + 3.0);
-    assert(fabs(level) < 1.0);
+    CHECK(pause_cut < -10.0);
+    CHECK(snr_out > snr_in + 3.0);
+    CHECK_NEAR(level, 0, 1.0);
 
     // Speech over only the converter's own noise (3 LSB) is not damaged.
     for (unsigned i = 0; i < LEN; i++)
@@ -97,7 +97,7 @@ int main(void) {
     run(0.25f);
     const double damage = db(rms(out, noisy, RATE, LEN) / rms(clean, NULL, RATE, LEN));
     printf("clean input: error %.1f dB below the signal\n", damage);
-    assert(damage < -25.0);
+    CHECK(damage < -25.0);
 
     // A loud input does not overflow.
     for (unsigned i = 0; i < LEN; i++)
@@ -110,7 +110,7 @@ int main(void) {
     const double late =
         db(rms(out, NULL, LEN - 2 * RATE, LEN) / rms(noisy, NULL, LEN - 2 * RATE, LEN));
     printf("noise 20 dB louder: %.1f dB in the last two seconds\n", late);
-    assert(late < -10.0);
+    CHECK(late < -10.0);
 
     // A steady tone over noise is kept at first and fades as steady noise
     // would after a few seconds.
@@ -123,8 +123,8 @@ int main(void) {
         db(rms(out, NULL, RATE + SNS_HOP, 2 * RATE) / rms(noisy, NULL, RATE, 2 * RATE));
     const double after = db(rms(out, NULL, 5 * RATE, LEN) / rms(noisy, NULL, 5 * RATE, LEN));
     printf("steady tone: %+.1f dB in its first second, %+.1f dB after 4 s\n", first, after);
-    assert(first > -1.0);
-    assert(after < -10.0);
+    CHECK(first > -1.0);
+    CHECK(after < -10.0);
     // Step by step gives the same output as whole blocks, in SNS_STEPS steps.
     static int16_t whole[LEN];
     for (unsigned i = 0; i < LEN; i++)
@@ -138,10 +138,10 @@ int main(void) {
         unsigned steps = 1;
         while (!sns_step(&s))
             ++steps;
-        assert(steps == SNS_STEPS);
-        assert(!sns_step(&s));
+        CHECK_EQ(steps, SNS_STEPS);
+        CHECK(!sns_step(&s));
         for (unsigned j = 0; j < SNS_HOP; j++)
-            assert(s.out[j] == whole[i + j]);
+            CHECK_EQ(s.out[j], whole[i + j]);
     }
     puts("steps: same output as whole blocks");
     fflush(stdout);

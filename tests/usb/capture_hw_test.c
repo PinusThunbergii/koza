@@ -2,7 +2,7 @@
 #include "capture_pcm.h"
 #include "capture_stats.h"
 #include "rx_rate.h"
-#include <assert.h>
+#include "../check.h"
 #include <stdio.h>
 
 static uint32_t slots[CAPTURE_SLOTS][CAPTURE_WORDS];
@@ -19,21 +19,21 @@ uint32_t capture_active_block(void) {
     return active;
 }
 const volatile uint32_t *capture_slot(unsigned slot) {
-    assert(slot < CAPTURE_SLOTS && slot != active % CAPTURE_SLOTS);
+    CHECK(slot < CAPTURE_SLOTS && slot != active % CAPTURE_SLOTS);
     return slots[slot];
 }
 bool capture_set_step(uint32_t value) {
-    assert(last != active);
+    CHECK(last != active);
     last = active;
     updates++;
     step = value;
     return !fail;
 }
 bool capture_submit(const int16_t pcm[48]) {
-    assert(ready && !fail);
+    CHECK(ready && !fail);
     for (unsigned i = 0; i < CAPTURE_PACKET; ++i) {
         unsigned index = (packets * CAPTURE_PACKET + i) % CAPTURE_WORDS;
-        assert(pcm[i] == (int)index - 960);
+        CHECK_EQ(pcm[i], (int)index - 960);
     }
     ++packets;
     return true;
@@ -53,21 +53,21 @@ static void trial(unsigned hz) {
         unsigned before = packets;
         capture_poll();
         if (before)
-            assert(packets == before + 1);
+            CHECK_EQ(packets, before + 1);
         words += (double)hz * (1u << 30) / step / 1000;
     }
-    assert(updates == active && !capture_stats.overruns && !capture_restarts());
-    assert(packets > 59850);
+    CHECK(updates == active && !capture_stats.overruns && !capture_restarts());
+    CHECK(packets > 59850);
     if (hz != 46875)
-        assert((hz > 46875) == (step > RX_NOMINAL_Q30));
+        CHECK_EQ((hz > 46875), (step > RX_NOMINAL_Q30));
     printf("PASS hardware RX model %u Hz, %u packets, %u boundaries\n", hz, packets, updates);
 }
 int main(void) {
     for (unsigned i = 0; i < CAPTURE_SLOTS; ++i)
         for (unsigned j = 0; j < CAPTURE_WORDS; ++j)
             slots[i][j] = ((j - 960u) << 4) & 0xfffffu;
-    assert(rx_rate_q30(INT32_MIN) == rx_rate_q30(-26));
-    assert(rx_rate_q30(INT32_MAX) == rx_rate_q30(26));
+    CHECK_EQ(rx_rate_q30(INT32_MIN), rx_rate_q30(-26));
+    CHECK_EQ(rx_rate_q30(INT32_MAX), rx_rate_q30(26));
     trial(46000);
     trial(46848);
     trial(46875);
@@ -79,5 +79,5 @@ int main(void) {
     active = 3;
     unsigned before = packets;
     capture_poll();
-    assert(before == packets && step == RX_NOMINAL_Q30);
+    CHECK(before == packets && step == RX_NOMINAL_Q30);
 }

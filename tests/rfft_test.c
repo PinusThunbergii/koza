@@ -1,5 +1,5 @@
 #include "rfft.h"
-#include <assert.h>
+#include "check.h"
 #include <math.h>
 #include <stdio.h>
 
@@ -29,14 +29,14 @@ int main(void) {
         peak = hypot(re, im) > peak ? hypot(re, im) : peak;
     }
     printf("forward: worst error %.2e of peak %.1f\n", worst, peak);
-    assert(worst < 1e-5 * peak);
+    CHECK(worst < 1e-5 * peak);
     // Round trip.
     rfft_inverse(&t, spec, x);
     double back = 0;
     for (unsigned n = 0; n < RFFT_N; n++)
         back = fabs(x[n] - keep[n]) > back ? fabs(x[n] - keep[n]) : back;
     printf("round trip: worst error %.2e\n", back);
-    assert(back < 1e-5);
+    CHECK(back < 1e-5);
     puts("PASS rfft: 512-point real FFT matches a direct DFT, inverse restores the input");
     return 0;
 }

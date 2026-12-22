@@ -1,5 +1,5 @@
 #include "flash_image.h"
-#include <assert.h>
+#include "check.h"
 #include <string.h>
 
 static uint8_t payload[64];
@@ -83,31 +83,31 @@ static void nothing(struct koza_image_header *h) {
 
 int main(void) {
     // zlib.crc32 check value.
-    assert(koza_crc32(0, (const uint8_t *)"123456789", 9) == 0xcbf43926u);
-    assert(koza_crc32(koza_crc32(0, (const uint8_t *)"1234", 4), (const uint8_t *)"56789", 5) ==
-           0xcbf43926u);
+    CHECK_EQ(koza_crc32(0, (const uint8_t *)"123456789", 9), 0xcbf43926u);
+    CHECK(koza_crc32(koza_crc32(0, (const uint8_t *)"1234", 4), (const uint8_t *)"56789", 5) ==
+          0xcbf43926u);
     for (unsigned i = 0; i < sizeof payload; i++)
         payload[i] = (uint8_t)(i * 37u + 1u);
-    assert(valid_after(nothing, false));
+    CHECK(valid_after(nothing, false));
     // Any header word changed without its CRC is refused.
-    assert(!valid_after(stack_odd, false));
+    CHECK(!valid_after(stack_odd, false));
     void (*const refused[])(struct koza_image_header *) = {
         magic,      version,    low,        high,       unaligned,   empty,
         odd_length, wraps,      reaches_rx, arm_entry,  entry_after, entry_before,
         stack_low,  stack_high, stack_odd,  payload_crc};
     for (unsigned i = 0; i < sizeof refused / sizeof refused[0]; i++)
-        assert(!valid_after(refused[i], true));
+        CHECK(!valid_after(refused[i], true));
     struct koza_image_header h = good();
     payload[17] ^= 4u;
-    assert(!koza_image_valid(&h, payload));
+    CHECK(!koza_image_valid(&h, payload));
     payload[17] ^= 4u;
-    assert(koza_image_valid(&h, payload));
+    CHECK(koza_image_valid(&h, payload));
     // Read from flash words: version 2 as it is, version 1 without the
     // sequence and with its header CRC in word 7.
     uint32_t words[KOZA_HEADER_WORDS];
     struct koza_image_header r;
     memcpy(words, &h, sizeof words);
-    assert(koza_header_read(words, &r) == 36 && !memcmp(&r, &h, sizeof h));
+    CHECK(koza_header_read(words, &r) == 36 && !memcmp(&r, &h, sizeof h));
     struct koza_image_header v1 = h;
     v1.version = KOZA_IMAGE_VERSION_1;
     v1.sequence = 0;
@@ -115,24 +115,24 @@ int main(void) {
     memcpy(words, &v1, 28);
     words[7] = v1_crc;
     words[8] = 0x12345678u; // the payload's first word
-    assert(koza_header_read(words, &r) == 32 && r.sequence == 0 && r.header_crc == v1_crc);
-    assert(koza_image_valid(&r, payload));
+    CHECK(koza_header_read(words, &r) == 32 && r.sequence == 0 && r.header_crc == v1_crc);
+    CHECK(koza_image_valid(&r, payload));
     words[1] = 3;
-    assert(koza_header_read(words, &r) == 0);
+    CHECK_EQ(koza_header_read(words, &r), 0);
     words[1] = KOZA_IMAGE_VERSION_1;
     words[0] ^= 1u;
-    assert(koza_header_read(words, &r) == 0);
+    CHECK_EQ(koza_header_read(words, &r), 0);
     // Slot order: a usable header first, then the higher sequence, slot 0 on a tie.
-    assert(koza_slot_first(true, 5, false, 9) == 0);
-    assert(koza_slot_first(false, 5, true, 1) == 1);
-    assert(koza_slot_first(true, 5, true, 6) == 1);
-    assert(koza_slot_first(true, 6, true, 5) == 0);
-    assert(koza_slot_first(true, 5, true, 5) == 0);
-    assert(koza_slot_first(false, 5, false, 6) == 0);
+    CHECK_EQ(koza_slot_first(true, 5, false, 9), 0);
+    CHECK_EQ(koza_slot_first(false, 5, true, 1), 1);
+    CHECK_EQ(koza_slot_first(true, 5, true, 6), 1);
+    CHECK_EQ(koza_slot_first(true, 6, true, 5), 0);
+    CHECK_EQ(koza_slot_first(true, 5, true, 5), 0);
+    CHECK_EQ(koza_slot_first(false, 5, false, 6), 0);
     // Only a clean start with a good image goes to Koza.
     for (unsigned k = 0; k < 8; k++) {
         const bool key = k & 1u, attempt = k & 2u, ok = k & 4u;
-        assert(switch_decide(key, attempt, ok) == (k == 4 ? SWITCH_KOZA : SWITCH_STOCK));
+        CHECK_EQ(switch_decide(key, attempt, ok), (k == 4 ? SWITCH_KOZA : SWITCH_STOCK));
     }
     return 0;
 }

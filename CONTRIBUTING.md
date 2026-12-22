@@ -25,6 +25,8 @@ cmake --build build/host
 ctest --test-dir build/host
 ```
 
+A host test is one C program per module in `tests/`, checked with `CHECK`, `CHECK_EQ` and `CHECK_NEAR` from `tests/check.h`: a failure prints the expression and both values, then aborts.
+
 ## Check
 
 Run `./tools/check.sh` from the checkout: formatting, both builds, ctest, clang-tidy and the firmware run instruction by instruction on an emulated Cortex-M4 (`sim/analog.py`, `sim/engine.py`, `sim/headset.py`, `sim/switch.py`). The first run installs the Unicorn emulator in `build/sim-venv`.
