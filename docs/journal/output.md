@@ -119,10 +119,10 @@ also has an audio variant. From the repository root with the same environment ru
 build/bridge-venv/bin/python sim/audio.py
 ```
 
-The [test adapter](../../sim/bridge_audio.c) replaces silence at the PCM
+The `test adapter` (tag `lab-2026-12-22`) replaces silence at the PCM
 queue input using linker wrappers in a temporary ARM ELF. The USB packet
 gate still receives only zeros. After rendering, the adapter calls the
-[DAC controller](../../core/dac.c) and the [digital gain stage](../../core/output.c).
+`DAC controller` (tag `lab-2026-12-22`) and the `digital gain stage` (tag `lab-2026-12-22`).
 The model reads both alternating buffers in DMA consumption order, checks
 each sample against a sine reference and exports the actual buffer bytes to
 `build/koza-stereo.wav`. It never opens a sound device.
@@ -156,7 +156,7 @@ to reject nonzero PCM and has no link to this adapter.
 
 ## T1 RAM benchmark of the stereo renderer
 
-On 2026-12-16 one KZ T1 ran the [returning CPU test](../../platform/bes3005/output_probe.c)
+On 2026-12-16 one KZ T1 ran the `returning CPU test` (tag `lab-2026-12-22`)
 once from RAM. The Cortex-M4 computed all 144000 stereo frames from the
 same test source as the virtual bridge. The confirmations of mute, power
 and drain were synthetic. The probe reads TIMER0 and writes RAM. It never
@@ -195,7 +195,7 @@ with zeroed state at 0x20006000 and 32 bytes of report storage at
 
 ## Muted diagnostic session
 
-The [muted session](../../core/muted.c) is a one-shot diagnostic for a board
+The `muted session` (tag `lab-2026-12-22`) is a one-shot diagnostic for a board
 adapter. It has no transition to unmute or play. It uses its own zeroed
 output state and leaves the normal playback controller unchanged.
 
@@ -218,13 +218,13 @@ On abort the adapter must still stop TX and unwind any power steps already
 started. Zero samples do not establish physical mute.
 
 Run `./tools/check.sh` to build for host and Cortex-M4 and run the
-[host tests](../../tests/muted_test.c). This controller is independent of
+`host tests` (tag `lab-2026-12-22`). This controller is independent of
 the USB bridge and does not change the normal playback path. The public
 build contains no T1 power commands.
 
 ## Diagnostic tone in software
 
-[The tone source](../../core/tone.c) generates 440 Hz PCM16 at 48 kHz in one
+`The tone source` (tag `lab-2026-12-22`) generates 440 Hz PCM16 at 48 kHz in one
 selected channel. The other channel stays zero. A 1,200-frame phase period
 contains 11 cycles. The quarter-wave table needs 602 bytes, with no floating
 point or allocation in the render path. The target is 128/32768 (about
@@ -232,7 +232,7 @@ point or allocation in the render path. The target is 128/32768 (about
 This level makes no prediction about output voltage or acoustic level.
 
 Use a fresh zeroed session for each channel. Keep the channel fixed.
-The simulated owner drives the [DAC state machine](../../core/dac.c) to
+The simulated owner drives the `DAC state machine` (tag `lab-2026-12-22`) to
 DAC_PLAY before the first render. It consumes 500 blocks of 48 frames,
 including 20 ms attack and 20 ms release. Submit the final block before
 acting on DAC_DRAIN. After drain, the owner must confirm mute and shutdown.
@@ -240,7 +240,7 @@ The duration is counted in frames. A stalled transport still needs a timeout
 and an independent hardware shutdown path. A rejected render clears the
 supplied block and requests DAC_EMERGENCY. It cannot retract queued frames.
 
-[Host tests](../../tests/tone_test.c) compare every frame with a double-precision
+`Host tests` (tag `lab-2026-12-22`) compare every frame with a double-precision
 sine and inject failure before each block. Run ./tools/check.sh for host tests,
 ARM compilation and existing Renode regressions. The tone source has no board
 adapter and is absent from the muted diagnostic image.

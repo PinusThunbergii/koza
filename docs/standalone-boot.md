@@ -1,7 +1,9 @@
-# Running without the bench: proposal
+# Running without the bench
 
-Status: proposal, nothing has been written to flash. Facts about booting and the layout
-are collected in [codec-interface.md, section 10](codec-interface.md#10-standalone-boot-flash-layout-boot-mode-and-recovery-2026-12-19).
+Status: done and working on the T1 since Dec 20 (steps 1–3 below). Code: switch
+`platform/bes3005/boot/switch.c`, start from flash in Koza `app/standalone.c`,
+cold start `platform/bes3005/boot/cold.h`; addresses:
+`platform/bes3005/memory_map.h`. The facts about boot and layout are collected in [codec-interface.md, section 10](codec-interface.md#10-standalone-boot-flash-layout-boot-mode-and-recovery-2026-12-19).
 
 ## Constraint
 
@@ -14,29 +16,21 @@ never change and be able to restore the stock firmware by itself.
 
 ## Flash layout
 
+Before Koza: 0x00000 update loader, 0x04000/0x05000 selection markers
+(AAAA → A, BBBB → B), 0x06000 firmware A, 0x2e000 firmware B (both
+stock), 0x51000 free, 0x7d000 calibration, 0x7e000 factory data.
+
 Now:
-
-```mermaid
-block-beta
-  columns 1
-  a["0x00000 update loader (stock)"]
-  b["0x04000 / 0x05000 firmware selection markers: AAAA → A, BBBB → B"]
-  c["0x06000 firmware A — stock, with our volume patch"]
-  d["0x2e000 firmware B — stock, untouched"]
-  e["0x51000 free, 176 KB"]
-  f["0x7d000 codec calibration, 0x7e000 factory data"]
-```
-
-Proposed:
 
 ```mermaid
 block-beta
   columns 1
   a["0x00000 update loader (unchanged)"]
   b["0x05000 marker BBBB — select B"]
-  c["0x06000 firmware A — patched stock, fallback (unchanged)"]
-  d["0x2e000 Koza switch — a few dozen instructions, written once"]
-  e["0x51000 Koza image — header, CRC, code; updated any number of times"]
+  c["0x06000 firmware A — stock with volume patch, fallback (unchanged)"]
+  d["0x2e000 Koza switch — written once"]
+  e["0x51000 Koza image — 32-byte header, CRC, code; updated"]
+  g["0x7c000 Koza settings, one 4 KB sector"]
   f["0x7d000 calibration, factory data (unchanged)"]
   style d fill:#fde68a
   style e fill:#bbf7d0
@@ -57,15 +51,18 @@ flowchart TD
 
   sw --> key{Key held?}
   key -- yes --> stockA[Stock firmware A]
-  key -- no --> wdt{Last reset<br/>from the watchdog?}
-  wdt -- yes --> stockA
+  key -- no --> wdt{Attempt bit 31<br/>still set?}
+  wdt -- "yes: last start<br/>did not become healthy" --> clear[Clear bit] --> stockA
   wdt -- no --> crc{Koza image<br/>marker and CRC valid?}
   crc -- no --> stockA
-  crc -- yes --> arm[Enable the watchdog]
-  arm --> koza[Koza: headset]
+  crc -- yes --> arm[Copy to RAM,<br/>arm watchdog, set bit 31]
+  arm --> koza[Koza: headset<br/>app/main.c]
+  koza -- "3 s without errors,<br/>host configured USB" --> healthy[Clear bit 31<br/>app/standalone.c]
 
-  koza -. hangs .-> reset[Watchdog reset]
+  koza -. "hung or no host for 10 s" .-> reset[Watchdog reset]
+  koza -. "error or koza_ctl stock" .-> reset2[Set bit, chip reset]
   reset --> rom
+  reset2 --> rom
 
   stockA --> usb[Normal stock headset<br/>the bench can enter the download loader<br/>and rewrite flash]
 

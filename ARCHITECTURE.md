@@ -1,10 +1,11 @@
 # Koza architecture
 
-- `core/` holds deterministic C17 state machines. The caller owns storage and supplies time. No hardware includes.
-- `app/` connects events to core logic. The bring-up application publishes diagnostics in a fixed mailbox.
-- `platform/cortex-m4/` owns exception entry and startup. `platform/bes3005/` owns memory layout and future SoC drivers. `boards/kz-t1/` owns board-specific wiring and policy. Keep assumed wiring out of SoC code.
-- `sim/` describes the virtual machine. `tests/` exercises host code. `tools/` runs both targets. Build products are disposable.
-- The simulator loads ELF segments in place, including initialized data. Startup clears BSS. A standalone reset and a call made by a resident loader have different entry, stack, vector and return contracts.
+- `core/` holds deterministic C17 logic: filters, gestures, settings records, the FFT and the noise suppression. The caller owns storage and supplies time. No hardware includes, no register addresses; every module has a host test in `tests/`.
+- `app/` is the firmware's entry and session: `app/main.c` (`koza_usb_main`, who calls it, the polling loop) and `app/standalone.c` (the start from flash: watchdog, attempt bit, trail).
+- `platform/bes3005/` owns the SoC: the memory map (`memory_map.h`, read by C, the linker scripts and Python), the codec DMA engine, ISPI, flash, the FPU, the boot switch (`boot/`) and the USB device glue around TinyUSB (`usb/`). `platform/bes3005/usb/headset.c` holds the headset controls.
+- `boards/kz-t1/` owns the T1 wiring and policy: analog power-up, DRE, calibration, pads, key and LED. Keep assumed wiring out of SoC code.
+- `sim/` runs the firmware on an emulated Cortex-M4 (Unicorn) with register models. `tests/` exercises host code. `tools/` holds the checks and the bench clients. Build products are disposable.
+- No interrupts, no C runtime: the image's zeroed state is part of the image, and everything runs from one polling loop. The bench loader and the flash switch both jump to the image's first byte with a stack below it.
 
 ## Decisions
 

@@ -1,8 +1,7 @@
 # How to read the Koza code
 
 A route for a first reading, from general to specific. Links point to functions, not
-to lines: after the cleanup (moving the entry into `app/`, removing dead code)
-files may move, function names will stay. Each step takes 20–40 minutes.
+not on lines. Each step takes 20–40 minutes.
 
 ## What there is
 
@@ -16,13 +15,15 @@ The product is two programs:
    differ only in `KOZA_*` flags: `headset_standalone` is written to
    flash, `headset_music`, `headset_soak_dry` and others are loaded by the bench.
 
-All other ARM code in the repository is hardware bring-up stages (see "What
-to skip").
+There is no other ARM code in the repository: the lab images and the hardware
+bring-up stages were removed on Dec 22 and are in the tag `lab-2026-12-22`.
 
 ## Memory map
 
-RAM (160 KB from 0x20000000). Sources of truth: `platform/bes3005/usb/headset.ld`
-and `platform/bes3005/boot/switch.ld`.
+RAM (160 KB from 0x20000000). The source of truth is `platform/bes3005/memory_map.h`:
+it is read by C, both linker scripts (`usb/headset.lds`, `boot/switch.lds`,
+through the preprocessor) and Python (`tools/memory_map.py`). The linker checks
+that the regions do not overlap and that the stack keeps at least 8 KB.
 
 | Addresses | What is there |
 |---|---|
@@ -32,13 +33,15 @@ and `platform/bes3005/boot/switch.ld`.
 | 0x20005c20–0x20005fff | switch stack |
 | 0x20006000–0x200063ff | bench watchdog (only in a bench session) |
 | 0x20006400–0x200077ff | `.entry`: the `koza_usb_main` entry and start/stop code |
-| up to 0x2000a000 | Koza stack (grows down from 0x2000a000) |
+| 0x20007800–0x20009fff | Koza stack (grows down from 0x2000a000) |
 | 0x2000a000–0x20011fff | code and constants (`.text`) |
 | 0x20012000–0x2001201f | empty gap: the switch writes the trail here after checking the image |
 | 0x20012020–0x20017fff | variables (`.data` with the zeros: there is no C runtime) |
 | 0x20018000–0x2001f7ff | 32 ADC recording slots of 5 ms each (DMA), outside the image |
+| 0x2001fff0, 0x20023f00, 0x20026f00 | copies of the switch trail, 32 bytes each |
 | 0x20020100–0x20023eff | spectral suppression state (`.work`), outside the image |
-| 0x20026400–0x20026f1f | survives reset: diagnostics between runs |
+| 0x20026c00–0x20026ea3 | Koza trail from flash: start stage and final report |
+| 0x20026400–0x20026f1f | survives the stock firmware start: diagnostics between starts |
 
 Flash (512 KB): 0x00000 BES update loader; 0x04000 its data and the marker
 0x5004 (BBBB means boot slot B); 0x06000 slot A, stock firmware; 0x2e000
@@ -63,32 +66,35 @@ is needed. Read in order:
 1. `switch.c`: `koza_switch` (own stack, copies itself to RAM) → `switch_main`
    (key, ATTEMPT bit, image copy, CRC) → `switch_decide` in
    `core/flash_image.c` → `jump`.
-2. `headset.ld`: why `.entry` comes first and exactly at 0x20006400, why the zeros
-   of variables are in the image.
-3. `headset.c`: `koza_usb_main` → `run` → `serve`. In `koza_usb_main`
-   first `cold_start` (only from flash: clocks, USB PHY, analog,
-   `platform/bes3005/boot/cold.h`), then `port_begin`, `t1_begin`,
-   `capture_init`, settings.
-4. How a session ends: the end of `koza_usb_main`, `chip_reset` and the ATTEMPT bit
-   (`boot.h`). Why the next start is Koza again.
+2. `usb/headset.lds`: why `.entry` comes first and exactly at 0x20006400, why
+   the zeros of variables are in the image, what the `ASSERT`s at the end check.
+3. `app/main.c`: the file header (who calls it and with what stack), then
+   `koza_usb_main` → `session` → `run` → `serve`. In `session`, first
+   `fpu_enable` and `standalone_begin` (flash only: clocks, USB PHY,
+   analog — `app/standalone.c` and `platform/bes3005/boot/cold.h`), then
+   `port_begin`, `t1_begin`, `headset_begin` (recording, noise, settings).
+4. How a session ends: the end of `session`, `standalone_end` (trail, the
+   ATTEMPT bit, `chip_reset`, `boot.h`). Why the next start is Koza again.
 
 Check yourself: what happens if you hold the key at power-on? If Koza
 hangs at second 2?
 
 ## Step 3. The main loop
 
-`serve` in `headset.c`: one pass polls everything in turn, there are no interrupts for
-audio:
+`serve` in `app/main.c` — one pass polls everything in turn, there are no interrupts
+for audio:
 
-- `standalone`: feeds the watchdog, clears ATTEMPT after 3 s of health;
-- `port_task`: TinyUSB (`port.c`: time and the link to the controller);
+- `standalone_tick` — feeds the watchdog, clears ATTEMPT after 3 s of health;
+- `port_task` — TinyUSB (`usb/port.c` — time and the link to the controller);
 - `engine_poll`: codec DMA (`platform/bes3005/engine.c`);
-- `inline_keys`: the in-line key (by the shape of the mic signal);
-- `capture_poll`: recording to USB (`capture_pcm.c`);
-- `filter`, `keys`, `media`, `settings_poll`: hum filter, the T1 key and
-  transparency, media keys, saving settings.
+- `headset_inline_keys` — the in-line key (from the shape of the mic signal);
+- `capture_poll` — recording to USB (`usb/capture_pcm.c`);
+- `headset_controls` in `usb/headset.c` — hum filter (`filter`), the T1 key and
+  transparency (`keys`), media keys (`media`), saving settings
+  (`settings_poll`).
 
-Why the order `inline_keys` before `capture_poll` matters: see the comment there.
+Why the order `headset_inline_keys` before `capture_poll` matters is explained in a
+comment right there.
 
 ## Step 4. Audio to the headphones
 
@@ -140,14 +146,10 @@ what the module promises. Start with the small ones: `gesture`, `mic_key`,
 
 ## What to skip on first reading
 
-Hardware bring-up stages, not part of the product (their cleanup is planned):
-
-- `app/main.c`, `app/probe.c`, `platform/cortex-m4/`: demo for Renode;
-- `platform/bes3005/dma_*.c`, `output_probe.c`, `irq_window.c` —
-  lab images for DMA and interrupts;
-- `platform/bes3005/usb/enum*.c`, `usb/tone.c`, `capture_counter.c`,
-  `bridge.c`: early USB stages (enumeration, tone, counter, bridge);
-- `boards/kz-t1/eq_irq.c`, `eq_input.c`, `core/eq_demo.c`, `core/pcm.c`,
-  `core/cadence.c`, `core/muted.c`, `core/tone.c`, `core/output.c`,
-  `core/dac.c`, `core/continuity.c`: used only by these stages and
-  their tests (check before removal).
+- `platform/bes3005/usb/ep0_status.inc` and the TinyUSB edits in `tools/tinyusb.sh`
+  — DWC2 driver patches, needed only for low-level USB work;
+- `KOZA_HEADSET_LATENCY`, `KOZA_HEADSET_AB`, `KOZA_HEADSET_MEMTEST`,
+  `KOZA_INLINE_NO_MUTE`, `KOZA_HEADSET_PEEK` — diagnostic builds for the
+  bench;
+- `KOZA_USB_CAPTURE_STATS` and `capture_stats.c` — counters only for host
+  tests.

@@ -149,7 +149,7 @@ All seven require the zero-initialized fixture window from 0x20006000
 through 0x20006bff with the return adapter directly after code.
 Do not flash. Reports for silence, SOF and late start at 0x20006700,
 for tune and track at 0x20006780 and for PCM at 0x200066e0. A successful
-[zero chain](../../platform/bes3005/dma_silence.c) returns 0x4b53494c.
+`zero chain` (tag `lab-2026-12-22`) returns 0x4b53494c.
 The fixture separately checks timings, descriptor contents, zero source,
 restored registers and return to high-speed stock USB audio. The minimum
 observed fill was three on the two baseline runs. Polling cannot exclude
@@ -221,7 +221,7 @@ links identified 11 and 37 completed blocks on resumption, accounting
 for two and four missed events. A two-node ring cannot identify complete
 laps this way. The delayed test uses immutable data throughout.
 
-The [PCM probe](../../platform/bes3005/dma_pcm.c) uses 15 descriptors after
+The `PCM probe` (tag `lab-2026-12-22`) uses 15 descriptors after
 the first block. Sources alternate between 0x20006a74 and 0x20006b3c.
 After each handoff it checks the current link and source before and
 after refilling the inactive slot. Two calls returned 0x4b50434d in

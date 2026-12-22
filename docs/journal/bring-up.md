@@ -594,3 +594,19 @@ zero, there is no step from a normal level. So no capture gap was seen, but
 in a quiet room with suppression on, the checker's zero-run rule cannot
 tell a gap from suppressed noise. A device-side count of capture restarts
 would; not done yet. The capture file was deleted after the analysis.
+
+## Cleanup, entry in app/, one memory map — 2026-12-22
+
+No T1 run. The lab images, the Renode demo and the early USB stages are
+removed (tag `lab-2026-12-22` keeps them). After the removal every
+headset and flash image was byte-identical to the previous build. Then, in
+separate commits, the entry and the session moved to `app/main.c` and
+`app/standalone.c`, the addresses moved to `platform/bes3005/memory_map.h`
+with linker checks, and the review fixes went in: the FPU is enabled and
+handed back in the platform layer, the suppression's write-back checks the
+DMA distance, a request for the noise mode in force no longer restarts the
+recording, the millisecond clock no longer jumps back when TIMER0 wraps,
+and the firmware counts capture restarts (the bench requires none). These
+images differ from the ones run on T1 and need a silent bench run before a
+flash write. The flash switch is unchanged (f404f2aa17f4). Simulation and
+host checks pass.

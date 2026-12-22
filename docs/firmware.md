@@ -20,16 +20,24 @@ and [hardware.md](hardware.md); they are not repeated here.
 1. The bench (`usbval`, outside the repository) loads one block through the stock download loader
    at address 0x20006000. At the start of the block is the bench watchdog: it
    reboots the T1 if the image has not returned control within about 55 seconds.
-2. The entry point `koza_usb_main` is at address 0x20006400 (`headset.ld`).
-   The caller provides the stack: it is below 0x2000a000.
+2. The entry point `koza_usb_main` (`app/main.c`) is at address 0x20006400
+   (`headset.lds`). The caller provides the stack: it is below 0x2000a000. All addresses are
+   in `platform/bes3005/memory_map.h`.
 3. The load is laid out as follows:
 
    | Address | Contents |
    |---|---|
    | 0x20006400–0x200077ff | Entry and the code that runs only at start and stop: analog part, DRE, ISPI, engine start and stop |
-   | 0x2000a000–0x20017fff | Remaining code, constants and all state. Zero values of variables are part of the image itself: there is no C runtime, nobody clears BSS. Until 2026-12-19 the region ended at 0x2000ffff and was almost completely full |
+   | 0x20007800–0x20009fff | Caller's stack (at least 8 KB, checked by the linker) |
+   | 0x2000a000–0x20011fff | The rest of the code and constants |
+   | 0x20012000–0x2001201f | Gap: the switch writes a copy of its trail here |
+   | 0x20012020–0x20017fff | All state. The zeros of variables are part of the image itself: there is no C runtime, nobody clears BSS |
    | 0x20018000–0x2001f7ff | 32 recording slots from the ADC, 5 ms each, 160 ms total (outside the image) |
-   | 0x2001f800–0x20027fff | Free. A memory test on the T1 confirmed that the RAM here is real |
+   | 0x20020100–0x20023eff | Spectral suppression state (`.work`, outside the image) |
+   | 0x20026c00–0x20026ea3 | Koza trail in the flash build; next to it, copies of the switch trail |
+
+   The linker checks that the regions do not overlap (`ASSERT` in
+   `headset.lds`).
 
 4. Koza does not use interrupts; everything works by polling in one loop.
    The only interrupt is the bench watchdog SysTick every 100 ms: it
@@ -42,7 +50,8 @@ and [hardware.md](hardware.md); they are not repeated here.
 
 ## The session step by step
 
-`koza_usb_main` in `platform/bes3005/usb/headset.c`:
+`koza_usb_main` → `session` in `app/main.c`; control is in
+`platform/bes3005/usb/headset.c`:
 
 1. **Timer and report.** `port_begin` starts timekeeping on TIMER0
    (16 ticks per ms). The `koza_report` report is cleared.
@@ -402,14 +411,22 @@ spectrum split).
   block it belongs to. So volume, the gate and muting on a
   key press read it as ordinary codec words. Packets wait for
   ready blocks: the recording margin (20 ms) is enough for this. If processing
-  falls behind by more than 30 slots, the stream restarts, as on
-  overflow.
+  falls behind by more than 30 slots or DMA reaches a slot that is still
+  to be overwritten, the stream starts over, as on an overflow.
+- **Dropout check.** In silence, the suppressed room noise rounds to
+  exact zeros, and the "no zeros longer than 1 ms" rule in `headset_check` gives
+  a false alarm. So the firmware itself counts the recording stream restarts
+  (`capture_restarts`, the upper 16 bits of the "fifo" word in the counters), the bench
+  requires zero, and `headset_check` with `HEADSET_SUPPRESSED` only prints
+  levels.
 - **FPU.** These two files are built with `-mfloat-abi=softfp
-  -mfpu=fpv4-sp-d16`, the rest as before. `capture_init` at startup
-  enables CP10/CP11 and builds the tables (about 3.4 million cycles, done
-  before USB).
+  -mfpu=fpv4-sp-d16`, the rest is as before. `session` in `app/main.c` first
+  thing enables CP10/CP11 (`fpu_enable`, `platform/bes3005/fpu.h`), and at the
+  end restores CPACR and clears CONTROL.FPCA, so that the bench loader
+  gets back the state it left. `capture_init` builds the tables
+  (about 3.4 million cycles, done before USB).
 - **Memory.** The state (14.6 KB) lives outside the image, in free SRAM from
-  0x20020100 (`.work` in `headset.ld`), below the copies of the switch trail at
+  0x20020100 (`.work` in `headset.lds`), below the copies of the switch trail at
   0x2001fff0 and 0x20023f00. The image itself leaves a 32-byte gap at
   0x20012000: the switch writes the trail there after it has checked the copy.
   Code lies below this address, state above.
@@ -512,7 +529,7 @@ Builds differ by macros: `KOZA_HEADSET_OUTPUT`, `KOZA_GATE_MS`,
 
 ## Verification
 
-- **`./tools/check.sh`**: host tests, ARM build, Renode, simulation.
+- **`./tools/check.sh`** — host tests, ARM build, simulation.
   No T1.
   - `sim/headset.py` runs the whole image in Unicorn on a model of the codec, DMA,
     analog section and pads. Scenarios: closed output, analog section
@@ -529,7 +546,11 @@ Builds differ by macros: `KOZA_HEADSET_OUTPUT`, `KOZA_GATE_MS`,
 
 | File | Layer | Purpose |
 |---|---|---|
-| `platform/bes3005/usb/headset.c` | application | Session, loop, transparency, volume, report |
+| `app/main.c` | application | Entry `koza_usb_main`, session, main loop, end-of-session analysis |
+| `app/standalone.c` | application | Start from flash: watchdog, ATTEMPT bit, trail |
+| `platform/bes3005/usb/headset.c` | application | Transparency, keys, media, filter, noise, settings, volume, report |
+| `platform/bes3005/memory_map.h` | SoC | Memory map: RAM and flash, for C, the linker and Python |
+| `platform/bes3005/fpu.h` | SoC | Enabling the FPU and returning its state to the caller |
 | `platform/bes3005/usb/duplex.c` | USB | USB Audio 2.0 and HID descriptors, OUT receive, IN transmit, interface requests, sending media keys |
 | `platform/bes3005/usb/ep0_status.inc` | USB | Code added to the copy of the DWC2 driver: EP0 status, opening 0x82 |
 | `platform/bes3005/usb/speaker.c` | USB | Feature units: volume and mute of the speaker and the mic |
@@ -550,9 +571,10 @@ Builds differ by macros: `KOZA_HEADSET_OUTPUT`, `KOZA_GATE_MS`,
 - **Other T1 units.** The output opens only on the headset whose
   calibration the image knows.
 - **44.1 kHz.**
-- **Free memory.** The image RAM is almost full. To
-  add anything, the buffers (queue, TX slots) must shrink or
-  code must move to the start region.
+- **Headroom in the start and code regions.** About 0.6 KB is free in `.entry`,
+  4.4 KB in the code region and 16 KB in the state region; about 9 KB more of SRAM
+  past the `.work` region. The code is not yet linked for the fast SRAM alias
+  (`docs/hardware.md`).
 - **Checks on the T1** with live presses (media keys) and by ear
   (equalizer).
 - **A noise level report** for the mic and the output. The source of the rustle with
