@@ -1,7 +1,7 @@
 """Run the flash switch (platform/bes3005/boot/switch.c) on a synthetic Cortex-M4.
 
 Flash is mapped twice, as on BEST3005: the execute alias 0x0c000000 runs the
-switch from slot B, the data alias 0x3c000000 holds the Koza image at 0x51000.
+switch from slot B, the data alias 0x3c000000 holds the two Koza image slots.
 The boot mode register stores writes two bits higher, as measured on T1
 (docs/codec-interface.md section 10). Reaching slot A's entry counts as
 "stock", reaching the image's entry as "Koza". No T1 is involved.
@@ -9,6 +9,7 @@ The boot mode register stores writes two bits higher, as measured on T1
 from pathlib import Path
 import struct
 import sys
+import zlib
 
 from unicorn import UC_ARCH_ARM, UC_HOOK_CODE, UC_MODE_MCLASS, UC_MODE_THUMB, Uc
 from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_MSP, UC_ARM_REG_PC, UC_ARM_REG_SP
@@ -17,9 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "build"
 sys.path.insert(0, str(ROOT / "tools"))
 from memory_map import MEM  # noqa: E402
+import flash_image  # noqa: E402
 
 FLASHX, FLASH, SIZE = MEM["MEM_FLASH_EXEC"], MEM["MEM_FLASH_DATA"], 0x80000
-SLOT_B, KOZA = MEM["MEM_FLASH_SLOT_B"], MEM["MEM_FLASH_KOZA"]
+SLOT_B, KOZA, KOZA_1 = MEM["MEM_FLASH_SLOT_B"], MEM["MEM_FLASH_KOZA"], MEM["MEM_FLASH_KOZA_1"]
 STOCK_ENTRY = FLASHX + MEM["MEM_FLASH_SLOT_A"] + 16
 RAM = MEM["MEM_SRAM"]
 TRAIL = MEM["MEM_SWITCH_TRAIL_4"]  # the switch trail copy inside the image
@@ -27,12 +29,13 @@ LOADER = {0x04: 0xFFFFFF, 0x08: 0x3F, 0x2C: 0xC0}  # pads as the loader leaves t
 
 
 class Board:
-    def __init__(self, image, key=False, bootmode=0x2):
+    def __init__(self, image, key=False, bootmode=0x2, image_1=b""):
         self.cpu = Uc(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS)
         flash = bytearray(b"\xff" * SIZE)
         switch = (OUT / "switch.bin").read_bytes()
         flash[SLOT_B:SLOT_B + len(switch)] = switch
         flash[KOZA:KOZA + len(image)] = image
+        flash[KOZA_1:KOZA_1 + len(image_1)] = image_1
         for base in (FLASHX, FLASH):
             self.cpu.mem_map(base, SIZE)
             self.cpu.mem_write(base, bytes(flash))
@@ -81,10 +84,26 @@ class Board:
         return self.result
 
 
+def version_1(image):
+    """The same image with the version 1 header the first switch read."""
+    h = flash_image.check(image)
+    payload = image[h["size"]:h["size"] + h["length"]]
+    head = struct.pack("<7I", flash_image.MAGIC, 1, h["load"], h["length"], h["entry"], h["stack"],
+                       h["crc"])
+    return head + struct.pack("<I", zlib.crc32(head)) + payload
+
+
+def corrupt(image):
+    bad = bytearray(image)
+    bad[len(image) // 2] ^= 1
+    return bytes(bad)
+
+
 def main():
     image = (OUT / "koza_flash.bin").read_bytes()
-    load, length, entry, stack = struct.unpack_from("<4I", image, 8)
-    payload = image[32:32 + length]
+    h = flash_image.check(image)
+    load, length, entry, stack = h["load"], h["length"], h["entry"], h["stack"]
+    payload = image[h["size"]:h["size"] + length]
 
     board = Board(image)
     assert board.run() == "koza" and board.pc == entry & ~1, hex(board.pc)
@@ -109,14 +128,34 @@ def main():
     assert board.run() == "stock" and board.bootmode == 0x2 and not board.wdt
     print("PASS switch: an unhealthy previous start (bit 31) starts slot A and clears the bit")
 
-    bad = bytearray(image)
-    bad[32 + length // 2] ^= 1
-    assert Board(bytes(bad)).run() == "stock"
+    assert Board(corrupt(image)).run() == "stock"
     assert Board(b"").run() == "stock"
     bad = bytearray(image)
     bad[20] ^= 4  # stack word, header CRC no longer matches
     assert Board(bytes(bad)).run() == "stock"
     print("PASS switch: corrupt payload, blank flash and a changed header start slot A")
+
+    def trail(board):
+        return struct.unpack_from("<8I", board.cpu.mem_read(TRAIL, 32))
+
+    # Two slots: the image's sequence decides. Mark which slot ran by its entry
+    # word: same code, different sequence, so the trail tells them apart.
+    newer, older = flash_image.with_sequence(image, 5), flash_image.with_sequence(image, 4)
+    for slot0, slot1, want in ((older, newer, 1), (newer, older, 0), (b"", image, 1),
+                               (version_1(image), newer, 1), (newer, version_1(image), 0)):
+        board = Board(slot0, image_1=slot1)
+        assert board.run() == "koza"
+        t = trail(board)
+        assert t[1] >> 4 & 1 == want and t[1] & 8, (hex(t[1]), want)
+    print("PASS switch: of two slots the higher sequence starts; version 1 counts as 0")
+
+    board = Board(older, image_1=corrupt(newer))
+    assert board.run() == "koza" and trail(board)[1] >> 4 & 1 == 0 and trail(board)[4] == 4
+    board = Board(corrupt(newer), image_1=older)
+    assert board.run() == "koza" and trail(board)[1] >> 4 & 1 == 1
+    assert Board(corrupt(older), image_1=corrupt(newer)).run() == "stock"
+    print("PASS switch: a newer image with a bad payload falls back to the older slot; "
+          "two bad ones start slot A")
 
 
 if __name__ == "__main__":

@@ -2,6 +2,7 @@
 #include "../platform/bes3005/usb/capture.h"
 #include "../platform/bes3005/usb/headset.h"
 #include "../platform/bes3005/usb/port.h"
+#include "../platform/bes3005/usb/update.h"
 
 static uint32_t start;
 uint32_t sim_connects, sim_disconnects, sim_tasks, sim_blocks;
@@ -99,4 +100,12 @@ void headset_set_eq(uint32_t preset) {
 
 uint32_t headset_eq(void) {
     return sim_eq;
+}
+
+// The flash update report (update.h) needs the USB stack, which the
+// simulation leaves out: no update ever arrives.
+void update_poll(void) {
+}
+bool update_active(void) {
+    return false;
 }

@@ -39,6 +39,9 @@ struct engine_config headset_engine_config(void);
 void headset_inline_keys(void);
 void headset_controls(uint32_t since_start);
 bool headset_leaving(void);
+// The settings writer has no flash operation in flight (always true in a
+// build without stored settings); flash updates start only then.
+bool headset_flash_idle(void);
 // Playback volume from the USB feature unit: linear gain, 32768 = full
 // volume, 0 = muted. Applied to the DAC digital gain below a fixed ceiling.
 void headset_volume(uint32_t q15);

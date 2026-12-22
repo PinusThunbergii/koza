@@ -23,6 +23,7 @@
 #include "../platform/bes3005/usb/capture.h"
 #include "../platform/bes3005/usb/headset.h"
 #include "../platform/bes3005/usb/port.h"
+#include "../platform/bes3005/usb/update.h"
 #include "analog.h"
 #include "io.h"
 #include "pads.h"
@@ -47,6 +48,7 @@ static void serve(uint32_t until_ms, bool audio) {
     while (port_ms() < until_ms && !(audio && headset_leaving())) {
         standalone_tick(began, audio);
         port_task();
+        update_poll();
         if (audio) {
             engine_poll();
             headset_inline_keys(); // before capture_poll, so that its mute covers the press

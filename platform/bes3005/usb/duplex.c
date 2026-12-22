@@ -4,6 +4,7 @@
 #include "dwc2_common.h"
 #include "equalizer.h"
 #include "headset.h"
+#include "update.h"
 
 #include "speaker.h"
 enum { MIC_BYTES = TUD_AUDIO20_DESC_FEATURE_UNIT_LEN(1), MIC_SOURCE = MIC_UNIT };
@@ -19,8 +20,10 @@ enum { ISO_INTERVAL = 1, HID_INTERVAL = 10 };
 // control media keys, IN. Reports 2 and 3: the equalizer preset and the
 // transparency level, one-byte vendor features the host reads and writes
 // over EP0. Report 5: the hum filter on the recording, 0 or 1. Report 6: the
-// noise reduction on the recording: 0 off, 1 gate, 2 spectral.
+// noise reduction on the recording: 0 off, 1 gate, 2 spectral. Report 7:
+// flash updates, 63 bytes each way (update.h).
 enum { MEDIA_ID = 1, EQ_ID = 2, LEVEL_ID = 3, FILTER_ID = 5, NOISE_ID = 6 };
+_Static_assert(UPDATE_REPORT_ID == 7, "report 7 is the update report");
 static const uint8_t media_report[] = {TUD_HID_REPORT_DESC_CONSUMER(HID_REPORT_ID(MEDIA_ID)),
                                        HID_USAGE_PAGE_N(HID_USAGE_PAGE_VENDOR, 2),
                                        HID_USAGE(1),
@@ -41,6 +44,10 @@ static const uint8_t media_report[] = {TUD_HID_REPORT_DESC_CONSUMER(HID_REPORT_I
                                        HID_LOGICAL_MAX(1),
                                        HID_FEATURE(HID_DATA | HID_VARIABLE | HID_ABSOLUTE),
                                        HID_REPORT_ID(NOISE_ID) HID_USAGE(6),
+                                       HID_FEATURE(HID_DATA | HID_VARIABLE | HID_ABSOLUTE),
+                                       HID_REPORT_ID(UPDATE_REPORT_ID) HID_USAGE(7),
+                                       HID_LOGICAL_MAX_N(0xff, 2),
+                                       HID_REPORT_COUNT(UPDATE_REPORT_BYTES),
                                        HID_FEATURE(HID_DATA | HID_VARIABLE | HID_ABSOLUTE),
                                        HID_COLLECTION_END};
 static struct equalizer eq; // flat until the host selects a preset
@@ -105,8 +112,11 @@ const uint8_t *tud_hid_descriptor_report_cb(uint8_t instance) {
 }
 uint16_t tud_hid_get_report_cb(uint8_t instance, uint8_t id, hid_report_type_t type, uint8_t *buf,
                                uint16_t length) {
-    if (instance || (id != EQ_ID && id != LEVEL_ID && id != FILTER_ID && id != NOISE_ID) ||
-        type != HID_REPORT_TYPE_FEATURE || !length)
+    if (instance || type != HID_REPORT_TYPE_FEATURE || !length)
+        return 0;
+    if (id == UPDATE_REPORT_ID)
+        return update_get(buf, length);
+    if (id != EQ_ID && id != LEVEL_ID && id != FILTER_ID && id != NOISE_ID)
         return 0;
     buf[0] = (uint8_t)(id == EQ_ID       ? eq.preset
                        : id == LEVEL_ID  ? headset_transparency()
@@ -116,6 +126,10 @@ uint16_t tud_hid_get_report_cb(uint8_t instance, uint8_t id, hid_report_type_t t
 }
 void tud_hid_set_report_cb(uint8_t instance, uint8_t id, hid_report_type_t type, const uint8_t *buf,
                            uint16_t length) {
+    if (!instance && type == HID_REPORT_TYPE_FEATURE && id == UPDATE_REPORT_ID) {
+        update_set(buf, length);
+        return;
+    }
     // The change slews over 20 ms in eq_render.
     if (instance || type != HID_REPORT_TYPE_FEATURE || length != 1)
         return;

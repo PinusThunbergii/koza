@@ -16,6 +16,7 @@
 enum {
     FLASH_DATA = MEM_FLASH_DATA,
     KOZA_OFFSET = MEM_FLASH_KOZA,
+    KOZA_OFFSET_1 = MEM_FLASH_KOZA_1,
     // Our own stack, below Koza's RAM, so that copying Koza cannot overwrite
     // the stack the update loader left, wherever that is.
     SWITCH_STACK = MEM_SWITCH_STACK,
@@ -124,30 +125,46 @@ __attribute__((section(".switch_entry"), naked, noreturn, used)) void koza_switc
                    ".ltorg\n" ::"i"(SWITCH_STACK));
 }
 
+// Read one slot's header, then its payload straight to the load address;
+// the payload CRC is computed over the RAM copy. Flash is read in words:
+// reads were slow from the bench's download loader (14 s for byte reads).
+static uint32_t header_at(uint32_t offset, struct koza_image_header *h) {
+    const uint32_t *from = (const uint32_t *)(FLASH_DATA + offset);
+    const uint32_t size = koza_header_read(from, h);
+    return size && koza_header_valid(h) ? size : 0;
+}
+
+static bool load(uint32_t offset, const struct koza_image_header *h, uint32_t size) {
+    const uint32_t *from = (const uint32_t *)(FLASH_DATA + offset + size);
+    uint32_t *to = (uint32_t *)h->load;
+    for (uint32_t i = 0; i < h->length / 4; i++)
+        to[i] = from[i];
+    return h->crc == koza_crc32(0, (const uint8_t *)h->load, h->length);
+}
+
 void switch_main(void) {
     const bool attempt = boot_mode() & BOOT_ATTEMPT;
     const bool key = key_held();
-    // Flash is read once, in words: the header, then the payload straight to
-    // its load address; the payload CRC is computed over the RAM copy. Flash
-    // reads were slow from the bench's download loader (14 s for byte reads).
-    const uint32_t *from = (const uint32_t *)(FLASH_DATA + KOZA_OFFSET);
-    struct koza_image_header h;
-    uint32_t *words = (uint32_t *)&h;
-    for (unsigned i = 0; i < sizeof h / 4; i++)
-        words[i] = from[i];
-    // The image is checked whatever the key and the attempt bit say, so that
-    // the trail records it; copying it costs the stock firmware nothing.
-    const bool header_ok = koza_header_valid(&h);
-    bool ok = header_ok;
-    if (ok) {
-        uint32_t *to = (uint32_t *)h.load;
-        for (uint32_t i = 0; i < h.length / 4; i++)
-            to[i] = from[sizeof h / 4 + i];
-        ok = h.crc == koza_crc32(0, (const uint8_t *)h.load, h.length);
+    // Two slots; the newer usable header first, the other if its payload is
+    // bad. Both are checked whatever the key and the attempt bit say, so that
+    // the trail records them; copying costs the stock firmware nothing.
+    static const uint32_t slot_at[2] = {KOZA_OFFSET, KOZA_OFFSET_1};
+    struct koza_image_header h[2];
+    const uint32_t size[2] = {header_at(slot_at[0], &h[0]), header_at(slot_at[1], &h[1])};
+    const unsigned first =
+        koza_slot_first(size[0] != 0, h[0].sequence, size[1] != 0, h[1].sequence);
+    unsigned slot = first;
+    bool ok = size[slot] && load(slot_at[slot], &h[slot], size[slot]);
+    if (!ok && size[1u - first]) {
+        slot = 1u - first;
+        ok = load(slot_at[slot], &h[slot], size[slot]);
     }
-    trail[1] =
-        (uint32_t)attempt | (uint32_t)key << 1 | (uint32_t)header_ok << 2 | (uint32_t)ok << 3;
-    trail[4] = h.magic;
+    // Bits: 0 attempt, 1 key, 2 a usable header, 3 image good, 4 slot 1
+    // chosen, 5 slot 0 header usable, 6 slot 1 header usable.
+    trail[1] = (uint32_t)attempt | (uint32_t)key << 1 | (uint32_t)(size[slot] != 0) << 2 |
+               (uint32_t)ok << 3 | (uint32_t)slot << 4 | (uint32_t)(size[0] != 0) << 5 |
+               (uint32_t)(size[1] != 0) << 6;
+    trail[4] = h[slot].sequence;
     trail[7] = boot_mode();
     leave_trail();
     if (switch_decide(key, attempt, ok) == SWITCH_KOZA) {
@@ -156,7 +173,7 @@ void switch_main(void) {
         boot_mode_change(BOOT_ATTEMPT, 0);
         quiet();
         watchdog_start();
-        jump(h.entry, h.stack);
+        jump(h[slot].entry, h[slot].stack);
     }
     if (attempt)
         boot_mode_change(0, BOOT_ATTEMPT);

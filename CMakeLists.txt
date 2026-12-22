@@ -33,6 +33,8 @@ if(KOZA_TESTS)
     add_executable(volume_test tests/volume_test.c core/volume.c)
     add_executable(mic_pcm_test tests/mic_pcm_test.c)
     add_executable(flash_image_test tests/flash_image_test.c core/flash_image.c)
+    add_executable(flash_area_test tests/flash_area_test.c)
+    target_include_directories(flash_area_test PRIVATE platform/bes3005)
     add_executable(settings_test tests/settings_test.c core/settings.c core/flash_image.c)
     add_executable(mic_key_test tests/mic_key_test.c core/mic_key.c)
     add_executable(sidetone_guard_test tests/sidetone_guard_test.c core/sidetone_guard.c)
@@ -52,7 +54,7 @@ if(KOZA_TESTS)
     target_include_directories(calibration_check PRIVATE boards/kz-t1)
     target_include_directories(calibration_test PRIVATE boards/kz-t1)
     foreach(test_target
-        equalizer_test core_test volume_test mic_pcm_test mic_filter_test flash_image_test settings_test mic_key_test sidetone_guard_test noise_gate_test rfft_test spectral_ns_test
+        equalizer_test core_test volume_test mic_pcm_test mic_filter_test flash_image_test flash_area_test settings_test mic_key_test sidetone_guard_test noise_gate_test rfft_test spectral_ns_test
         tx_rate_test calibration_test)
         target_compile_options(${test_target} PRIVATE -fsanitize=address,undefined
             -fno-sanitize-recover=all -fno-omit-frame-pointer -UNDEBUG)
@@ -63,6 +65,7 @@ if(KOZA_TESTS)
     add_test(NAME mic_pcm COMMAND mic_pcm_test)
     add_test(NAME mic_filter COMMAND mic_filter_test)
     add_test(NAME flash_image COMMAND flash_image_test)
+    add_test(NAME flash_area COMMAND flash_area_test)
     add_test(NAME settings COMMAND settings_test)
     add_test(NAME mic_key COMMAND mic_key_test)
     add_test(NAME sidetone_guard COMMAND sidetone_guard_test)
@@ -152,8 +155,8 @@ endfunction()
 # koza-headset. koza: started from flash by the switch, with stored
 # settings. koza_ram: loaded into RAM by the bench; it never writes flash.
 function(koza_image name)
-    add_executable(${name}.elf app/main.c app/standalone.c ${usb}/headset.c ${usb}/port.c
-        ${usb}/duplex.c ${usb}/capture_pcm.c ${usb}/speaker.c ${usb}/audio_clock.c
+    add_executable(${name}.elf app/main.c app/standalone.c app/loader_entry.c ${usb}/headset.c ${usb}/port.c
+        ${usb}/duplex.c ${usb}/capture_pcm.c ${usb}/speaker.c ${usb}/audio_clock.c ${usb}/update.c
         core/volume.c core/button.c core/gesture.c core/equalizer.c core/mic_filter.c
         core/settings.c core/flash_image.c core/mic_key.c core/sidetone_guard.c core/noise_gate.c
         core/spectral_ns.c core/rfft.c platform/bes3005/flash.c

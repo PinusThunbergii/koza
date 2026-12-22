@@ -17,7 +17,7 @@
 #endif
 #ifdef KOZA_USB_HEADSET
 #define CFG_TUD_HID 1             // media keys from the headset button
-#define CFG_TUD_HID_EP_BUFSIZE 16 // reports are 2-9 bytes with the ID
+#define CFG_TUD_HID_EP_BUFSIZE 64 // the update report: 63 bytes and the ID
 #endif
 #else
 #error "The firmware builds use the audio class: KOZA_USB_TONE"

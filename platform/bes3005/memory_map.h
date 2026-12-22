@@ -60,7 +60,17 @@
 #define MEM_SWITCH_TRAIL_4 0x20012000
 
 /* Flash, 512 KB. Offsets; the switch reads through the data alias and runs
- * from the execute alias. Slot A holds the stock firmware. */
+ * from the execute alias. Slot A holds the stock firmware.
+ *
+ *   0x00000  update loader                     never written by Koza
+ *   0x05000  slot marker sector (BBBB at 0x5004: start slot B)
+ *   0x06000  slot A: stock firmware             never written by Koza
+ *   0x2e000  slot B: the flash switch (first sector; the rest is the old
+ *            factory copy, unused)
+ *   0x51000  Koza image slot 0                  0x15000
+ *   0x66000  Koza image slot 1                  0x15000
+ *   0x7c000  Koza settings                      one sector
+ *   0x7d000  codec calibration, factory data    never written by Koza */
 #define MEM_FLASH_EXEC 0x0c000000
 #define MEM_FLASH_DATA 0x3c000000
 #define MEM_FLASH_UNCACHED 0x38000000
@@ -68,6 +78,12 @@
 #define MEM_FLASH_SLOT_B 0x2e000
 #define MEM_FLASH_SLOT_B_SIZE 0x23000
 #define MEM_FLASH_KOZA 0x51000
+#define MEM_FLASH_KOZA_1 0x66000
+#define MEM_FLASH_KOZA_SIZE 0x15000
+#define MEM_FLASH_MARKER 0x5000
+#define MEM_FLASH_MARKER_WORD 0x5004
 #define MEM_FLASH_SETTINGS 0x7c000
+#define MEM_FLASH_CALIBRATION 0x7d000
+#define MEM_FLASH_SIZE 0x80000
 
 #endif

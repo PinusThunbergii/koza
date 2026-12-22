@@ -25,6 +25,7 @@
 #include "../flash.h"
 #include "equalizer.h"
 #include "settings.h"
+#include "update.h"
 #endif
 
 enum { OUTPUT = HEADSET_OUTPUT };
@@ -286,13 +287,14 @@ static void settings_poll(void) {
     }
     switch (save_step) {
     case SAVE_IDLE:
-        if (settings_equal(&seen, &saved) || now - changed_ms < SAVE_MS)
+        // A flash update owns the flash for the rest of the session.
+        if (update_active() || settings_equal(&seen, &saved) || now - changed_ms < SAVE_MS)
             return;
         settings_encode(&seen, record);
         if (next_slot < SETTINGS_SLOTS) {
             if (!program_next(now))
                 failed();
-        } else if (flash_erase_settings()) {
+        } else if (flash_erase(FLASH_SETTINGS)) {
             save_step = SAVE_ERASING;
             step_ms = now;
         } else {
@@ -484,6 +486,14 @@ void headset_controls(uint32_t since_start) {
     media();
 #ifdef KOZA_SETTINGS
     settings_poll();
+#endif
+}
+
+bool headset_flash_idle(void) {
+#ifdef KOZA_SETTINGS
+    return save_step == SAVE_IDLE || save_step == SAVE_OFF;
+#else
+    return true;
 #endif
 }
 

@@ -15,9 +15,12 @@ import zlib
 
 from memory_map import MEM
 
-MAGIC, VERSION = 0x415A4F4B, 1
+MAGIC, VERSION, VERSION_1 = 0x415A4F4B, 2, 1
+HEADER = 36  # version 2: nine words; version 1: eight, no sequence
 RAM_LOW, RAM_HIGH = MEM["MEM_IMAGE"], MEM["MEM_IMAGE_END"]
 STACK = MEM["MEM_STACK_TOP"]
+SLOTS = (MEM["MEM_FLASH_KOZA"], MEM["MEM_FLASH_KOZA_1"])
+SLOT_SIZE = MEM["MEM_FLASH_KOZA_SIZE"]
 
 
 def symbols(elf):
@@ -35,35 +38,72 @@ def first_load_address(elf):
     raise SystemExit("no loadable section")
 
 
+def seal(load, payload, entry, stack, sequence=0):
+    """A version 2 image: header and payload."""
+    words = [MAGIC, VERSION, load, len(payload), entry, stack, zlib.crc32(payload), sequence]
+    head = struct.pack("<8I", *words)
+    return head + struct.pack("<I", zlib.crc32(head)) + payload
+
+
 def pack(elf, image, out):
     payload = open(image, "rb").read()
     payload += b"\0" * (-len(payload) % 4)
     load = first_load_address(elf)
     entry = symbols(elf)["koza_usb_main"] | 1
-    words = [MAGIC, VERSION, load, len(payload), entry, STACK, zlib.crc32(payload)]
-    head = struct.pack("<7I", *words)
-    blob = head + struct.pack("<I", zlib.crc32(head)) + payload
-    check(blob)
+    blob = seal(load, payload, entry, STACK)
+    info = check(blob)
     open(out, "wb").write(blob)
-    print(f"{out}: load {load:#x}, {len(payload)} bytes, entry {entry:#x}, crc {words[6]:#010x}")
+    print(f"{out}: load {load:#x}, {len(payload)} bytes, entry {entry:#x}, crc {info['crc']:#010x}")
+
+
+def header(blob):
+    """The header fields, or None if the magic or version is unknown or its CRC is wrong."""
+    if len(blob) < 32:
+        return None
+    magic, version = struct.unpack_from("<2I", blob)
+    if magic != MAGIC or version not in (VERSION, VERSION_1):
+        return None
+    if version == VERSION:
+        if len(blob) < HEADER:
+            return None
+        *words, head_crc = struct.unpack_from("<9I", blob)
+        size, covered = HEADER, 32
+    else:
+        *words, head_crc = struct.unpack_from("<8I", blob)
+        words.append(0)
+        size, covered = 32, 28
+    if head_crc != zlib.crc32(blob[:covered]):
+        return None
+    keys = ("magic", "version", "load", "length", "entry", "stack", "crc", "sequence")
+    return dict(zip(keys, words), size=size)
+
+
+def with_sequence(blob, sequence):
+    """The same version 2 image with another sequence."""
+    h = check(blob)
+    assert h["version"] == VERSION, "only version 2 images carry a sequence"
+    payload = blob[h["size"]:h["size"] + h["length"]]
+    return seal(h["load"], payload, h["entry"], h["stack"], sequence)
 
 
 def check(blob):
-    magic, version, load, length, entry, stack, crc, head_crc = struct.unpack_from("<8I", blob)
-    payload = blob[32:32 + length]
-    assert magic == MAGIC and version == VERSION, "magic"
-    assert head_crc == zlib.crc32(blob[:28]), "header crc"
+    h = header(blob)
+    assert h, "magic, version or header crc"
+    load, length, entry, stack = h["load"], h["length"], h["entry"], h["stack"]
+    payload = blob[h["size"]:h["size"] + length]
     assert RAM_LOW <= load and load % 4 == 0 and 0 < length and length % 4 == 0, "load"
     assert load + length <= RAM_HIGH, "image reaches the RX slots"
     assert entry & 1 and load <= entry & ~1 < load + length, "entry"
     assert RAM_LOW < stack <= RAM_HIGH and stack % 8 == 0, "stack"
-    assert len(payload) == length and crc == zlib.crc32(payload), "payload crc"
-    return load, length, entry, stack
+    assert len(payload) == length and h["crc"] == zlib.crc32(payload), "payload crc"
+    assert h["size"] + length <= SLOT_SIZE, "image larger than a flash slot"
+    return h
 
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--check"]:
-        load, length, entry, stack = check(open(sys.argv[2], "rb").read())
-        print(f"PASS flash image: load {load:#x}, {length} bytes, entry {entry:#x}, stack {stack:#x}")
+        h = check(open(sys.argv[2], "rb").read())
+        print(f"PASS flash image: version {h['version']}, load {h['load']:#x}, {h['length']} bytes, "
+              f"entry {h['entry']:#x}, stack {h['stack']:#x}")
     else:
         pack(*sys.argv[1:4])

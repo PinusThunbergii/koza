@@ -5,10 +5,17 @@
 static uint8_t payload[64];
 
 static struct koza_image_header good(void) {
-    struct koza_image_header h = {KOZA_IMAGE_MAGIC, KOZA_IMAGE_VERSION, 0x20006400u, sizeof payload,
-                                  0x20006401u,      0x2000a000u,        0,           0};
+    struct koza_image_header h = {KOZA_IMAGE_MAGIC,
+                                  KOZA_IMAGE_VERSION,
+                                  0x20006400u,
+                                  sizeof payload,
+                                  0x20006401u,
+                                  0x2000a000u,
+                                  0,
+                                  7,
+                                  0};
     h.crc = koza_crc32(0, payload, sizeof payload);
-    h.header_crc = koza_crc32(0, (const uint8_t *)&h, 28);
+    h.header_crc = koza_crc32(0, (const uint8_t *)&h, 32);
     return h;
 }
 
@@ -16,7 +23,7 @@ static bool valid_after(void (*change)(struct koza_image_header *), bool rehash)
     struct koza_image_header h = good();
     change(&h);
     if (rehash)
-        h.header_crc = koza_crc32(0, (const uint8_t *)&h, 28);
+        h.header_crc = koza_crc32(0, (const uint8_t *)&h, 32);
     return koza_image_valid(&h, payload);
 }
 
@@ -24,7 +31,7 @@ static void magic(struct koza_image_header *h) {
     h->magic ^= 1u;
 }
 static void version(struct koza_image_header *h) {
-    h->version = 2;
+    h->version = 3;
 }
 static void low(struct koza_image_header *h) {
     h->load = 0x20005ffcu;
@@ -95,6 +102,33 @@ int main(void) {
     assert(!koza_image_valid(&h, payload));
     payload[17] ^= 4u;
     assert(koza_image_valid(&h, payload));
+    // Read from flash words: version 2 as it is, version 1 without the
+    // sequence and with its header CRC in word 7.
+    uint32_t words[KOZA_HEADER_WORDS];
+    struct koza_image_header r;
+    memcpy(words, &h, sizeof words);
+    assert(koza_header_read(words, &r) == 36 && !memcmp(&r, &h, sizeof h));
+    struct koza_image_header v1 = h;
+    v1.version = KOZA_IMAGE_VERSION_1;
+    v1.sequence = 0;
+    const uint32_t v1_crc = koza_crc32(0, (const uint8_t *)&v1, 28);
+    memcpy(words, &v1, 28);
+    words[7] = v1_crc;
+    words[8] = 0x12345678u; // the payload's first word
+    assert(koza_header_read(words, &r) == 32 && r.sequence == 0 && r.header_crc == v1_crc);
+    assert(koza_image_valid(&r, payload));
+    words[1] = 3;
+    assert(koza_header_read(words, &r) == 0);
+    words[1] = KOZA_IMAGE_VERSION_1;
+    words[0] ^= 1u;
+    assert(koza_header_read(words, &r) == 0);
+    // Slot order: a usable header first, then the higher sequence, slot 0 on a tie.
+    assert(koza_slot_first(true, 5, false, 9) == 0);
+    assert(koza_slot_first(false, 5, true, 1) == 1);
+    assert(koza_slot_first(true, 5, true, 6) == 1);
+    assert(koza_slot_first(true, 6, true, 5) == 0);
+    assert(koza_slot_first(true, 5, true, 5) == 0);
+    assert(koza_slot_first(false, 5, false, 6) == 0);
     // Only a clean start with a good image goes to Koza.
     for (unsigned k = 0; k < 8; k++) {
         const bool key = k & 1u, attempt = k & 2u, ok = k & 4u;

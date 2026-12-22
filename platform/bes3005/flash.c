@@ -1,4 +1,16 @@
 #include "flash.h"
+#include "flash_area.h"
+
+// The switch and the slot marker only from a Koza the download loader
+// started: the RAM build.
+#ifdef KOZA_STANDALONE
+#define BOOT_AREAS false
+#else
+#define BOOT_AREAS true
+#endif
+static bool writable(uint32_t offset, uint32_t length) {
+    return flash_area_writable(flash_area_of(offset, length), BOOT_AREAS);
+}
 
 // Controller words (SDK reg_norflaship_v2.h).
 #define REG(offset) (*(volatile uint32_t *)(0x40140000u + (offset)))
@@ -66,8 +78,9 @@ static bool write_enable(uint32_t offset) {
     return command(WRITE_ENABLE, offset) && (flash_status() & 3u) == 2u;
 }
 
-bool flash_erase_settings(void) {
-    return usable() && write_enable(FLASH_SETTINGS) && command(SECTOR_ERASE, FLASH_SETTINGS);
+bool flash_erase(uint32_t offset) {
+    return !(offset % FLASH_SECTOR) && writable(offset, FLASH_SECTOR) && usable() &&
+           write_enable(offset) && command(SECTOR_ERASE, offset);
 }
 
 // The order the bench's writer uses on T1: write enable, clear the TX FIFO,
@@ -75,9 +88,9 @@ bool flash_erase_settings(void) {
 // then the program command.
 bool flash_program(uint32_t offset, const uint32_t *words, unsigned count) {
     const uint32_t bytes = 4u * count;
-    if (!usable() || !count || bytes > FLASH_FIFO || offset % 4u || offset < FLASH_SETTINGS ||
-        offset + bytes > FLASH_SETTINGS + FLASH_SECTOR ||
-        offset / FLASH_PAGE != (offset + bytes - 1u) / FLASH_PAGE || !write_enable(offset))
+    if (!count || bytes > FLASH_FIFO || offset % 4u || !writable(offset, bytes) ||
+        offset / FLASH_PAGE != (offset + bytes - 1u) / FLASH_PAGE || !usable() ||
+        !write_enable(offset))
         return false;
     REG(FIFO) = CLEAR_TX;
     if (!idle())

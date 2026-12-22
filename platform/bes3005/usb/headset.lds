@@ -32,6 +32,8 @@ SECTIONS {
         *(.text.t1_begin .text.t1_restore .text.port_start .text.memtest)
     } > START :code
     .text : {
+        /* The download loader's way in (app/loader_entry.c), RAM build only. */
+        KEEP(*(.loader_entry))
         *(.text*) *(.rodata*)
         . = ALIGN(4);
     } > RAM :code
