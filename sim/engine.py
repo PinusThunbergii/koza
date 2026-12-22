@@ -29,7 +29,7 @@ CLOCK = 0x40000000
 TIMER = 0x40004004
 RX_SLOTS = 0x20018000
 _capture = (Path(__file__).resolve().parent.parent / "platform/bes3005/usb/capture_pcm.h").read_text()
-CAPTURE_MS = int(re.search(r"#define KOZA_CAPTURE_MS (\d+)", _capture).group(1))
+CAPTURE_MS = int(re.search(r"CAPTURE_MS = (\d+),", _capture).group(1))
 RX_WORDS = 48 * CAPTURE_MS
 RX_SLOT_COUNT = 160 // CAPTURE_MS
 FIFO = CODEC + 0x1c

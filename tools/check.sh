@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-clang-format --dry-run --Werror app/*.[ch] core/*.[ch] tests/*.c tests/usb/*.c sim/*.c tools/*.c \
+clang-format --dry-run --Werror app/*.[ch] core/*.[ch] tests/*.[ch] sim/*.c tools/*.c \
     boards/kz-t1/*.[ch] platform/bes3005/*.[ch] platform/bes3005/usb/*.[ch] \
     platform/bes3005/boot/*.[ch]
 
@@ -19,7 +19,8 @@ cmake -B build/host -DKOZA_TESTS=ON -DCMAKE_C_COMPILER=clang > /dev/null
 cmake --build build/host
 ctest --test-dir build/host --output-on-failure --no-tests=error --output-junit report.xml
 
-clang-tidy -p build/host core/*.c tests/*.c
+# dwc2_test.c compiles the TinyUSB driver into itself: third-party code, not tidied.
+clang-tidy -p build/host core/*.c $(ls tests/*.c | grep -v dwc2_test.c)
 arm=(--target=arm-none-eabi -mcpu=cortex-m4 -ffreestanding -Icore -Iplatform/bes3005 -Iboards/kz-t1)
 clang-tidy sim/*.c boards/kz-t1/*.c platform/bes3005/*.c -- -std=c17 "${arm[@]}"
 clang-tidy app/*.c -- -std=gnu17 -DKOZA_STANDALONE -DKOZA_HEADSET_OUTPUT -Iplatform/bes3005/usb "${arm[@]}"

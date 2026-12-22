@@ -187,10 +187,6 @@ static unsigned head, count;
 static bool sending;
 #include "capture.h"
 #include "../engine.h"
-#ifdef KOZA_USB_CAPTURE_STATS
-#include "capture_stats.h"
-void capture_report(uint32_t report[24]);
-#endif
 static uint32_t session_id;
 uint32_t capture_session(void) {
     return sending ? session_id : 0;
@@ -240,9 +236,6 @@ bool tud_audio_set_itf_cb(uint8_t port, const tusb_control_request_t *r) {
         ++session_id;
     if (r->wValue == 1)
         mic_apply();
-#ifdef KOZA_USB_CAPTURE_STATS
-    capture_stats_reset(r->wValue == 1 ? session_id : 0);
-#endif
     if (r->wIndex == 1)
         sending = r->wValue == 1;
     head = count = 0;
@@ -268,19 +261,9 @@ bool tud_audio_tx_done_isr(uint8_t port, uint16_t sent, uint8_t function, uint8_
     (void)sent;
     if (port || function || ep != IN_EP || alt != 1)
         return false;
-#ifdef KOZA_USB_CAPTURE_STATS
-    uint32_t report[24] = {0};
-    capture_stats_packet(count ? queue[head] : NULL);
-    capture_report(report);
-    if (tud_audio_write(report, MONO) != MONO) {
-        ++capture_stats.rejected;
-        return false;
-    }
-#else
     static const int16_t silence[FRAMES] = {0};
     if (tud_audio_write(count ? queue[head] : silence, MONO) != MONO)
         return false;
-#endif
     if (count) {
         head = (head + 1) % 3;
         --count;

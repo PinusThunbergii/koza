@@ -7,12 +7,7 @@
 _Static_assert((unsigned)CAPTURE_WORDS == (unsigned)SNS_HOP,
                "one suppression block per capture block");
 #endif
-#ifdef KOZA_USB_CAPTURE_HW_RATE
 #include "rx_rate.h"
-#endif
-#ifdef KOZA_USB_CAPTURE_STATS
-#include "capture_stats.h"
-#endif
 
 _Static_assert(CAPTURE_WORDS % CAPTURE_PACKET == 0, "Whole USB packets");
 
@@ -156,9 +151,7 @@ void capture_hold(bool hold) {
 void capture_poll(void) {
     static uint32_t stream, block;
     static unsigned offset;
-#ifdef KOZA_USB_CAPTURE_HW_RATE
     static uint32_t boundary;
-#endif
     static bool primed;
     uint32_t id = capture_session();
     if (!id) {
@@ -166,12 +159,6 @@ void capture_poll(void) {
         return;
     }
     uint32_t active = capture_active_block();
-#ifdef KOZA_USB_CAPTURE_STATS
-    if (active == UINT32_MAX && stream)
-        ++capture_stats.invalid;
-    if (active != UINT32_MAX)
-        capture_stats.active = active;
-#endif
     if (active == UINT32_MAX) {
         if (stream)
             restart(INVALID);
@@ -180,13 +167,6 @@ void capture_poll(void) {
     }
     if (stream != id || (active >= block && active - block >= CAPTURE_SLOTS)) {
         overrun_pending = stream == id;
-#ifdef KOZA_USB_CAPTURE_STATS
-        if (stream == id) {
-            ++capture_stats.overruns;
-            capture_stats.skipped_packets +=
-                (active - block) * (CAPTURE_WORDS / CAPTURE_PACKET) - offset / CAPTURE_PACKET;
-        }
-#endif
         // Skip the partial block at open or overrun. Never replay stale data.
         stream = id;
         block = active + 1;
@@ -196,13 +176,10 @@ void capture_poll(void) {
 #ifdef KOZA_SPECTRAL_NS
         ns_restart(block);
 #endif
-#ifdef KOZA_USB_CAPTURE_HW_RATE
         boundary = active;
-#endif
         primed = false;
         return;
     }
-#ifdef KOZA_USB_CAPTURE_HW_RATE
     // Sample once at each completed block, even when USB is backpressured.
     if (active != boundary && active >= block) {
         boundary = active;
@@ -217,7 +194,6 @@ void capture_poll(void) {
             return;
         }
     }
-#endif
     if (active <= block ||
         (!primed && (active - block < 2 || (active - block) * CAPTURE_MS < CAPTURE_TARGET)))
         return;
@@ -252,9 +228,6 @@ void capture_poll(void) {
     for (unsigned i = 0; i < CAPTURE_PACKET; i++)
         pcm[i] = mic_pcm(src[i], packet_gain);
     if (capture_active_block() != active) {
-#ifdef KOZA_USB_CAPTURE_STATS
-        ++capture_stats.retries;
-#endif
         return;
     }
     if (!capture_submit(pcm))
@@ -263,9 +236,6 @@ void capture_poll(void) {
         overrun_pending = false;
         restart(OVERRUN);
     }
-#ifdef KOZA_USB_CAPTURE_STATS
-    ++capture_stats.submitted;
-#endif
     primed = true;
     gate_ready = false;
     offset += CAPTURE_PACKET;

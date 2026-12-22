@@ -1,13 +1,12 @@
 #include "capture.h"
 #include "capture_pcm.h"
-#include "capture_stats.h"
 #include "rx_rate.h"
-#include "../check.h"
+#include "check.h"
 #include <stdio.h>
 
 static uint32_t slots[CAPTURE_SLOTS][CAPTURE_WORDS];
 static uint32_t session, active, packets, updates, step, last;
-static bool ready, fail;
+static bool ready, fail, race;
 
 uint32_t capture_session(void) {
     return session;
@@ -20,6 +19,8 @@ uint32_t capture_active_block(void) {
 }
 const volatile uint32_t *capture_slot(unsigned slot) {
     CHECK(slot < CAPTURE_SLOTS && slot != active % CAPTURE_SLOTS);
+    if (race) // the DMA moves on while the packet is read
+        ++active;
     return slots[slot];
 }
 bool capture_set_step(uint32_t value) {
@@ -41,7 +42,6 @@ bool capture_submit(const int16_t pcm[48]) {
 
 static void trial(unsigned hz) {
     ++session;
-    capture_stats_reset(session);
     packets = updates = last = 0;
     step = RX_NOMINAL_Q30;
     double words = 0;
@@ -56,12 +56,55 @@ static void trial(unsigned hz) {
             CHECK_EQ(packets, before + 1);
         words += (double)hz * (1u << 30) / step / 1000;
     }
-    CHECK(updates == active && !capture_stats.overruns && !capture_restarts());
+    CHECK(updates == active && !capture_restarts());
     CHECK(packets > 59850);
     if (hz != 46875)
         CHECK_EQ((hz > 46875), (step > RX_NOMINAL_Q30));
     printf("PASS hardware RX model %u Hz, %u packets, %u boundaries\n", hz, packets, updates);
 }
+// Polls until nothing more is sent; returns the packets sent.
+static unsigned drain(void) {
+    const unsigned before = packets;
+    for (unsigned i = 0; i < 4 * CAPTURE_WORDS / CAPTURE_PACKET + 4; ++i)
+        capture_poll();
+    return packets - before;
+}
+
+// Overrun, an invalid block and a packet read while the DMA moved on, as
+// capture_restarts reports them.
+static void edges(void) {
+    ++session;
+    packets = 0;
+    last = UINT32_MAX;
+    ready = true;
+    active = 0;
+    capture_poll(); // open: the partial block is skipped
+    active = 5;     // four complete blocks: the backlog target
+    CHECK_EQ(drain(), 4 * CAPTURE_WORDS / CAPTURE_PACKET);
+    // A whole ring behind: start over at the next block. The overrun counts
+    // once the same stream sends again.
+    active += CAPTURE_SLOTS;
+    capture_poll();
+    CHECK_EQ(capture_restarts(), 0);
+    active += 5;
+    CHECK_EQ(drain(), 4 * CAPTURE_WORDS / CAPTURE_PACKET);
+    CHECK_EQ(capture_restarts(), 1);
+    // The DMA moved on while the packet was read: nothing sent, sent next time.
+    ++active;
+    race = true;
+    capture_poll();
+    race = false;
+    CHECK_EQ(packets, 8 * CAPTURE_WORDS / CAPTURE_PACKET);
+    CHECK(drain() > 0);
+    CHECK_EQ(capture_restarts(), 1);
+    // A stopped chain ends the stream and counts once.
+    active = UINT32_MAX;
+    capture_poll();
+    capture_poll();
+    CHECK_EQ(capture_restarts(), 0x11);
+    puts("PASS overrun, invalid block and DMA race, as capture_restarts reports them");
+}
+
 int main(void) {
     for (unsigned i = 0; i < CAPTURE_SLOTS; ++i)
         for (unsigned j = 0; j < CAPTURE_WORDS; ++j)
@@ -72,6 +115,7 @@ int main(void) {
     trial(46848);
     trial(46875);
     trial(48000);
+    edges();
     ++session;
     active = 0;
     capture_poll();
@@ -80,4 +124,6 @@ int main(void) {
     unsigned before = packets;
     capture_poll();
     CHECK(before == packets && step == RX_NOMINAL_Q30);
+    CHECK_EQ(capture_restarts(), 0x111); // the failed rate update
+    puts("PASS a failed rate update stops the stream");
 }

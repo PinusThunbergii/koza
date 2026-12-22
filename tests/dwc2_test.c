@@ -1,6 +1,6 @@
 // White-box checks of the pinned DCD. One simulated controller, no USB access.
 // The firmware replaces the DCD FIFO allocator (koza_duplex_fifo_init in duplex.c).
-#include "../check.h"
+#include "check.h"
 #include <stdio.h>
 #include "dwc2_common.c"
 #include "dcd_dwc2.c"

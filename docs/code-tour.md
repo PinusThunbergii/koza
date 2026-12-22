@@ -149,9 +149,4 @@ what the module promises. Start with the small ones: `gesture`, `mic_key`,
 ## What to skip on first reading
 
 - `platform/bes3005/usb/ep0_status.inc` and the TinyUSB edits in `third_party/tinyusb-patches/`
-  — DWC2 driver patches, needed only for low-level USB work;
-- `KOZA_HEADSET_LATENCY`, `KOZA_HEADSET_AB`, `KOZA_HEADSET_MEMTEST`,
-  `KOZA_INLINE_NO_MUTE`, `KOZA_HEADSET_PEEK` — diagnostic builds for the
-  bench;
-- `KOZA_USB_CAPTURE_STATS` and `capture_stats.c` — counters only for host
-  tests.
+  — DWC2 driver patches, needed only for low-level USB work.

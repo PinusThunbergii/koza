@@ -44,7 +44,7 @@ def build(*flags, session=1500, spectral=False):
         subprocess.run(["arm-none-eabi-gcc", "-std=c17", "-Os", "-mcpu=cortex-m4", "-mthumb",
                         *fpu, "-ffreestanding", "-nostdlib", "-Wall", "-Wextra",
                         "-Werror", "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections",
-                        "-DKOZA_USB_CAPTURE_HW_RATE", f"-DKOZA_SESSION_MS={session}u", f"-I{usb}",
+                        f"-DKOZA_SESSION_MS={session}u", f"-I{usb}",
                         analog.UNIT_CRC, *flags,
                         "-Iboards/kz-t1", "-Icore", f"-T{script}",
                         "app/main.c", "app/standalone.c",

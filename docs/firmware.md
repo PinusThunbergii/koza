@@ -166,7 +166,7 @@ Mic → bias and gain (analog) → ADC → hum filter (IIR_A) → RX resampler �
   ADC digital gain is register 0x84, 4096 = 0 dB (in the stock firmware
   table 409 is −20 dB; the engine simulation starts with it). No analog gain control was found: the PGA fields from the
   SDK do not change the recording on this chip ([codec-interface.md](codec-interface.md), section 9).
-- **DMA.** A chain of 8 nodes, one per slot of length `KOZA_CAPTURE_MS`
+- **DMA.** A chain of 8 nodes, one per slot of length `CAPTURE_MS`
   (5 ms; before Dec 20 it was 40 ms); the engine keeps 6 nodes ahead. Words
   are 32-bit; the ADC sample is the low 20 bits.
 - **Headroom and latency.** Only completed blocks go to USB. Reading
