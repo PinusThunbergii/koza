@@ -1,6 +1,6 @@
 # Development
 
-On Linux x86-64 install Git, Python 3 (with venv), curl, tar, CMake 3.22+, Ninja, Clang with ASan/UBSan, clang-format, clang-tidy, ARM GCC, ARM binutils, ARM newlib (headers and libraries) and the ALSA development package (libasound2-dev on Ubuntu). Run `./tools/check.sh` from the checkout. The first run downloads the pinned TinyUSB release and the Unicorn emulator for the simulations, and checks the TinyUSB SHA-256.
+On Linux x86-64 install Git, Python 3 (with venv), curl, tar, CMake 3.22+, Ninja, Clang with ASan/UBSan, clang-format, clang-tidy, ARM GCC, ARM binutils, ARM newlib (headers and libraries) and the ALSA development package (libasound2-dev on Ubuntu). Clone with `git clone --recursive` (or run `git submodule update --init` in an existing checkout): TinyUSB 0.21.0 is the submodule `third_party/tinyusb`. Koza's changes to it are the patches in `third_party/tinyusb-patches/`, which `cmake/tinyusb.cmake` applies to a copy in the build tree; the submodule stays clean. Run `./tools/check.sh` from the checkout. The first run installs the Unicorn emulator for the simulations.
 
 `tools/check.sh` runs three parts, in order:
 

@@ -2,7 +2,7 @@
 #define KOZA_DWC2_BES3005_H
 
 // The T1 USB controller for TinyUSB's DWC2 driver, included by its
-// dwc2_common.h (tools/tinyusb.sh). Identity and FIFO depth as read on T1.
+// dwc2_common.h (third_party/tinyusb-patches/0001). Identity and FIFO depth as read on T1.
 #define DWC2_EP_MAX TUP_DCD_ENDPOINT_MAX
 void koza_duplex_fifo_init(void);
 #ifdef KOZA_USB_HOST_TEST

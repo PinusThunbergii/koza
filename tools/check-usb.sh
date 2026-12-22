@@ -5,8 +5,10 @@ cd "$(dirname "$0")/.."
 out=build/usb
 mkdir -p "$out"
 clang-format --dry-run --Werror platform/bes3005/usb/*.h tests/usb/*.c
-# The pinned TinyUSB release, checked and patched once by tools/tinyusb.sh.
-tinyusb=$(bash tools/tinyusb.sh)
+# Configure the ARM build first: it prepares the patched TinyUSB copy from
+# the submodule (cmake/tinyusb.cmake) that the checks below compile too.
+cmake -G Ninja -S . -B build/headset -DCMAKE_TOOLCHAIN_FILE="$PWD/cmake/arm.cmake" > /dev/null
+tinyusb=build/headset/tinyusb
 src=$tinyusb/src
 dwc=$src/portable/synopsys/dwc2
 work=$(mktemp -d "$out/obj.XXXXXXXX")
@@ -23,7 +25,8 @@ done
 arm-none-eabi-ld -r "${objects[@]}" -o "$out/tinyusb.o"
 arm-none-eabi-nm -u "$out/tinyusb.o" > "$out/unresolved.txt"
 arm-none-eabi-nm --defined-only "$out/tinyusb.o" > "$out/defined.txt"
-for symbol in tud_rhport_init dcd_init dcd_int_handler dcd_edpt_iso_alloc audiod_open hidd_open; do
+# dcd_init and dcd_edpt_iso_alloc are Koza's (port.c, duplex.c), renamed away here.
+for symbol in tud_rhport_init dcd_int_handler dcd_edpt_open dcd_edpt0_status_complete audiod_open hidd_open; do
     grep -Eq " T $symbol$" "$out/defined.txt" || { echo "Missing $symbol" >&2; exit 1; }
 done
 arm-none-eabi-size "$out/tinyusb.o" | tee "$out/size.txt"
@@ -51,10 +54,8 @@ clang-format --dry-run --Werror "$board"/{duplex,audio_clock,speaker,headset,por
 
 # koza-headset: USB duplex through the codec engine, output gate closed (M1).
 # The bench loads it with a guard at MEM_IMAGE; see platform/bes3005/memory_map.h.
-# Built by CMake (target headset_images) from the TinyUSB copy that
-# tools/tinyusb.sh prepares; the images are copied to build/usb for the bench.
-cmake -G Ninja -S . -B build/headset -DCMAKE_TOOLCHAIN_FILE="$PWD/cmake/arm.cmake" \
-    -DKOZA_TINYUSB_DIR="$tinyusb" > /dev/null
+# Built by CMake (target headset_images); the images are copied to
+# build/usb for the bench.
 cmake --build build/headset --target headset_images
 for name in headset headset_out headset_out_dry headset_long_dry headset_soak_dry headset_music \
     headset_memtest_dry headset_peek_dry headset_peek headset_latency \

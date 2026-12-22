@@ -12,7 +12,8 @@ clang-format --dry-run --Werror "${files[@]}"
 for target in host arm; do
     opts=(-DCMAKE_C_COMPILER=clang)
     if [[ $target == arm ]]; then
-        opts=(-DCMAKE_TOOLCHAIN_FILE="$root/cmake/arm.cmake")
+        # The headset images are built by check-usb.sh.
+        opts=(-DCMAKE_TOOLCHAIN_FILE="$root/cmake/arm.cmake" -DKOZA_HEADSET=OFF)
     fi
     dir="$out/$target"
     cmake -G Ninja -S . -B "$dir" -DCMAKE_BUILD_TYPE=Debug "${opts[@]}"

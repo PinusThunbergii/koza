@@ -253,7 +253,7 @@ Mic → bias and gain (analog) → ADC → hum filter (IIR_A) → RX resampler �
   the previous report has not been taken yet, sending waits for the next loop pass.
 - **FIFO.** Endpoint 0x82 uses FIFO TX2 from the fixed
   layout (32 words). A normal endpoint open in TinyUSB
-  would reallocate the FIFO, so `tools/tinyusb.sh` renames
+  would redistribute the FIFO, so the patch `third_party/tinyusb-patches/0002` renames
   it. In its place `dcd_edpt_open` from `ep0_status.inc` runs: it
   opens only 0x82 and only with the expected layout.
 - **The equalizer preset** is HID feature report 2: one byte, 0–2.
@@ -509,7 +509,7 @@ Other RAM builds do not touch flash.
 ## Builds
 
 CMake builds all images, target `headset_images`. It is run by
-`tools/check-usb.sh`; `tools/tinyusb.sh` prepares TinyUSB 0.21.0.
+`tools/check-usb.sh`; TinyUSB 0.21.0 is the submodule `third_party/tinyusb`, the patches are applied by `cmake/tinyusb.cmake`.
 
 | Image | What it does |
 |---|---|

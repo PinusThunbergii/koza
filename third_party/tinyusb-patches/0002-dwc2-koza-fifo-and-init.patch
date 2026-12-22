@@ -1,0 +1,29 @@
+--- a/src/portable/synopsys/dwc2/dcd_dwc2.c
++++ b/src/portable/synopsys/dwc2/dcd_dwc2.c
+@@ -267,6 +267,15 @@
+   (void) dfifo_alloc(rhport, 0x80, CFG_TUD_ENDPOINT0_SIZE, false);
+ }
+ 
++#ifdef KOZA_BES3005
++// Koza on T1 (platform/bes3005/usb): a fixed FIFO layout on every reset, and
++// its own dcd_init (warm or cold start), endpoint open and ISO allocation.
++#define dfifo_device_init(rhport) koza_duplex_fifo_init()
++#define dcd_init koza_unused_dcd_init
++#define dcd_edpt_open koza_unused_dcd_edpt_open
++#define dcd_edpt_iso_alloc koza_unused_dcd_edpt_iso_alloc
++#endif
++
+ 
+ //--------------------------------------------------------------------
+ // Endpoint
+@@ -1286,3 +1295,10 @@
+ #endif
+ 
+ #endif
++
++#ifdef KOZA_BES3005
++#undef dcd_init
++#undef dcd_edpt_open
++#undef dcd_edpt_iso_alloc
++#include "ep0_status.inc" // Koza's EP0 status and endpoint open
++#endif
