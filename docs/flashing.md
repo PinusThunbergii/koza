@@ -28,7 +28,8 @@ flowchart LR
 ```
 
 - **`update`.** The running Koza writes the new image to the slot that does not hold the
-  newest image. Audio is not interrupted. Then the T1 restarts and
+  new image. Audio is not interrupted: each operation takes several
+  main loop steps, the erased-sector check goes 16 words per pass. Then the T1 restarts and
   the switch starts the new image. Koza started from flash can write
   only the image slots.
 - **`install`.** The tool asks the running firmware to restart the chip into the
@@ -90,6 +91,19 @@ The frame and checksum are described in the public bestool notes
 its own stack, disables interrupts and the loader's SysTick and starts the session. When
 the session ends, the chip restarts.
 
+## Restart
+
+RESTART and LOADER end the session like a regular request: first audio,
+the codec and the pins are turned off, then the chip is reset. The first version reset the chip
+on the fly, and the next start failed in the analog part. While update commands
+are coming in, Koza keeps USB up, even if audio did not come up.
+
+After a Koza session, the mic power in the PMU stays off
+(0x29 = 0x0014, 0x2a = 0x0000). Only a start of the stock firmware can bring back
+0x016e/0x0164. So at start `t1_analog_begin` accepts both
+states. Before, the stock firmware always started between Koza sessions or
+power was cycled, and the problem did not show up.
+
 ## Tested on the T1
 
 - Dec 22: `flash.py ram` from Koza without report 7, nothing written:
@@ -98,3 +112,19 @@ the session ends, the chip restarts.
   - `koza_ram` loaded and ran cleanly (0 errors, 0 underruns);
   - flash read through report 7: slot 0 holds a version 1 image, intact;
     slot 1 is empty; the switch differs from `build/switch.bin`; marker BBBB.
+- Dec 22, with consent:
+  - `install`: switch `31a9f7ffc849` written to 0x2e000 and read
+    back.
+  - The first image write attempts were cut off:
+    - checking the erased sector in one pass (4 KB bypassing the cache) stopped
+      the audio DMA chains;
+    - `koza_ram`, started after a Koza → loader transition, did not bring up
+      the analog part (errors 31 and 32) and restarted the chip after 2.5 s.
+
+    Both places are fixed, see "Restart".
+  - `install`: image `348c347c9489` with number 2 to slot 0, then
+    restart. Koza from slot 0 started on its own: 0 errors, saved
+    settings in place.
+  - `update` from this Koza: the same image with number 3 to slot 1, then
+    restart. Slot 1 started, cleanly.
+  - `ram` from Koza in flash: `koza_ram` through the loader, audio plays, 0 errors.

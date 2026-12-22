@@ -45,7 +45,10 @@ static void serve(uint32_t until_ms, bool audio) {
     const uint32_t began = port_ms(), gate_at = began + GATE_MS;
     bool open = false;
     // The leave request ends the session, not the report window after it.
-    while (port_ms() < until_ms && !(audio && headset_leaving())) {
+    // A flash update keeps the session up while it runs, and its reset
+    // request ends it.
+    while ((port_ms() < until_ms || update_holding()) && !(audio && headset_leaving()) &&
+           !update_reset_asked()) {
         standalone_tick(began, audio);
         port_task();
         update_poll();
@@ -133,6 +136,8 @@ __attribute__((noinline)) static void session(void) {
         (void)t1_restore(ports);
     }
     koza_report.done = HEADSET_DONE;
+    if (update_reset_asked())
+        update_reset();
     if (usb)
         report();
     port_end();

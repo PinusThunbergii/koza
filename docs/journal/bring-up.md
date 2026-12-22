@@ -656,3 +656,31 @@ written yet (flash still holds `044d220c701f`).
 
 Open: whether feedback in transparency can cause capture overruns during a
 recording; the run above cannot tell.
+
+## Flash updates from Koza and tools/flash.py — 2026-12-22
+
+`tools/flash.py` ([flashing.md](../flashing.md)) writes flash through Koza's
+HID report 7. Two image slots (0x51000, 0x66000); the switch starts the
+newest good one. T1 on the table, silent; flash writes with consent.
+
+- `ram` (no writes): old Koza → stock → `FW_UPDATE` → download loader →
+  `koza_ram` at 0x200063f4 with `koza_loader_entry`; it ran clean and read
+  the flash through report 7.
+- `install`: the switch (31a9f7ffc849) written and read back. The image
+  erase then broke the session twice:
+  1. the erase check read the whole 4 KB sector uncached in one loop pass;
+     DMA channel 1 ran to its terminal count (fault 62). Now 16 words a pass;
+     eight erases in a row then took 45 ms each with the audio running;
+  2. `koza_ram` started after Koza itself asked for the loader failed its
+     analog start (31 with the chip reset mid-session, then 32 after a clean
+     teardown), so its session ended after the 2.5 s report window, in the
+     middle of the writes. Restart and loader requests now end the session
+     first; a session stays up while update commands arrive; the start
+     accepts the microphone supply a Koza session left off (0x0014/0x0000).
+     The flash Koza started by the restart failed the same way (trail:
+     analog 32, cold analog skipped) before this fix.
+- With the fixes: `install` wrote 348c347c9489 as sequence 2 into slot 0;
+  the warm restart started slot 0 clean, settings kept. `update` from that
+  Koza wrote sequence 3 into slot 1; the restart started slot 1 clean.
+  `ram` from the flash Koza then ran `koza_ram` with audio, faults 0.
+

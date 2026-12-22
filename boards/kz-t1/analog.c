@@ -102,6 +102,18 @@ static bool pmu(bool on) {
     return false;
 }
 
+// The microphone supply before a start: as the stock firmware leaves it
+// (0x016e, 0x0164), or as a previous Koza session switched it off (0x0014,
+// 0x0000, the stock firmware's own off words); only a stock start brings the
+// first pair back, and a reset after a Koza session keeps the second
+// (docs/codec-interface.md, PMU 0x29 and 0x2a).
+static bool pmu_idle(void) {
+    uint16_t bias, ldo;
+    if (!ispi_read(PMU_BIAS, &bias) || !ispi_read(PMU_LDO, &ldo))
+        return false;
+    return (bias == 0x016e && ldo == 0x0164) || (bias == 0x0014 && ldo == 0x0000);
+}
+
 static bool loader_state(void) {
     if (!select_page(0))
         return false;
@@ -230,7 +242,7 @@ bool t1_analog_begin(bool output) {
         fail(30);
     else if (!loader_state() || !quiet())
         fail(31);
-    else if (!ispi_select(ISPI_PMU) || !expect(PMU_BIAS, 0x016e) || !expect(PMU_LDO, 0x0164))
+    else if (!ispi_select(ISPI_PMU) || !pmu_idle())
         fail(32);
     else if ((powered = true, !pmu(true)))
         fail(33);

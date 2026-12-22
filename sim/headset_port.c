@@ -109,3 +109,13 @@ void update_poll(void) {
 bool update_active(void) {
     return false;
 }
+bool update_holding(void) {
+    return false;
+}
+bool update_reset_asked(void) {
+    return false;
+}
+void update_reset(void) {
+    for (;;) {
+    }
+}

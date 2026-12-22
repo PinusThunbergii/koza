@@ -14,17 +14,42 @@ enum { BOOT_AREAS = 1, FLAGS = 1 };
 #endif
 // A 4 KB erase takes tens of milliseconds, a 16-byte program well under one.
 // The reset waits for the status stage of the control transfer that asked.
-enum { ERASE_MS = 1000, PROGRAM_MS = 50, RESET_MS = 50, FORCE_USB_DOWNLOAD = 1u << 7 };
+// Reads go through the uncached alias, a few microseconds a word: checking a
+// whole erased sector in one loop pass stopped the audio DMA chains on T1, so
+// it is checked VERIFY_WORDS at a time.
+enum {
+    ERASE_MS = 1000,
+    PROGRAM_MS = 50,
+    RESET_MS = 50,
+    VERIFY_WORDS = 16,
+    FORCE_USB_DOWNLOAD = 1u << 7
+};
 
 static struct {
-    uint8_t state, tag, command, error, count, done;
+    uint8_t state, tag, command, error, count, done, reset;
     bool started, active;
-    uint32_t offset, since;
+    uint16_t checked; // erased words read back so far
+    uint32_t offset, since, last;
     uint32_t data[UPDATE_DATA_BYTES / 4];
 } u;
 
 bool update_active(void) {
     return u.active;
+}
+
+bool update_holding(void) {
+    return u.active && port_ms() - u.last < UPDATE_HOLD_MS;
+}
+
+bool update_reset_asked(void) {
+    return u.reset != 0;
+}
+
+void update_reset(void) {
+    port_connect(false);
+    if (u.reset == UPDATE_LOADER)
+        boot_mode_change(FORCE_USB_DOWNLOAD, 0);
+    chip_reset();
 }
 
 static uint32_t word_at(const uint8_t *p) {
@@ -74,8 +99,9 @@ void update_set(const uint8_t *buf, uint16_t length) {
     u.offset = word_at(buf + 2);
     u.count = buf[6];
     u.done = 0;
+    u.checked = 0;
     u.started = false;
-    u.since = port_ms();
+    u.since = u.last = port_ms();
     memcpy(u.data, buf + UPDATE_DATA, UPDATE_DATA_BYTES);
     u.state = UPDATE_BUSY;
     if (!arguments())
@@ -114,12 +140,18 @@ static void erase_step(uint32_t now) {
             finish(UPDATE_REFUSED);
         return;
     }
-    if (flash_busy()) {
+    if (u.checked == 0 && flash_busy()) {
         if (now - u.since > ERASE_MS)
             finish(UPDATE_TIMEOUT);
         return;
     }
-    finish(same(u.offset, 0, FLASH_SECTOR / 4) ? UPDATE_OK : UPDATE_MISMATCH);
+    if (!same(u.offset + 4u * u.checked, 0, VERIFY_WORDS)) {
+        finish(UPDATE_MISMATCH);
+        return;
+    }
+    u.checked = (uint16_t)(u.checked + VERIFY_WORDS);
+    if (u.checked >= FLASH_SECTOR / 4)
+        finish(UPDATE_OK);
 }
 
 static void program_step(uint32_t now) {
@@ -170,12 +202,12 @@ void update_poll(void) {
     }
     case UPDATE_RESTART:
     case UPDATE_LOADER:
+        // Let the status stage of the request finish, then end the session.
         if (now - u.since < RESET_MS)
             return;
-        port_connect(false);
-        if (u.command == UPDATE_LOADER)
-            boot_mode_change(FORCE_USB_DOWNLOAD, 0);
-        chip_reset();
+        u.reset = u.command;
+        finish(UPDATE_OK);
+        return;
     default:
         finish(UPDATE_BAD_ARGUMENT);
     }

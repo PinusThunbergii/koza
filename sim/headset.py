@@ -175,6 +175,16 @@ def main():
     board.baseline()
     print("PASS headset reports an analog start fault (32) and leaves the codec idle")
 
+    # A start right after a Koza session, with no stock start between (a
+    # restart after a flash update): the microphone supply is still off.
+    board = Board(build())
+    board.analog.pmu = {0x29: 0x0014, 0x2a: 0x0000}
+    board.session()
+    report = [board.word("koza_report", i) for i in range(20)]
+    assert report[1:4] == [0, 0, 0] and report[19] == DONE, report
+    assert board.word("sim_blocks") > 0
+    print("PASS headset starts with the microphone supply a previous session switched off")
+
     # DMA stops moving mid-session: the engine faults, the session ends early.
     board = Board(build())
     board.halt_after = 500
