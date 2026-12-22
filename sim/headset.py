@@ -40,6 +40,7 @@ def build(*flags, session=1500, spectral=False):
                         "-DKOZA_USB_CAPTURE_HW_RATE", f"-DKOZA_SESSION_MS={session}u", f"-I{usb}",
                         analog.UNIT_CRC, *flags,
                         "-Iboards/kz-t1", "-Icore", f"-T{usb}/headset.ld",
+                        "app/main.c", "app/standalone.c",
                         f"{usb}/headset.c", f"{usb}/capture_pcm.c", "sim/headset_port.c",
                         "platform/bes3005/engine.c", "platform/bes3005/ispi.c",
                         "boards/kz-t1/analog.c", "boards/kz-t1/dre.c",

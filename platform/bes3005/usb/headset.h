@@ -21,6 +21,24 @@ struct headset_report {
     uint32_t done;  // written last
 };
 extern struct headset_report koza_report;
+
+// The output build (KOZA_HEADSET_OUTPUT) opens the analog output gate.
+#ifdef KOZA_HEADSET_OUTPUT
+enum { HEADSET_OUTPUT = 1 };
+#else
+enum { HEADSET_OUTPUT = 0 };
+#endif
+// Called by the session (app/main.c), in this order. headset_begin: the
+// capture path, the noise mode, the stored settings and the start level
+// (pads: the key and LED pads are ours). headset_engine_config: the codec
+// engine's start values. Every loop while audio runs: headset_inline_keys
+// before capture_poll, then headset_controls with the ms since audio started.
+// headset_leaving: the host asked a standalone session to end.
+void headset_begin(bool pads);
+struct engine_config headset_engine_config(void);
+void headset_inline_keys(void);
+void headset_controls(uint32_t since_start);
+bool headset_leaving(void);
 // Playback volume from the USB feature unit: linear gain, 32768 = full
 // volume, 0 = muted. Applied to the DAC digital gain below a fixed ceiling.
 void headset_volume(uint32_t q15);

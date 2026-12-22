@@ -82,7 +82,7 @@ if(CMAKE_CROSSCOMPILING AND KOZA_TINYUSB_DIR)
     set(headset_script ${CMAKE_CURRENT_SOURCE_DIR}/${usb}/headset.ld)
     add_custom_target(headset_images)
     function(headset_image name session)
-        add_executable(${name}.elf ${usb}/headset.c ${usb}/port.c ${usb}/duplex.c
+        add_executable(${name}.elf app/main.c app/standalone.c ${usb}/headset.c ${usb}/port.c ${usb}/duplex.c
             ${usb}/capture_pcm.c ${usb}/speaker.c ${usb}/audio_clock.c
             core/volume.c core/button.c core/gesture.c core/equalizer.c core/mic_filter.c
             core/settings.c core/flash_image.c core/mic_key.c core/sidetone_guard.c core/noise_gate.c

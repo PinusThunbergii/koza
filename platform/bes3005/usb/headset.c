@@ -1,9 +1,9 @@
-// koza-headset: USB audio in both directions through the codec duplex engine.
+// koza-headset controls: the transparency level, the T1 key and the in-line
+// key, media keys, the hum filter and noise mode, stored settings, and the
+// counters the host reads. The session around them is app/main.c.
 // Without KOZA_HEADSET_OUTPUT the analog output gate stays closed (M1). With
-// it, this unit's DRE words are applied, the gate opens once the engine has
-// run cleanly for GATE_MS, and the codec sidetone is on (M2).
-// T1 warm handoff only. The caller supplies a stack below 0x2000a000 and an
-// independent reset deadline longer than KOZA_SESSION_MS plus 3 s of reporting.
+// it, this unit's DRE words are applied, the gate opens (app/main.c), and the
+// codec sidetone is on (M2).
 #include "../engine.h"
 #include "../ispi.h"
 #include "analog.h"
@@ -26,19 +26,8 @@
 #include "equalizer.h"
 #include "settings.h"
 #endif
-#ifdef KOZA_STANDALONE
-#include "../boot/boot.h"
-#include "../boot/cold.h"
-#endif
 
-#ifndef KOZA_SESSION_MS
-#define KOZA_SESSION_MS 20000u
-#endif
-#ifdef KOZA_HEADSET_OUTPUT
-enum { OUTPUT = 1 };
-#else
-enum { OUTPUT = 0 };
-#endif
+enum { OUTPUT = HEADSET_OUTPUT };
 #ifdef KOZA_HEADSET_LATENCY
 enum { LATENCY = 1 }; // louder playback for an acoustic measurement on the table
 #else
@@ -49,11 +38,6 @@ enum { MUTED_START = 1 }; // the schedule sets the sidetone
 #else
 enum { MUTED_START = 0 };
 #endif
-// A dry run sets KOZA_GATE_MS beyond the session so the gate never opens.
-#ifndef KOZA_GATE_MS
-#define KOZA_GATE_MS 200u
-#endif
-enum { REPORT_MS = 2500, GATE_MS = KOZA_GATE_MS };
 
 struct headset_report koza_report;
 
@@ -138,8 +122,6 @@ enum { LEVELS = sizeof transparency / sizeof transparency[0], START_LEVEL = 2, N
 _Static_assert((unsigned)LEVELS == (unsigned)HEADSET_LEVELS, "transparency levels");
 static uint8_t level_request = NO_PADS;   // from the host, NO_PADS if none
 static uint8_t start_level = START_LEVEL; // the stored level in a build with settings
-static const struct t1_ports ports = {(volatile uint32_t *)0x40001000u,
-                                      (volatile uint32_t *)0x4000d000u};
 static struct button key;
 static struct gesture_state gestures = {.long_hold = true};
 // Media keys: a double press is Play/Pause, a hold is Next Track. Each sends
@@ -184,11 +166,9 @@ static void set_level(uint32_t level) {
     }
 }
 
-#ifdef KOZA_STANDALONE
-// Level HEADSET_LEAVE ends the session: the chip resets into the stock
-// firmware, so the bench reaches its loader without a replug.
+// Level HEADSET_LEAVE ends a standalone session: the chip resets into the
+// stock firmware, so the bench reaches its loader without a replug.
 static volatile bool leave;
-#endif
 void headset_set_transparency(uint32_t level) {
     if (level < LEVELS)
         level_request = (uint8_t)level;
@@ -196,6 +176,9 @@ void headset_set_transparency(uint32_t level) {
     if (level == HEADSET_LEAVE)
         leave = true;
 #endif
+}
+bool headset_leaving(void) {
+    return leave;
 }
 
 uint32_t headset_transparency(void) {
@@ -273,8 +256,7 @@ static enum save_step save_step;
 static uint32_t changed_ms, step_ms;
 static bool loaded, usable;
 
-// Kept out of koza_usb_main, whose code must fit the start region.
-__attribute__((noinline)) static void settings_load(void) {
+static void settings_load(void) {
     uint32_t mode, timing;
     usable = flash_usable(&mode, &timing);
     wanted = (struct settings){START_LEVEL, EQ_FLAT, KOZA_HUM_FILTER, KOZA_NOISE_MODE};
@@ -307,7 +289,7 @@ static void failed(void) {
     save_step = ++fails >= FAILS_MAX ? SAVE_OFF : SAVE_IDLE;
 }
 
-__attribute__((noinline)) static void settings_poll(void) {
+static void settings_poll(void) {
     const uint32_t now = port_ms();
     const struct settings current = {wanted.level, (uint8_t)headset_eq(), wanted.hum, wanted.noise};
     if (!settings_equal(&current, &seen)) {
@@ -387,7 +369,7 @@ static void inline_scan(const volatile uint32_t *words, unsigned from, unsigned 
     }
 }
 
-__attribute__((noinline)) static void inline_keys(void) {
+void headset_inline_keys(void) {
     const uint32_t active = capture_active_block();
     if (active == UINT32_MAX)
         return;
@@ -451,8 +433,7 @@ __attribute__((noinline)) static void inline_keys(void) {
     }
 }
 
-// Out of line: the start region holds koza_usb_main and what it inlines.
-__attribute__((noinline)) static void keys(void) {
+static void keys(void) {
     if (koza_report.level == NO_PADS || MUTED_START)
         return;
     const uint32_t now = port_ms();
@@ -491,7 +472,7 @@ __attribute__((noinline)) static void keys(void) {
     set_level((koza_report.level + 1) % LEVELS);
 }
 
-static struct engine_config config(void) {
+struct engine_config headset_engine_config(void) {
     return (struct engine_config){.adc_cfg = MUTED_START ? 0x10ff
                                              : OUTPUT    ? transparency[start_level]
                                                          : 0x187f,
@@ -563,230 +544,7 @@ static void schedule(uint32_t since_start) {
 }
 #endif
 
-#ifdef KOZA_STANDALONE
-// Started by the flash switch: keep its watchdog fed, and once the host has
-// configured the device and the engine has run cleanly for HEALTHY_MS, clear
-// the attempt bit so the next power-up starts Koza again. Not healthy by
-// HEALTHY_BY_MS, for example because USB never came up after a cold start,
-// stop feeding: the watchdog reset then starts the stock firmware.
-enum { HEALTHY_MS = 3000, HEALTHY_BY_MS = 10000 };
-static void standalone(uint32_t began, bool audio) {
-    static bool healthy;
-    if (!healthy && audio && !engine_status() && port_mounted() &&
-        port_ms() - began >= HEALTHY_MS) {
-        boot_mode_change(0, BOOT_ATTEMPT);
-        healthy = true;
-    }
-    if (healthy || port_ms() < HEALTHY_BY_MS)
-        watchdog_feed();
-}
-#else
-static void standalone(uint32_t began, bool audio) {
-    (void)began;
-    (void)audio;
-}
-#endif
-
-#ifdef KOZA_STANDALONE
-// Diagnostic trail for starts without the bench: the stage reached, then at
-// the end the whole report, in RAM that the next start leaves alone (the
-// stock firmware keeps 0x20026400-0x20026f1f on T1); the bench reads it from its loader.
-#define TRAIL ((volatile uint32_t *)0x20026c00u) // 169 words, below the switch trail at 0x20026f00
-enum { TRAIL_MAGIC = 0x4b5a4b31u };              // "1KZK"
-static void stage(uint32_t n) {
-    TRAIL[0] = TRAIL_MAGIC;
-    TRAIL[1] = n;
-}
-static void trail_report(void) {
-    const volatile uint32_t *r = (const volatile uint32_t *)&koza_report;
-    for (unsigned i = 0; i < sizeof koza_report / 4; i++)
-        TRAIL[2 + i] = r[i];
-}
-// At entry, to compare the state the update loader leaves with the bench
-// loader's: the ISPI controller, then through it the USB PHY, the PMU and both
-// analog pages (16-bit words packed in pairs), the USB core and the CMU.
-static uint32_t probe_failed;
-static uint16_t probe_read(uint8_t reg) {
-    uint16_t v = 0;
-    if (!ispi_read(reg, &v))
-        probe_failed++;
-    return v;
-}
-static unsigned probe_regs(unsigned at, enum ispi_device device, uint8_t first, unsigned count) {
-    if (!ispi_select(device))
-        probe_failed += 0x10000u;
-    for (unsigned i = 0; i < count; i += 2) {
-        const uint32_t lo = probe_read((uint8_t)(first + i));
-        TRAIL[at++] = lo | (uint32_t)probe_read((uint8_t)(first + i + 1)) << 16;
-    }
-    return at;
-}
-__attribute__((noinline)) static void snapshot(void) {
-    static const uint8_t raw[] = {0, 1, 3, 4, 5, 6, 7, 9};
-    for (unsigned i = 0; i < sizeof raw; i++)
-        TRAIL[22 + i] = ispi_raw(raw[i]);
-    probe_failed = ispi_setup() ? 0 : 0x1000000u;
-    unsigned at = probe_regs(33, ISPI_PHY, 0x00, 36);
-    at = probe_regs(at, ISPI_PMU, 0x00, 64);
-    if (!ispi_select(ISPI_ANALOG) || !ispi_write(0x60, 0xa000))
-        probe_failed += 0x100000u;
-    at = probe_regs(at, ISPI_ANALOG, 0x61, 48);
-    if (!ispi_write(0x60, 0xa010))
-        probe_failed += 0x100000u;
-    at = probe_regs(at, ISPI_ANALOG, 0x61, 48);
-    if (!ispi_write(0x60, 0xa000) || !ispi_select(ISPI_PHY))
-        probe_failed += 0x100000u;
-    static const uint16_t usb[] = {0x000, 0x008, 0x00c, 0x010, 0x040, 0x044,
-                                   0x048, 0x04c, 0x800, 0x804, 0x808, 0xe00};
-    for (unsigned i = 0; i < sizeof usb / sizeof usb[0]; i++)
-        TRAIL[at++] = *(volatile const uint32_t *)(0x40180000u + usb[i]);
-    for (unsigned i = 0x58 / 4; i <= 0xac / 4; i++)
-        TRAIL[at++] = *(volatile const uint32_t *)(0x40000000u + 4 * i);
-    TRAIL[32] = probe_failed;
-    TRAIL[30] = timer0_sample();
-    TRAIL[31] = timer0_sample();
-}
-// Outside the entry function: the start area of the image is full. Word 165
-// of the trail: bit 0 the clocks were set up, bit 1 the PHY is ok, bit 2 the
-// analog words were written; words 166-168 the PMU, page 1 and page 0 words
-// that read back wrong.
-__attribute__((noinline)) static void cold_start(void) {
-    snapshot();
-    const bool clocks = cold_clocks();
-    const bool phy = cold_phy();
-    uint32_t bad[3];
-    const bool analog = cold_analog(bad);
-    TRAIL[165] = (uint32_t)clocks | (uint32_t)phy << 1 | (uint32_t)analog << 2;
-    for (unsigned i = 0; i < 3; i++)
-        TRAIL[166 + i] = bad[i];
-}
-#else
-static void stage(uint32_t n) {
-    (void)n;
-}
-#endif
-
-static void serve(uint32_t until_ms, bool audio) {
-    const uint32_t began = port_ms(), gate_at = began + GATE_MS;
-    bool open = false;
-    while (port_ms() < until_ms) {
-#ifdef KOZA_STANDALONE
-        if (leave)
-            break;
-#endif
-        standalone(began, audio);
-        port_task();
-        if (audio) {
-            engine_poll();
-            inline_keys(); // before capture_poll, so that its mute covers the press
-            capture_poll();
-            if (engine_status()) {
-                (void)t1_gate(false);
-                return;
-            }
-            if (OUTPUT && !open && port_ms() >= gate_at && !(open = t1_gate(true)))
-                return;
-#ifdef KOZA_HEADSET_SCHEDULE
-            // Timed from the start of audio, so a dry run steps too.
-            schedule(port_ms() - began);
-#endif
-            filter();
-            keys();
-            media();
-#ifdef KOZA_SETTINGS
-            settings_poll();
-#endif
-        }
-        ++koza_report.loops;
-    }
-}
-
-static void wait_ms(uint32_t ms) {
-    const uint32_t end = port_ms() + ms;
-    while (port_ms() < end) {
-        standalone(0, false);
-    }
-}
-
-static bool run(void) {
-    // USB first: dcd_init keeps the bus detached for 250 ms, longer than the
-    // TX chain runs unattended. The host enumerates only after the engine runs.
-    if (!port_start()) {
-        koza_report.usb = 1;
-        return false;
-    }
-    stage(3);
-    // The speaker control's start value (unmuted, 0 dB), for hosts that never
-    // set it, such as Android. Declared here: speaker.h needs TinyUSB.
-    void speaker_apply(void);
-    speaker_apply();
-    const struct engine_config start = config();
-    const bool analog = t1_analog_begin(OUTPUT);
-    stage(analog ? 4 : 0x14);
-    const bool audio = analog && engine_start(&start);
-    stage(audio ? 5 : 0x15);
-    // On a failed start, stay connected long enough for the host to read the
-    // counters, which carry the fault codes.
-    serve(audio ? KOZA_SESSION_MS : port_ms() + REPORT_MS, audio);
-    // Leave the bus before the teardown so the host never sees a stalled device.
-    port_connect(false);
-    return true;
-}
-
-// Reconnect once more so the host can read the final counters.
-static void report(void) {
-    wait_ms(250);
-    port_connect(true);
-    serve(port_ms() + REPORT_MS, false);
-    port_connect(false);
-}
-
-#ifdef KOZA_HEADSET_MEMTEST
-// Diagnostic: is SRAM outside the image real, distinct memory? The SDK gives
-// BEST3005 160 KB at 0x20000000. Below the bench's load address (leaving the
-// first KB, where the SDK puts the ROM's vectors and reboot parameters) and
-// above the RX slots, write each word's own address, then its inverse, and read both
-// back; an alias of another bank fails the first pass. Returns the failing
-// words, saturated at 0xffff, | the first failing address's 1 KB index << 16.
-// The bench guard resets T1 after the session, so nothing here is restored.
-static uint32_t memtest(void) {
-    static const uint32_t ranges[][2] = {{0x20000400u, 0x20005f00u}, {0x20018000u, 0x20028000u}};
-    uint32_t fails = 0, first = 0;
-    for (unsigned pass = 0; pass < 2; pass++) {
-        for (unsigned r = 0; r < 2; r++)
-            for (uint32_t a = ranges[r][0]; a < ranges[r][1]; a += 4)
-                *(volatile uint32_t *)a = pass ? ~a : a;
-        for (unsigned r = 0; r < 2; r++)
-            for (uint32_t a = ranges[r][0]; a < ranges[r][1]; a += 4)
-                if (*(volatile uint32_t *)a != (pass ? ~a : a)) {
-                    if (!fails++)
-                        first = (a - 0x20000000u) >> 10;
-                }
-    }
-    return (fails > 0xffffu ? 0xffffu : fails) | first << 16;
-}
-#endif
-
-void koza_usb_main(void);
-__attribute__((section(".entry"))) void koza_usb_main(void) {
-#ifdef KOZA_STANDALONE_ARM
-    // RAM test of the standalone build: arm what the flash switch would.
-    boot_mode_change(BOOT_ATTEMPT, 0);
-    watchdog_start();
-#endif
-#ifdef KOZA_STANDALONE
-    cold_start();
-#endif
-    stage(1);
-    port_begin();
-    koza_report = (struct headset_report){.magic = HEADSET_MAGIC};
-#ifdef KOZA_HEADSET_MEMTEST
-    koza_report.variant = memtest();
-#endif
-    // The key needs its pull-up and the LEDs their outputs. Without the
-    // loader's pad state, run without them.
-    const bool pads = t1_begin(ports);
-    stage(pads ? 2 : 0x12);
+void headset_begin(bool pads) {
     capture_init();
     capture_noise(KOZA_NOISE_MODE); // a stored setting overrides it
 #ifdef KOZA_SETTINGS
@@ -795,29 +553,20 @@ __attribute__((section(".entry"))) void koza_usb_main(void) {
     koza_report.level = pads ? start_level : NO_PADS;
     if (pads)
         show_level();
-    const bool usb = run();
-    koza_report.ms = port_ms();
-    engine_stats(&koza_report.stats);
-    // Section 5b: the gate closes before the DMA chains run out.
-    (void)t1_gate(false);
-    engine_stop();
-    t1_analog_end();
-    koza_report.engine = engine_status();
-    koza_report.analog = t1_analog_status();
-    if (pads) {
-        board_rgb(0);
-        (void)t1_restore(ports);
-    }
-    koza_report.done = HEADSET_DONE;
-    if (usb)
-        report();
-    port_end();
-#ifdef KOZA_STANDALONE
-    // The session ended on a fault: start the stock firmware on this power-up.
-    stage(6);
-    trail_report();
-    boot_mode_change(BOOT_ATTEMPT, 0);
-    chip_reset();
+}
+
+void headset_controls(uint32_t since_start) {
+#ifdef KOZA_HEADSET_SCHEDULE
+    // Timed from the start of audio, so a dry run steps too.
+    schedule(since_start);
+#else
+    (void)since_start;
+#endif
+    filter();
+    keys();
+    media();
+#ifdef KOZA_SETTINGS
+    settings_poll();
 #endif
 }
 
