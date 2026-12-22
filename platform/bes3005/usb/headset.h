@@ -70,7 +70,8 @@ uint32_t headset_noise(void);
 // in the short reconnect after it:
 // engine fault, analog fault, RX blocks, TX blocks, underruns (count, capped
 // at 255, | TX block of the last one << 8), dropped
-// frames, TX rate updates, mean playback queue depth, TX step, howl blocks
+// frames, TX rate updates, mean playback queue depth (| capture restarts,
+// capped at 0xffff, << 16; core of the recording check), TX step, howl blocks
 // (| sidetone mutes << 16),
 // filter variant | equalizer preset << 16, loop count, DAC gain word, and double presses << 24 |
 // holds

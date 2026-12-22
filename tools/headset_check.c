@@ -114,6 +114,11 @@ static int report(const int16_t *x, int n) {
     printf("\nMIC min=%.1f max=%.1f longest_zero_run=%d frames ending at frame %d\n", low, high,
            zeros, end);
     // A live microphone at 0 dB ADC gain never reads digital silence for 1 ms.
+    // Under noise suppression a quiet room rounds to exact zeros: then the
+    // firmware's capture restart counter is the check (the bench reads it),
+    // and HEADSET_SUPPRESSED leaves only the report here.
+    if (getenv("HEADSET_SUPPRESSED"))
+        return 0;
     return low >= 1.0 && zeros < 48 ? 0 : -EIO;
 }
 

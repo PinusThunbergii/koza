@@ -56,7 +56,7 @@ static void trial(unsigned hz) {
             assert(packets == before + 1);
         words += (double)hz * (1u << 30) / step / 1000;
     }
-    assert(updates == active && !capture_stats.overruns);
+    assert(updates == active && !capture_stats.overruns && !capture_restarts());
     assert(packets > 59850);
     if (hz != 46875)
         assert((hz > 46875) == (step > RX_NOMINAL_Q30));

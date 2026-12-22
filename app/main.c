@@ -18,6 +18,7 @@
 // in reverse and a short reconnect so the host can read the final counters.
 #include "standalone.h"
 #include "../platform/bes3005/engine.h"
+#include "../platform/bes3005/fpu.h"
 #include "../platform/bes3005/memory_map.h"
 #include "../platform/bes3005/usb/capture.h"
 #include "../platform/bes3005/usb/headset.h"
@@ -134,6 +135,7 @@ static uint32_t memtest(void) {
 
 // The whole session. Out of line, so the start region holds only the entry.
 __attribute__((noinline)) static void session(void) {
+    const uint32_t cpacr = fpu_enable();
     standalone_begin();
     standalone_stage(1);
     port_begin();
@@ -163,6 +165,7 @@ __attribute__((noinline)) static void session(void) {
     if (usb)
         report();
     port_end();
+    fpu_restore(cpacr);
     // Standalone: the session ended on a fault or on request; start the
     // stock firmware on this power-up.
     standalone_end();

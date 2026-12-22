@@ -8,15 +8,25 @@
 #include "../boot/cold.h"
 #endif
 
-static uint32_t start_ticks;
 static bool polling;
+
+// TIMER0 counts down at 16 kHz and wraps after 74.6 h. The milliseconds are
+// accumulated from the ticks between reads instead, so they wrap only after
+// 49.7 days, and unsigned differences of them stay right across the wrap.
+// The main loop reads the clock far more often than once per timer wrap.
+static uint32_t last_ticks, rest_ticks, ms;
 
 static uint32_t timer_ticks(void) {
     return *(volatile const uint32_t *)0x40004004u;
 }
 
 uint32_t tusb_time_millis_api(void) {
-    return (start_ticks - timer_ticks()) / 16u;
+    const uint32_t now = timer_ticks();
+    rest_ticks += last_ticks - now;
+    last_ticks = now;
+    ms += rest_ticks / 16u;
+    rest_ticks %= 16u;
+    return ms;
 }
 
 void dwc2_dcd_int_enable(uint8_t rhport) {
@@ -162,7 +172,8 @@ bool dcd_init(uint8_t rhport, const tusb_rhport_init_t *init) {
 }
 
 void port_begin(void) {
-    start_ticks = timer_ticks();
+    last_ticks = timer_ticks();
+    rest_ticks = ms = 0;
 }
 
 void port_poll(void) {
