@@ -154,7 +154,7 @@ Host → USB OUT 0x02 → 512-frame queue → 48-frame blocks → DMA channel 1
   Here L is the low frequencies (one-pole filter, about 243 Hz).
   - Preset changes are smooth, over 20 ms.
   - A new stream starts with a clean filter history.
-  - At start: flat.
+  - At start: flat, or in the flash build the stored preset.
   - The computer selects the preset (see "Media keys and HID").
 - **DAC filters** are the default ones: bypassing the half-band filters
   shortened the path by 0.4–0.7 ms but changed nothing audible.

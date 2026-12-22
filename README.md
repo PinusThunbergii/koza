@@ -6,11 +6,11 @@ Koza is an independent USB audio firmware for BES3005 devices. The first target 
 
 Builds work without the BES SDK or access to private research materials.
 
-See the [project roadmap (in Russian)](ROADMAP.md) for milestones and acceptance criteria, and [how audio travels from USB to the headphone drivers](docs/playback-path.md) for the playback diagrams in Russian.
+See the [project roadmap](ROADMAP.md) for milestones and acceptance criteria, and [how audio travels from USB to the headphone drivers](docs/playback-path.md) for the playback diagrams.
 
 ## Status
 
-Koza runs on T1 as a USB headset: 48 kHz 16-bit stereo playback and mono capture, the codec sidetone (transparency, four levels), the T1 key and the in-line key with media gestures, EQ presets, a mains hum filter, noise reduction (a level gate, or spectral suppression by default), and settings kept in flash. It starts from flash at power-up through a switch in slot B; the stock firmware stays in slot A and starts when the key is held at power-up or when Koza fails ([docs/standalone-boot.md](docs/standalone-boot.md)). The same images also run from RAM through the bench. See [what the firmware does](docs/firmware.md) and [what is known about the hardware](docs/hardware.md).
+Koza runs on T1 as a USB headset: 48 kHz 16-bit stereo playback and mono capture, the codec sidetone (transparency, four levels), the T1 key and the in-line key with media gestures, EQ presets, a mains hum filter, noise reduction (a level gate, or spectral suppression by default), and settings kept in flash. It starts from flash at power-up through a switch in slot B; the stock firmware stays in slot A and starts when the key is held at power-up or when Koza fails ([docs/standalone-boot.md](docs/standalone-boot.md)). The same images also run from RAM through the bench. Keys and LED: [docs/controls.md](docs/controls.md). See [what the firmware does](docs/firmware.md) and [what is known about the hardware](docs/hardware.md).
 
 ## Working in the repository
 
