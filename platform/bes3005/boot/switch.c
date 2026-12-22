@@ -5,20 +5,23 @@
 // design: docs/standalone-boot.md.
 #include "boot.h"
 #include "flash_image.h"
+#include "../memory_map.h"
 #include <stdint.h>
 
 #ifndef SWITCH_STOCK_ENTRY
 // Slot A's entry through the execute alias: image start + the 16-byte
 // header, as both stock slots and the update loader itself are laid out (T1).
-#define SWITCH_STOCK_ENTRY 0x0c006011u
+#define SWITCH_STOCK_ENTRY ((MEM_FLASH_EXEC + MEM_FLASH_SLOT_A + 16u) | 1u)
 #endif
 enum {
-    FLASH_DATA = 0x3c000000u,
-    KOZA_OFFSET = 0x51000u,
+    FLASH_DATA = MEM_FLASH_DATA,
+    KOZA_OFFSET = MEM_FLASH_KOZA,
     // Our own stack, below Koza's RAM, so that copying Koza cannot overwrite
     // the stack the update loader left, wherever that is.
-    SWITCH_STACK = 0x20006000u,
+    SWITCH_STACK = MEM_SWITCH_STACK,
 };
+_Static_assert(KOZA_IMAGE_RAM_LOW == MEM_IMAGE && KOZA_IMAGE_RAM_HIGH == MEM_IMAGE_END,
+               "core/flash_image.h and memory_map.h disagree on the image RAM");
 #define REG(a) (*(volatile uint32_t *)(a))
 #define PAD_MUX REG(0x4000d004u)
 #define PAD_DOMAIN REG(0x4000d008u)
@@ -43,12 +46,13 @@ static void spin(uint32_t loops) {
 // addresses that the next start may leave alone, read back through the bench.
 enum { TRAIL_MAGIC = 0x4b5a4231u }; // "1BZK"
 // Fixed RAM below the switch's stack: the switch has no .bss.
-#define trail ((volatile uint32_t *)0x20005c00u)
+#define trail ((volatile uint32_t *)MEM_SWITCH_TRAIL)
 static void leave_trail(void) {
-    static const uint32_t at[] = {0x2001fff0u, 0x20023f00u, 0x20026f00u, 0x20012000u};
+    static const uint32_t at[] = {MEM_SWITCH_TRAIL_1, MEM_SWITCH_TRAIL_2, MEM_SWITCH_TRAIL_3,
+                                  MEM_SWITCH_TRAIL_4};
     trail[0] = TRAIL_MAGIC;
     for (unsigned a = 0; a < sizeof at / sizeof at[0]; a++)
-        for (unsigned i = 0; i < 8; i++)
+        for (unsigned i = 0; i < MEM_SWITCH_TRAIL_SIZE / 4; i++)
             REG(at[a] + 4 * i) = trail[i];
 }
 

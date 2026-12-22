@@ -5,17 +5,19 @@
     tools/flash_image.py --check OUT.bin                 print and verify a packed image
 
 The payload is the RAM image the bench loads, starting at its first section;
-the switch copies it there and calls koza_usb_main with the stack at the
-start of headset.ld's RAM region, where the bench's caller stack ends.
+the switch copies it there and calls koza_usb_main with the stack at
+MEM_STACK_TOP, where the bench's caller stack ends (memory_map.h).
 """
 import struct
 import subprocess
 import sys
 import zlib
 
+from memory_map import MEM
+
 MAGIC, VERSION = 0x415A4F4B, 1
-RAM_LOW, RAM_HIGH = 0x20006000, 0x20018000
-STACK = 0x2000A000
+RAM_LOW, RAM_HIGH = MEM["MEM_IMAGE"], MEM["MEM_IMAGE_END"]
+STACK = MEM["MEM_STACK_TOP"]
 
 
 def symbols(elf):

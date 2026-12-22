@@ -6,6 +6,7 @@
 #include "../platform/bes3005/boot/cold.h"
 #include "../platform/bes3005/engine.h"
 #include "../platform/bes3005/ispi.h"
+#include "../platform/bes3005/memory_map.h"
 #include "../platform/bes3005/usb/headset.h"
 #include "../platform/bes3005/usb/port.h"
 
@@ -28,8 +29,11 @@ void standalone_tick(uint32_t began, bool audio) {
 // Diagnostic trail for starts without the bench: the stage reached, then at
 // the end the whole report, in RAM that the next start leaves alone (the
 // stock firmware keeps 0x20026400-0x20026f1f on T1); the bench reads it from its loader.
-#define TRAIL ((volatile uint32_t *)0x20026c00u) // 169 words, below the switch trail at 0x20026f00
-enum { TRAIL_MAGIC = 0x4b5a4b31u };              // "1KZK"
+#define TRAIL ((volatile uint32_t *)MEM_KOZA_TRAIL)
+enum { TRAIL_MAGIC = 0x4b5a4b31u }; // "1KZK"
+// Words 0-1 the stage, 2-21 the report, 22-164 the snapshot, 165-168 the cold start.
+_Static_assert(2 + sizeof koza_report / 4 <= 22, "the report overruns the trail snapshot");
+_Static_assert(169 <= MEM_KOZA_TRAIL_WORDS, "the trail overruns its area");
 void standalone_stage(uint32_t n) {
     TRAIL[0] = TRAIL_MAGIC;
     TRAIL[1] = n;

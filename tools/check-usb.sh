@@ -63,7 +63,7 @@ cc=(clang -std=c17 -Wall -Wextra -Werror -I"$board" -Icore -fsanitize=address,un
 clang-format --dry-run --Werror "$board"/{duplex,audio_clock,speaker,headset,port}.c
 
 # koza-headset: USB duplex through the codec engine, output gate closed (M1).
-# The bench loads it with a guard at 0x20006000; see headset.ld.
+# The bench loads it with a guard at MEM_IMAGE; see platform/bes3005/memory_map.h.
 # Built by CMake (target headset_images) from the TinyUSB copy that
 # tools/tinyusb.sh prepares; the images are copied to build/usb for the bench.
 tinyusb=$(bash tools/tinyusb.sh)
@@ -83,7 +83,6 @@ arm-none-eabi-size "$out/flash_switch.elf"
 python3 tools/flash_image.py --check "$out/koza_flash.bin"
 # The flash image must wrap the current standalone build, not an older one.
 cmp <(tail -c +33 "$out/koza_flash.bin") "$out/headset_standalone.bin"
-# headset.ld's RAM region ends at 0x20018000, where the RX slots start.
 arm-none-eabi-nm "$out/headset.elf" | grep ' D koza_report$'
 
 clang-format --dry-run --Werror tools/headset_check.c
