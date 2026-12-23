@@ -148,14 +148,20 @@ Host → USB OUT 0x02 → 1024-frame queue → 48-frame blocks → DMA channel 1
 - **Volume.** The USB control (feature unit) gives 0 to −60 dB in 1 dB steps
   and mute. `volume_dac_word` (`core/volume.c`) converts the volume into the DAC
   digital gain word (0x90/0x94, latched through 0x98):
-  - ceiling `DAC_CEILING` = 1704 with 4096 = 0 dB (−7.6 dB on the SDK scale):
-    6 dB above the −25.5 dB ceiling written into the patched stock firmware of
-    this T1, on its own scale. At 258 (−24 dB) and 852 (as in the stock
-    firmware) full volume was not enough; the listener asked for another
-    +6 dB;
+  - ceiling `DAC_CEILING` = `VOLUME_MAX` = 211700 on the SDK scale
+    (4096 = 0 dB), +22 dB over the stock firmware's own full volume (16100).
+    The ceilings 258, 852 (the patched stock cap), 1704, 4096 and 16100 were
+    each too quiet at full volume; the listener raised it by ear in steps,
+    with no audible clipping on music (T1, 2026-12-24). A −30 dBFS tone
+    stepped 4096 → 8192 → 16100 rose in clean steps. The analog PA gain
+    field (p0 0x68 bits 4–5, per the SDK) changed nothing audible at 0–3;
+  - the speaker's range is 0 to −80 dB, and the firmware applies a quarter
+    of the host's attenuation, so the output spans 0 to −20 dB. Linux maps
+    its percent cubically: 2% and below gives −20 dB, 10% −15 dB, 20%
+    −10 dB, 50% −5 dB. With the full −60 dB the low percents were too quiet;
   - audio is muted until the first volume command from the computer;
-  - −24 dB on the computer gives about −48 dB overall: this is the level used
-    in all listening tests.
+  - the listening tests before 2026-12-24 ran at the old ceiling: −24 dB on
+    the computer gave about −48 dB overall.
 - **Equalizer.** Each USB packet (48 frames) goes through `eq_render`
   (`core/equalizer.c`) before it enters the queue. Three presets, none of them
   exceeds the PCM16 scale:
