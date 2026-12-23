@@ -1299,7 +1299,33 @@ a chip reset. Runs from RAM on T1 (`flash.py ram`), nothing written to flash.
   core before the reset did not change it. Through the stock firmware
   (`koza_ctl stock`, then `flash.py ram`) the loader comes up every time.
 
-Open: why packets are lost with the learned parity; an interrupt-driven
-USB path, which the upstream parity logic assumes; the loader after high
-speed. Full speed stays the product build.
+### Served from the interrupt — 2026-12-23
 
+The stock firmware asks for one packet every microframe (bInterval 1 on
+every alternate setting) and serves USB from its interrupt. Koza now does
+the same:
+
+- `usb_irq` (IRQ 7) runs `dcd_int_handler` and TinyUSB's task, so the class
+  callbacks run in the interrupt. The loop takes the interrupt off around
+  the engine's queue, capture's queue and the HID report.
+- Koza's `dcd_init` cleared GAHBCFG GINT and never set it again: polling
+  did not need it. With GINT set the NVIC sees the interrupt, about 8,000
+  a second (SOF).
+- Upstream `handle_incomplete_iso_in` disabled IN endpoints armed for the
+  next microframe: underruns climbed and the rate control ran to its
+  limit. Patch 0003 now only skips it at high speed; the learned parity
+  is gone.
+- Polled, one packet per microframe fell behind (EP0 answers late); a
+  64-event TinyUSB queue did not change that (about 80 OUT packets a second
+  instead of 8,000).
+
+From RAM on T1: 8,000 OUT and 8,000 IN packets a second; 30 s of playback
+with recording at the same time, 0 underruns, 0 drops; EP0 20 of 20.
+
+The loader after a high-speed session still does not enumerate: also with
+a 250 ms detach before the reset, and with the stock firmware's close
+(core soft reset, PHY left alone). `flash.py` now always leaves Koza for
+the stock firmware and asks it for the loader, about 20 s.
+
+Open: the cold start at high speed from flash, and the loader after high
+speed.

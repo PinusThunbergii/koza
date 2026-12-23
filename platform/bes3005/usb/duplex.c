@@ -5,6 +5,7 @@
 #include "equalizer.h"
 #include "headset.h"
 #include "update.h"
+#include "../irq.h"
 
 #include "speaker.h"
 enum { MIC_BYTES = TUD_AUDIO20_DESC_FEATURE_UNIT_LEN(1), MIC_SOURCE = MIC_UNIT };
@@ -15,18 +16,12 @@ enum {
 // One packet per millisecond, 48 frames. One per 125 us microframe was tried
 // on T1: the polling loop then falls behind and EP0 answers come late
 // (2026-12-23).
-enum {
-    IN_EP = 0x81,
-    OUT_EP = 2,
-    FRAMES = 48,
-    MONO = 2 * FRAMES,
-    STEREO = 4 * FRAMES,
-    CLOCK_ID = 4
-};
-// High speed: bInterval counts 2^(n-1) microframes, so 4 is one packet per
-// millisecond (TinyUSB patch 0003 learns its microframe parity) and HID 7 is
-// polled every 8 ms.
-enum { ISO_INTERVAL = 4, HID_INTERVAL = 7 };
+enum { IN_EP = 0x81, OUT_EP = 2, FRAMES = 6, MONO = 2 * FRAMES, STEREO = 4 * FRAMES, CLOCK_ID = 4 };
+// High speed: bInterval counts 2^(n-1) microframes. Audio goes every
+// microframe (6 frames at 48 kHz), as in the stock firmware: one packet per
+// millisecond leaves the DWC2 core guessing the microframe parity the host
+// uses. HID 7 is polled every 8 ms.
+enum { ISO_INTERVAL = 1, HID_INTERVAL = 7 };
 // HID on interface 3. EP2 IN uses the fixed TX2 FIFO. Report 1: consumer-
 // control media keys, IN. Reports 2 and 3: the equalizer preset and the
 // transparency level, one-byte vendor features the host reads and writes
@@ -153,8 +148,12 @@ void tud_hid_set_report_cb(uint8_t instance, uint8_t id, hid_report_type_t type,
     if (id == NOISE_ID)
         headset_set_noise(buf[0]);
 }
+// From the main loop, while TinyUSB runs in the USB interrupt.
 bool headset_media_send(uint16_t usage) {
-    return tud_hid_ready() && tud_hid_report(MEDIA_ID, &usage, sizeof usage);
+    const uint32_t primask = irq_save();
+    const bool sent = tud_hid_ready() && tud_hid_report(MEDIA_ID, &usage, sizeof usage);
+    irq_restore(primask);
+    return sent;
 }
 _Static_assert((unsigned)EQ_COUNT == (unsigned)HEADSET_PRESETS, "equalizer presets");
 void headset_set_eq(uint32_t preset) {
@@ -207,8 +206,8 @@ enum {
 _Static_assert(RX_WORDS >= 14 + 2 * (STEREO / 4 + 1) + 2 * 7 && 193 + 32 <= 968,
                "DWC2 FIFO layout");
 
-// Capture: blocks of 1 ms (48 samples) from capture_pcm, one per packet.
-enum { BLOCK = FRAMES };
+// Capture: blocks of 1 ms (48 samples) from capture_pcm, 6 per packet.
+enum { BLOCK = 48 };
 static int16_t queue[3][BLOCK];
 static unsigned head, count, sent_in_block;
 static bool sending;
@@ -223,12 +222,18 @@ bool capture_ready(void) {
     return sending && count < 3;
 }
 
+// From the main loop; the USB interrupt sends and resets the queue.
 bool capture_submit(const int16_t samples[48]) {
-    if (!capture_ready() || !samples)
+    if (!samples)
         return false;
-    memcpy(queue[(head + count) % 3], samples, sizeof queue[0]);
-    ++count;
-    return true;
+    const uint32_t primask = irq_save();
+    const bool ready = capture_ready();
+    if (ready) {
+        memcpy(queue[(head + count) % 3], samples, sizeof queue[0]);
+        ++count;
+    }
+    irq_restore(primask);
+    return ready;
 }
 
 // Called after endpoint shutdown and FIFO flush on reset and configuration close.

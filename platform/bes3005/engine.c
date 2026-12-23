@@ -5,6 +5,7 @@
 #include "../../core/tx_rate.h"
 #include "memory_map.h"
 #include "timer0.h"
+#include "irq.h"
 #include "usb/capture_pcm.h"
 
 enum {
@@ -151,8 +152,15 @@ KOZA_START static bool baseline(void) {
            BES_REG(BES_CMU_AC) == 0x0a418820;
 }
 
-// Fill the next TX block from the queue. A short queue plays zeros.
+// Fill the next TX block from the queue. A short queue plays zeros. The queue
+// is filled by engine_play in the USB interrupt.
+static void render_locked(struct stereo *out);
 static void render(struct stereo *out) {
+    const uint32_t primask = irq_save();
+    render_locked(out);
+    irq_restore(primask);
+}
+static void render_locked(struct stereo *out) {
     // After an empty queue, wait for the target depth before playing again.
     if (queue_count >= QUEUE_TARGET)
         primed = true;

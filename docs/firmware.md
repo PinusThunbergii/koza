@@ -40,8 +40,12 @@ and [hardware.md](hardware.md); they are not repeated here.
    The linker checks that the regions do not overlap (`ASSERT` in
    `headset.lds`).
 
-4. Koza does not use interrupts; everything runs by polling in one loop. The
-   only interrupt is the bench watchdog SysTick every 100 ms: it decrements a
+4. Koza uses one interrupt, USB: the DWC2 controller and TinyUSB, with the
+   audio, HID and update callbacks, run from it. Everything else runs by
+   polling in one loop, which takes the USB interrupt off around the queues
+   both share. At high speed an isochronous endpoint must be served every
+   125 us microframe, which the loop cannot promise. On the bench the
+   watchdog SysTick is the other interrupt every 100 ms: it decrements a
    counter and resets the T1 when the counter reaches zero. The watchdog in
    `extended_guard.bin` sets 550 ticks (55 s). For long sessions the bench
    writes a deadline based on the session length into the same counter.
@@ -96,11 +100,14 @@ and [hardware.md](hardware.md); they are not repeated here.
 
 ## Main loop
 
+USB is not in the loop: control requests and the playback and recording
+packets are served in the USB interrupt (`usb/port.c`), which puts played
+blocks on the engine's queue and takes recorded blocks from capture's.
+
 Each pass of the loop:
 
 | Call | What it does |
 |---|---|
-| `port_task` | TinyUSB: control requests, playback and recording ISO packets |
 | `engine_poll` | Extends the DMA chains, fills playback blocks, checks for DMA errors, stall and howl, adjusts the TX rate |
 | `capture_poll` | Moves recorded samples from the ADC slots to USB, adjusts the RX rate |
 | `keys` | Polls the T1 key: a tap selects the next preset, a hold the next transparency level |

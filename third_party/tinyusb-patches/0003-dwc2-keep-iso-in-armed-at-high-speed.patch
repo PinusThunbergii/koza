@@ -1,0 +1,18 @@
+--- a/src/portable/synopsys/dwc2/dcd_dwc2.c
++++ b/src/portable/synopsys/dwc2/dcd_dwc2.c
+@@ -1130,6 +1130,15 @@
+ 
+ static void handle_incomplete_iso_in(uint8_t rhport) {
+   dwc2_regs_t      *dwc2    = DWC2_REG(rhport);
++#ifdef KOZA_BES3005
++  // At high speed Koza sends audio every microframe (bInterval 1): an
++  // endpoint armed for the next microframe is still to be served, and
++  // disabling it here lost a share of the stream on T1.
++  const dwc2_dsts_t koza_dsts = {.value = dwc2->dsts};
++  if (koza_dsts.enum_speed == DCFG_SPEED_HIGH) {
++    return;
++  }
++#endif
+   const dwc2_dsts_t dsts    = {.value = dwc2->dsts};
+   const uint32_t    odd_now = dsts.frame_number & 1u;
+ 

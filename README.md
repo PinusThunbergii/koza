@@ -11,7 +11,7 @@ Reading the code for the first time: [docs/code-tour.md](docs/code-tour.md)
 
 Koza runs on T1 as a USB headset, started from flash at power-up:
 
-- 48 kHz 16-bit stereo playback and mono capture over USB full speed;
+- 48 kHz 16-bit stereo playback and mono capture over USB high speed;
 - transparency (the codec sidetone) in four levels, with a howl guard;
 - three EQ presets, a mains hum filter, and noise reduction of the
   recording (spectral suppression by default, or a level gate);

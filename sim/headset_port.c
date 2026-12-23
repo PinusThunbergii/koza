@@ -20,9 +20,6 @@ void port_begin(void) {
     start = ticks();
 }
 
-void port_poll(void) {
-}
-
 uint32_t port_ms(void) {
     return (start - ticks()) / 16u;
 }
@@ -35,7 +32,9 @@ bool port_start(void) {
     return true;
 }
 
-void port_task(void) {
+// The host's requests, which on T1 arrive through the USB interrupt, come
+// here between the loop's passes: the loop calls update_poll on every pass.
+static void host_requests(void) {
     if (++sim_tasks == sim_volume_at)
         headset_volume(sim_volume_q15);
     if (sim_tasks == sim_level_at)
@@ -105,6 +104,7 @@ uint32_t headset_eq(void) {
 // The flash update report (update.h) needs the USB stack, which the
 // simulation leaves out: no update ever arrives.
 void update_poll(void) {
+    host_requests();
 }
 bool update_active(void) {
     return false;

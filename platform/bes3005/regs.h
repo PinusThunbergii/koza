@@ -43,8 +43,11 @@
 
 // Cortex-M4 system words (ARMv7-M).
 #define ARM_SYST_CSR 0xe000e010u  // SysTick control
+#define ARM_NVIC_ISER 0xe000e100u // interrupt set-enable, 8 words
 #define ARM_NVIC_ICER 0xe000e180u // interrupt clear-enable, 8 words
 #define ARM_NVIC_ICPR 0xe000e280u // interrupt clear-pending, 8 words
+#define ARM_SCB_VTOR 0xe000ed08u  // vector table offset
+#define BES_USB_IRQ 7u            // DWC2 interrupt (SDK best3001.h USB_IRQn)
 
 #define BES_REG(address) (*(volatile uint32_t *)(uintptr_t)(address))
 #endif

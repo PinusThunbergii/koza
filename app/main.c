@@ -51,7 +51,6 @@ static void serve(uint32_t until_ms, bool audio) {
     while ((port_ms() < until_ms || update_holding()) && !(audio && headset_leaving()) &&
            !update_reset_asked()) {
         standalone_tick(began, audio);
-        port_task();
         update_poll();
         if (audio) {
             engine_poll();

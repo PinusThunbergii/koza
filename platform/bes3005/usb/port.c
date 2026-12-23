@@ -3,12 +3,12 @@
 #include "port.h"
 #include "../start.h"
 #include "../timer0.h"
+#include "../irq.h"
+#include "../regs.h"
 #include "../boot/cold.h"
 #include "device/dcd.h"
 #include "dwc2_common.h"
 #include "tusb.h"
-
-static bool polling;
 
 // TIMER0 counts down at 16 kHz and wraps after 74.6 h. The milliseconds are
 // accumulated from the ticks between reads instead, so they wrap only after
@@ -16,22 +16,63 @@ static bool polling;
 // The main loop reads the clock far more often than once per timer wrap.
 static uint32_t last_ticks, rest_ticks, ms;
 
+// Read from the main loop and from the USB interrupt.
 uint32_t tusb_time_millis_api(void) {
+    const uint32_t primask = irq_save();
     const uint32_t now = timer0_sample();
     rest_ticks += last_ticks - now;
     last_ticks = now;
     ms += rest_ticks / 16u;
     rest_ticks %= 16u;
-    return ms;
+    const uint32_t at = ms;
+    irq_restore(primask);
+    return at;
+}
+
+// USB runs from its interrupt, as the stock firmware does: at high speed an
+// isochronous endpoint must be armed again within a 125 us microframe, which
+// the polling loop cannot promise (T1, 2026-12-23). The handler serves the
+// controller and then TinyUSB's events, so the class callbacks run here too.
+static void usb_irq(void) {
+    dcd_int_handler(0);
+    tud_task_ext(0, false);
+}
+
+// Any other interrupt is not Koza's: switch it off.
+static void stray_irq(void) {
+    uint32_t ipsr;
+    __asm volatile("mrs %0, ipsr" : "=r"(ipsr));
+    const uint32_t n = (ipsr & 0x1ffu) - 16u;
+    if (n < 256u)
+        BES_REG(ARM_NVIC_ICER + 4u * (n / 32u)) = 1u << (n % 32u);
+}
+
+enum { VECTORS = 16 + 32 };
+_Alignas(256) static uint32_t vectors[VECTORS];
+static uint32_t caller_vtor;
+
+static void vectors_install(void) {
+    const uint32_t *old = (const uint32_t *)(uintptr_t)BES_REG(ARM_SCB_VTOR);
+    caller_vtor = BES_REG(ARM_SCB_VTOR);
+    for (unsigned i = 0; i < VECTORS; i++)
+        vectors[i] = i < 16 ? old[i] : (uint32_t)(uintptr_t)stray_irq;
+    vectors[16 + BES_USB_IRQ] = (uint32_t)(uintptr_t)usb_irq;
+    BES_REG(ARM_NVIC_ICER) = 1u << BES_USB_IRQ;
+    BES_REG(ARM_SCB_VTOR) = (uint32_t)(uintptr_t)vectors;
+    __asm volatile("dsb\nisb" ::: "memory");
 }
 
 void dwc2_dcd_int_enable(uint8_t rhport) {
-    polling = rhport == 0;
+    if (rhport)
+        return;
+    BES_REG(ARM_NVIC_ICPR) = 1u << BES_USB_IRQ;
+    BES_REG(ARM_NVIC_ISER) = 1u << BES_USB_IRQ;
 }
 
 void dwc2_dcd_int_disable(uint8_t rhport) {
     (void)rhport;
-    polling = false;
+    BES_REG(ARM_NVIC_ICER) = 1u << BES_USB_IRQ;
+    __asm volatile("dsb\nisb" ::: "memory");
 }
 
 // Soft reset of the core, bounded: CSRST clears itself on this core revision.
@@ -132,6 +173,7 @@ bool dcd_init(uint8_t rhport, const tusb_rhport_init_t *init) {
     regs->daintmsk = 0;
     regs->gintmsk = GINTMSK_USBRST | GINTMSK_ENUMDNEM;
     regs->gintsts = UINT32_MAX;
+    regs->gahbcfg |= GAHBCFG_GINT; // the core's interrupt line to the NVIC
     dcd_connect(0);
     return true;
 }
@@ -141,29 +183,23 @@ void port_begin(void) {
     rest_ticks = ms = 0;
 }
 
-void port_poll(void) {
-    if (polling)
-        dcd_int_handler(0);
-}
-
 uint32_t port_ms(void) {
     return tusb_time_millis_api();
 }
 
 KOZA_START bool port_start(void) {
+    vectors_install();
     const tusb_rhport_init_t init = {.role = TUSB_ROLE_DEVICE, .speed = TUSB_SPEED_HIGH};
     return tud_rhport_init(0, &init);
-}
-
-void port_task(void) {
-    port_poll();
-    tud_task_ext(0, false);
 }
 
 // Hand back the full-speed state the session found: a chip reset keeps it,
 // and the stock firmware or the loader that starts next expects it.
 void port_end(void) {
     dwc2_regs_t *regs = DWC2_REG(0);
+    dwc2_dcd_int_disable(0);
+    if (caller_vtor)
+        BES_REG(ARM_SCB_VTOR) = caller_vtor;
     regs->gahbcfg &= ~GAHBCFG_GINT;
     dcd_disconnect(0);
     COLD_HS_DIAG[12] = 0x454e4400u | cold_hs_saved.valid; // "END"

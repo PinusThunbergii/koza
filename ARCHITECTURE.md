@@ -5,7 +5,7 @@
 - `platform/bes3005/` owns the SoC: the memory map (`memory_map.h`, read by C, the linker scripts and Python), the peripheral addresses (`regs.h`), the codec DMA engine, ISPI, flash, the FPU, the boot switch (`boot/`) and the USB device glue around TinyUSB (`usb/`). `platform/bes3005/usb/headset.c` holds the headset controls.
 - `boards/kz-t1/` owns the T1 wiring and policy: analog power-up, DRE, calibration, pads, key and LED. Keep assumed wiring out of SoC code.
 - `sim/` runs the firmware on an emulated Cortex-M4 (Unicorn) with register models. `tests/` exercises host code. `tools/` holds the checks and the bench clients. Build products are disposable.
-- No interrupts, no C runtime: the image's zeroed state is part of the image, and everything runs from one polling loop. The bench loader and the flash switch both jump to the image's first byte with a stack below it.
+- One interrupt, no C runtime: the image's zeroed state is part of the image. USB (the DWC2 controller and TinyUSB with its class callbacks) runs from the USB interrupt, everything else from one polling loop; the loop brackets the data both share with `irq_save` (`platform/bes3005/irq.h`). The bench loader and the flash switch both jump to the image's first byte with a stack below it.
 
 ## Decisions
 
