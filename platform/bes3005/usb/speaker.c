@@ -66,8 +66,12 @@ bool speaker_get(uint8_t port, const tusb_control_request_t *r) {
 }
 
 bool tud_audio_set_req_entity_cb(uint8_t port, const tusb_control_request_t *r, uint8_t *value) {
+    if (port || r->bmRequestType != 0x21 || !value)
+        return false;
     struct unit *u = unit_for(r->wIndex);
-    if (port || r->bmRequestType != 0x21 || !u || r->bRequest != CUR || !value)
+    if (!u)
+        return clock_set(r, value);
+    if (r->bRequest != CUR)
         return false;
     if (r->wValue == MUTE && r->wLength == 1 && value[0] <= 1) {
         u->muted = value[0];

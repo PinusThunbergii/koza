@@ -112,7 +112,7 @@ static void report(void) {
 
 // The whole session. Out of line, so the start region holds only the entry.
 __attribute__((noinline)) static void session(void) {
-    const uint32_t cpacr = fpu_enable();
+    const struct fpu_state fpu = fpu_enable();
     standalone_begin();
     standalone_stage(1);
     port_begin();
@@ -143,7 +143,7 @@ __attribute__((noinline)) static void session(void) {
     if (usb)
         report();
     port_end();
-    fpu_restore(cpacr);
+    fpu_restore(fpu);
     // Standalone: the session ended on a fault or on request; start the
     // stock firmware on this power-up.
     standalone_end();

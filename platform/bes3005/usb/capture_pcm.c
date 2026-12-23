@@ -6,6 +6,7 @@
 _Static_assert((unsigned)CAPTURE_WORDS == (unsigned)SNS_HOP,
                "one suppression block per capture block");
 #include "rx_rate.h"
+#include "../engine.h"
 
 _Static_assert(CAPTURE_WORDS % CAPTURE_PACKET == 0, "Whole USB packets");
 
@@ -15,6 +16,11 @@ static uint32_t noise_mode;
 static bool noise_set; // noise_mode was chosen
 static struct noise_gate gate;
 static uint32_t gate_gain; // for the packet being sent, kept across retries
+// Above this playback rate the USB interrupt takes up to three quarters of
+// the core (T1, 2026-12-23) and the spectral suppression no longer fits
+// beside it: the gate stands in while it lasts.
+enum { SPECTRAL_MAX_PLAY_HZ = 192000 };
+static bool shed;
 // The stream started over, by cause (see capture_restarts in capture.h).
 enum { OVERRUN, INVALID, STEP, NS_BEHIND, NS_RACE, CAUSES };
 static uint8_t restarts[CAUSES];
@@ -111,11 +117,11 @@ bool capture_noise(uint32_t mode) {
     if (mode == noise_mode && noise_set)
         return true;
     noise_set = true;
-    ns_on = mode == CAPTURE_SPECTRAL;
+    ns_on = mode == CAPTURE_SPECTRAL && !shed;
     if (ns_tables)
         ns_restart(0);
     noise_mode = mode;
-    gate_on = mode == CAPTURE_GATE;
+    gate_on = mode == CAPTURE_GATE || (mode == CAPTURE_SPECTRAL && shed);
     gate = (struct noise_gate){0};
     gate_ready = false;
     return true;
@@ -142,6 +148,15 @@ void capture_poll(void) {
     static bool primed;
     uint32_t id = capture_session();
     if (!id) {
+        stream = 0;
+        return;
+    }
+    // A change between suppression and its stand-in starts the stream over.
+    const bool shed_now = noise_mode == CAPTURE_SPECTRAL && engine_rate() > SPECTRAL_MAX_PLAY_HZ;
+    if (shed_now != shed) {
+        shed = shed_now;
+        ns_on = noise_mode == CAPTURE_SPECTRAL && !shed;
+        gate_on = noise_mode == CAPTURE_GATE || shed;
         stream = 0;
         return;
     }

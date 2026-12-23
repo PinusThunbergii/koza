@@ -28,6 +28,8 @@
 
 #define MEM_SRAM 0x20000000
 #define MEM_SRAM_END 0x20028000
+// The same SRAM on the code bus: faster instruction fetch (docs/hardware.md).
+#define MEM_SRAM_CODE 0x00200000
 
 #define MEM_SWITCH_CODE 0x20005000
 #define MEM_SWITCH_CODE_SIZE 0xc00

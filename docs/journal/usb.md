@@ -1329,3 +1329,50 @@ the stock firmware and asks it for the loader, about 20 s.
 
 Open: the cold start at high speed from flash, and the loader after high
 speed.
+
+### Hi-res playback — 2026-12-23
+
+Playback now takes 44.1 to 384 kHz in 16, 24 and 32 bits, as the stock
+firmware offers (its descriptors: alternate settings for 16, 24 and 32 bits
+at 44.1–384 kHz, bInterval 1). The microphone stays mono 16-bit at 48 kHz,
+on its own clock entity (9). What it took, all on T1 from RAM:
+
+- **Microframe parity both ways.** An iso endpoint is armed for the parity
+  of the next microframe. Served late, it waits for the wrong one: OUT
+  missed packets of the other parity (GINTSTS bit 21, incomplete iso OUT,
+  set), and the run-to-run spread was large (8,000 OUT packets a second in
+  one run, 1,800 in the next of the same image). Patch 0003 now sets every
+  waiting iso endpoint to the coming microframe on an incomplete-iso
+  interrupt, IN and OUT, and keeps the armed transfer. Three runs in a row
+  then gave 8,002 packets a second and no underruns at 48 and 192 kHz.
+- **Code at the SRAM code alias.** The interrupt cost depended on where the
+  code landed (the same source lost packets after an unrelated edit).
+  Linked at 0x002xxxxx and loaded at 0x2000xxxx, every rate kept 8,000
+  packets a second. `flash_image.py` takes the LMA as the load address and
+  gives the switch the system-bus entry.
+- **The equalizer on the FPU.** In fixed point it took about 105 cycles a
+  frame in the interrupt; in float, with the weights ramped per packet and
+  the mix as `a·x + b·low`, it is the cheapest part when flat (passes the
+  packet through) and about a third of the interrupt with warm or clear at
+  384 kHz (measured before the last change of form).
+- **FPU saving on exception entry.** With recording and warm at 352.8/384
+  kHz the session ended within seconds (the host lost the device); flat
+  survived. Setting FPCCR ASPEN and LSPEN for the session fixed it.
+- **The microphone clock.** The host sets the frequency of clock 9 before
+  it records; Koza stalled that request and the recording never started
+  (ALSA read −EIO after its timeout). It now takes 48000.
+- **Memory.** The capture ring, the engine queue (1024 frames of 24-bit
+  stereo, 8 KB) and the TX blocks fit; the code region has about 1.5 KB
+  left after the constants moved behind the state.
+
+Interrupt share of the core, by SysTick (debug build, before the
+`a·x + b·low` form of the equalizer): 48/16 22 % flat, 26 % warm; 192/24
+31 % flat, 45 % warm; 384 kHz warm 66 % (24-bit) to 75 % (16-bit). The
+final build was not profiled.
+
+Results with the clean build, warm preset: every rate and format, 4 s
+each, 0 underruns, TX blocks at rate / 48 a second; the same with recording
+through PipeWire at the same time, 5 silent 5 ms blocks of 19,569 in 98 s.
+Above 192 kHz the gate stands in for the spectral suppression on the
+recording. Not checked: listening at the higher rates, the analog
+bandwidth, and the cold start from flash.

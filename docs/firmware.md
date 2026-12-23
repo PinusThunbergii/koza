@@ -1,7 +1,8 @@
 # How the koza-headset firmware works
 
 koza-headset is the Koza firmware for the KZ T1 headphones (SoC BES3005). It
-turns the T1 into a USB headset: stereo playback and mono recording at 48 kHz,
+turns the T1 into a USB headset: stereo playback at 44.1 to 384 kHz in 16, 24
+or 32 bits and mono recording at 48 kHz,
 volume from the computer, transparency (sidetone) and media keys from the
 headphone key.
 
@@ -119,21 +120,28 @@ about 80 000 times per second.
 ## Playback
 
 ```
-Host → USB OUT 0x02 → 512-frame queue → 48-frame blocks → DMA channel 1
+Host → USB OUT 0x02 → 1024-frame queue → 48-frame blocks → DMA channel 1
    → codec TX FIFO → TX resampler → DAC → digital gain → output 0x86 → drivers
 ```
 
-- **USB.** Audio arrives as USB Audio 2.0: stereo PCM16 at 48 kHz, 48 frames
-  per millisecond. `engine_play` puts them into a 512-frame queue. Frames
-  beyond capacity are dropped and counted in `dropped`.
+- **USB.** Audio arrives as USB Audio 2.0, one packet every microframe:
+  stereo at 44.1, 48, 88.2, 96, 176.4, 192, 352.8 or 384 kHz (clock 4), in
+  16 bits (alternate setting 1), 24 bits in 3 bytes (2) or 32 bits (3). The
+  interrupt unpacks each packet to 24-bit frames (`struct frame24`), runs the
+  equalizer on them and `engine_play` puts them into a 1024-frame queue.
+  Frames beyond capacity are dropped and counted in `dropped`. The DAC takes
+  24 bits in 32-bit DMA words (mode 9); it is a 20-bit DAC.
 - **DMA.** A chain of 16 nodes of 48 frames; the engine keeps 8 nodes ahead of
   the hardware. The last node is always terminal: if the processor hangs, DMA
   stops instead of looping over old data.
 - **Underrun.** A block is taken from the queue only if it holds 48 frames.
   Otherwise a block of zeros plays and the `underruns` counter grows. After an
-  underrun, playback waits until the queue fills to 192 frames again.
-- **Rate adjustment.** The codec resampler converts 48 kHz to the codec rate
-  with a step from register 0xe8. Every 50 ms the engine takes the mean queue
+  underrun, playback waits until the queue fills to its target again: 192
+  frames at 48 kHz, scaled with the rate up to 512.
+- **Rate adjustment.** The codec resampler converts the stream rate to the
+  codec rate with a step from register 0xe8 (`rate_config`: the 48 or 44.1 kHz
+  step divided by 1, 2, 4 or 8; above 48 kHz the DAC skips interpolation
+  stages instead, see `docs/codec-interface.md`). Every 50 ms the engine takes the mean queue
   depth and keeps it near 192 frames (4 ms) with a PI controller. The integral
   part finds the ratio of the computer and codec clocks, about +50 ppm on the
   T1. After start the step settles in about 9 seconds.
@@ -579,11 +587,12 @@ removed on 2026-12-22; they are in the tag `lab-images-2026-12-22`.
 
 - **Other T1 units.** The output opens only on a headphone whose calibration
   the image knows.
-- **44.1 kHz.**
-- **Headroom in the start and code regions.** About 0.6 KB is free in
-  `.entry`, 4.4 KB in the code region and 16 KB in the state region; another
-  9 KB or so of SRAM beyond the `.work` region. The code is not yet linked for
-  the fast SRAM alias (`docs/hardware.md`).
+- **Headroom in the code region.** The code runs at the fast SRAM alias
+  (`docs/hardware.md`); about 1.5 KB is free in the 32 KB code region, the
+  constants sit after the state. At 352.8/384 kHz the USB interrupt takes up
+  to three quarters of the core with a non-flat preset (16-bit, the costliest
+  unpacking), and the spectral suppression gives way to the gate while it
+  lasts (`SPECTRAL_MAX_PLAY_HZ`, capture_pcm.c).
 - **Checks on the T1** with live presses (media keys) and by ear (equalizer).
 - **A noise level report** for the microphone and the output. The source of the
   hiss with the output open has not been found.

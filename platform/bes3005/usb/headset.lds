@@ -16,6 +16,9 @@ MEMORY {
      * bytes are a gap between the code and the state. */
     RAM (rwx) : ORIGIN = MEM_CODE, LENGTH = MEM_CODE_SIZE
     STATE (rw) : ORIGIN = MEM_STATE, LENGTH = MEM_IMAGE_END - MEM_STATE
+    /* START and RAM as the code bus sees them: the code runs there. */
+    START_X (rx) : ORIGIN = MEM_ENTRY - MEM_SRAM + MEM_SRAM_CODE, LENGTH = MEM_ENTRY_SIZE
+    RAM_X (rx) : ORIGIN = MEM_CODE - MEM_SRAM + MEM_SRAM_CODE, LENGTH = MEM_CODE_SIZE
     /* Free SRAM past the RX slots, filled at start (spectral suppression):
      * not in the image. */
     WORK (rw) : ORIGIN = MEM_WORK, LENGTH = MEM_WORK_SIZE
@@ -27,22 +30,30 @@ SECTIONS {
     .entry : {
         KEEP(*(.entry))
         *(.text.start) /* KOZA_START, platform/bes3005/start.h */
-    } > START :code
+    } > START_X AT> START :code
     .text : {
         /* The download loader's way in (app/loader_entry.c), RAM build only. */
         KEEP(*(.loader_entry))
-        *(.text*) *(.rodata*)
+        *(.text*)
         . = ALIGN(4);
-    } > RAM :code
+    } > RAM_X AT> RAM :code
+    /* No unwinding: there are no exceptions and no C library. */
+    /DISCARD/ : { *(.ARM.exidx*) *(.ARM.extab*) }
     /* Include zeroed state in the transfer. There is no C runtime startup. */
     .data : {
         LONG(0)
         *(.data*) *(.bss*) *(COMMON)
         . = ALIGN(4);
     } > STATE :state
+    /* Constant data after the state, on the system bus, where the USB DMA
+     * reads it; the code region has no room left. */
+    .rodata : {
+        *(.rodata*)
+        . = ALIGN(4);
+    } > STATE :state
     .work (NOLOAD) : { *(.work*) } > WORK
 
-    ASSERT((koza_usb_main & ~1) == ORIGIN(START), "koza_usb_main must be the first byte")
+    ASSERT((koza_usb_main & ~1) == ORIGIN(START_X), "koza_usb_main must be the first byte")
     ASSERT(MEM_ENTRY >= MEM_IMAGE + 0x400, "room for the bench guard")
     ASSERT(ORIGIN(START) + SIZEOF(.entry) + MEM_STACK_MIN <= MEM_STACK_TOP,
            "the start code leaves less than MEM_STACK_MIN for the caller's stack")

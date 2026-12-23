@@ -6,6 +6,7 @@
 #include "memory_map.h"
 #include "timer0.h"
 #include "irq.h"
+#include <string.h>
 #include "usb/capture_pcm.h"
 
 enum {
@@ -53,16 +54,20 @@ enum {
     CFG = 4,
     FIFO = BES_CODEC + 0x1c, // the DMA side of the codec FIFOs
     TERMINAL = 0x80000000u,
-    // RX: 32-bit words, destination increment. TX: 16-bit, source increment.
+    // RX and TX: 32-bit words; RX increments the destination, TX the source.
     RX_CTRL = 0x08480000u + CAPTURE_WORDS,
-    TX_CTRL = 0x04240000u + 2 * PCM_BLOCK,
+    TX_CTRL = 0x04480000u + 2 * PCM_BLOCK,
+    // DAC_MODE: dual channel, 24-bit samples in 32-bit words.
+    TX_MODE = 9,
     RX_NODES = 8,
     RX_AHEAD = 6,
     TX_NODES = 16,
     TX_AHEAD = 8,
     GUARD = 4, // never relink a node this close to the active one
-    QUEUE = 512,
-    QUEUE_TARGET = 192,
+    QUEUE = 1024,
+    // The target depth: 4 ms at 48 kHz, 1.3 ms at 384 kHz.
+    QUEUE_TARGET_48K = 192,
+    QUEUE_TARGET_MAX = 512,
     TX_PERIOD = 50,
     // RX nodes are CAPTURE_MS long; the drain lets the whole RX chain run out.
     STALL_MS = 20,
@@ -83,9 +88,12 @@ struct node {
     uint32_t source, dest, next, control;
 };
 _Alignas(16) static volatile struct node rx_nodes[RX_NODES], tx_nodes[TX_NODES];
-_Alignas(4) static struct stereo tx_slots[TX_NODES][PCM_BLOCK];
-static struct stereo queue[QUEUE];
-static unsigned queue_head, queue_count;
+_Alignas(4) static struct frame24 tx_slots[TX_NODES][PCM_BLOCK];
+static struct frame24 queue[QUEUE];
+static unsigned queue_head, queue_count, queue_target = QUEUE_TARGET_48K;
+static uint32_t play_hz = 48000;
+// The DAC config for play_hz and the resampler step its family starts from.
+static uint32_t dac_cfg, step_nominal;
 
 static struct engine_config cfg;
 static unsigned status;
@@ -154,33 +162,34 @@ KOZA_START static bool baseline(void) {
 
 // Fill the next TX block from the queue. A short queue plays zeros. The queue
 // is filled by engine_play in the USB interrupt.
-static void render_locked(struct stereo *out);
-static void render(struct stereo *out) {
+static void render_locked(struct frame24 *out);
+static void render(struct frame24 *out) {
     const uint32_t primask = irq_save();
     render_locked(out);
     irq_restore(primask);
 }
-static void render_locked(struct stereo *out) {
+static void render_locked(struct frame24 *out) {
     // After an empty queue, wait for the target depth before playing again.
-    if (queue_count >= QUEUE_TARGET)
+    if (queue_count >= queue_target)
         primed = true;
     if (!primed || queue_count < PCM_BLOCK || stopping) {
         for (unsigned i = 0; i < PCM_BLOCK; i++)
-            out[i] = (struct stereo){0, 0};
+            out[i] = (struct frame24){0, 0};
         if (primed && !stopping)
             starved = tx_tail ? tx_tail : 1;
         primed = false;
         silent = true;
         return;
     }
-    bool zero = true;
-    for (unsigned i = 0; i < PCM_BLOCK; i++) {
-        out[i] = queue[queue_head];
-        zero = zero && !out[i].left && !out[i].right;
-        queue_head = (queue_head + 1) % QUEUE;
-    }
+    const unsigned first = PCM_BLOCK < QUEUE - queue_head ? PCM_BLOCK : QUEUE - queue_head;
+    memcpy(out, &queue[queue_head], first * sizeof *out);
+    memcpy(out + first, queue, (PCM_BLOCK - first) * sizeof *out);
+    queue_head = (queue_head + PCM_BLOCK) % QUEUE;
     queue_count -= PCM_BLOCK;
-    silent = zero;
+    uint32_t any = 0;
+    for (unsigned i = 0; i < PCM_BLOCK; i++)
+        any |= (uint32_t)(out[i].left | out[i].right);
+    silent = !any;
 }
 
 static void rx_node(uint32_t seq) {
@@ -188,7 +197,7 @@ static void rx_node(uint32_t seq) {
 }
 
 static void tx_node(uint32_t seq) {
-    struct stereo *slot = tx_slots[seq % TX_NODES];
+    struct frame24 *slot = tx_slots[seq % TX_NODES];
     render(slot);
     tx_nodes[seq % TX_NODES] =
         (struct node){(uint32_t)(uintptr_t)slot, FIFO, 0, TX_CTRL | TERMINAL};
@@ -283,7 +292,7 @@ KOZA_START static bool start_dma(void) {
     }
     tx_tail = TX_AHEAD;
     barrier();
-    if (!set(MODE, 5))
+    if (!set(MODE, TX_MODE))
         return fail(50), false;
     // Step 2: RX channel.
     rx_ch[SRC] = FIFO;
@@ -301,7 +310,7 @@ KOZA_START static bool start_dma(void) {
     if (dma[DMA_ENABLED] != 0xc1 || dma[DMA_TC] || dma[DMA_ERROR])
         return fail(52), false;
     // Step 3: resamplers.
-    tx_step = tx_rate_q30(93750);
+    tx_step = step_nominal;
     stats.step = tx_step;
     if (d[RSPL] || d[TX_STEP] || d[RX_STEP] || !set(RX_STEP, (uint32_t)RX_NOMINAL_Q30) ||
         !set(TX_STEP, tx_step) || !set(RSPL, 0x8e) || !set(RSPL, 0xce))
@@ -331,7 +340,7 @@ KOZA_START static bool start_dma(void) {
         return fail(56), false;
     // Steps 7 and 8: TX resampler, DAC and gain.
     rspl = 0xcf;
-    if (!set(RSPL, rspl) || !set(DAC, DAC_OFF + 7) || d[CONFIG] != 0x37 || d[TX_STATUS] != 0x24 ||
+    if (!set(RSPL, rspl) || !set(DAC, dac_cfg + 7) || d[CONFIG] != 0x37 || d[TX_STATUS] != 0x24 ||
         !set(GAIN_UPDATE, 0) || !set(GAIN0, cfg.dac_gain | GAIN_SEL) ||
         !set(GAIN1, cfg.dac_gain | GAIN_SEL) || !set(GAIN_UPDATE, 1))
         return fail(57), false;
@@ -339,6 +348,64 @@ KOZA_START static bool start_dma(void) {
     if (!set(ADC, cfg.adc_cfg) || !set(CONFIG, 0x3f) || d[ADC0] != ((cfg.mic_gain << 8) | 0x88))
         return fail(58), false;
     return true;
+}
+
+// Playback rates (SDK rate table, docs/codec-interface.md): the codec clock
+// and the resampler step stay those of the rate's family, 48 kHz or 44.1 kHz;
+// a higher rate takes stages out of the DAC's interpolation instead. DAC_CFG
+// 0x8c bits 17-18 select the oversampling (2 up to 48 kHz, 1 at 96 kHz, 0
+// from 192 kHz) and bit 11 bypasses HBF3 at 384 kHz.
+#define OSR_SHIFT 17u
+#define OSR_MASK (3u << OSR_SHIFT)
+#define HBF3_BYPASS (1u << 11)
+static bool rate_config(uint32_t hz, uint32_t *dac, uint32_t *step) {
+    const uint32_t family = hz % 11025u ? 48000u : 44100u;
+    const uint32_t ratio = hz / family;
+    if (hz % family || (ratio != 1 && ratio != 2 && ratio != 4 && ratio != 8))
+        return false;
+    const uint32_t osr = ratio == 1 ? 2u : ratio == 2 ? 1u : 0u;
+    *dac = (DAC_OFF & ~OSR_MASK) | osr << OSR_SHIFT | (ratio == 8 ? HBF3_BYPASS : 0u);
+    // The 44.1 kHz step is the 48 kHz one times 147/160 (SDK 0x3c361134 and
+    // 0x4189374c), in 32 bits.
+    const uint32_t base = tx_rate_q30(93750);
+    *step = family == 48000u ? base : base / 160u * 147u + base % 160u * 147u / 160u;
+    return true;
+}
+
+static void rate_apply(uint32_t hz, uint32_t dac, uint32_t step) {
+    play_hz = hz;
+    dac_cfg = dac;
+    step_nominal = step;
+    uint32_t target = QUEUE_TARGET_48K * (hz / 1000u) / 48u;
+    queue_target = target < QUEUE_TARGET_48K   ? QUEUE_TARGET_48K
+                   : target > QUEUE_TARGET_MAX ? QUEUE_TARGET_MAX
+                                               : target;
+    trim = 0;
+    depth_sum = depth_polls = 0;
+}
+
+bool engine_set_rate(uint32_t hz) {
+    uint32_t dac, step;
+    if (!rate_config(hz, &dac, &step))
+        return false;
+    const uint32_t primask = irq_save();
+    const bool live = running && !stopping && !status;
+    rate_apply(hz, dac, step);
+    queue_head = queue_count = 0;
+    primed = false;
+    starved = 0;
+    if (live) {
+        tx_step = step;
+        stats.step = tx_step;
+        if (!set(DAC, dac + 7) || !set_tx_step(tx_step))
+            fail(74);
+    }
+    irq_restore(primask);
+    return true;
+}
+
+uint32_t engine_rate(void) {
+    return play_hz;
 }
 
 // The IIR stages go in before IIR_A is enabled, so it never runs on the
@@ -373,6 +440,12 @@ KOZA_START bool engine_start(const struct engine_config *config) {
     stopping = primed = false;
     silent = true;
     cfg = *config;
+    if (!dac_cfg) {
+        uint32_t dac = 0, step = 0;
+        if (!rate_config(play_hz, &dac, &step))
+            return fail(74), false;
+        rate_apply(play_hz, dac, step);
+    }
     if (cfg.mic_gain >= (1u << 20) || cfg.dac_gain >= (1u << 20) || (cfg.adc_cfg & ~0x1fffu) ||
         (cfg.adc_cfg & 7u) != 7u || cfg.mic_stages > IIR_STAGES ||
         (cfg.mic_stages && !cfg.mic_iir)) {
@@ -418,17 +491,20 @@ static void adjust_tx(void) {
     stats.fifo = (uint32_t)mean;
     if (!primed)
         return; // no playback: hold the step and the learned ratio
-    const int32_t error = mean - (int32_t)QUEUE_TARGET;
+    // In frames at 48 kHz, so the loop gain stays the same at every rate.
+    const int32_t error = (mean - (int32_t)queue_target) * 48000 / (int32_t)play_hz;
     trim += error * TX_KI;
     if (trim > TX_TRIM)
         trim = TX_TRIM;
     if (trim < -TX_TRIM)
         trim = -TX_TRIM;
-    int64_t step = (int64_t)tx_rate_q30(93750) + trim + (int64_t)error * TX_KP;
-    if (step < TX_MIN)
-        step = TX_MIN;
-    if (step > TX_MAX)
-        step = TX_MAX;
+    // About 6 percent around the family's step.
+    const int64_t nominal = step_nominal, span = nominal / 16;
+    int64_t step = nominal + trim + (int64_t)error * TX_KP;
+    if (step < nominal - span)
+        step = nominal - span;
+    if (step > nominal + span)
+        step = nominal + span;
     if ((uint32_t)step != tx_step) {
         tx_step = (uint32_t)step;
         stats.step = tx_step;
@@ -528,6 +604,17 @@ static void tx_build(uint32_t seq) {
     tx_node(seq);
 }
 
+// Track and extend the TX chain. From the loop with the USB interrupt off,
+// and from the interrupt.
+static unsigned tx_service(void) {
+    if (!track(tx_ch, tx_nodes, TX_NODES, &tx_active, tx_tail))
+        return 63;
+    while (tx_tail - tx_active < TX_AHEAD)
+        if (!extend(tx_nodes, TX_NODES, tx_active, &tx_tail, TX_CTRL, tx_build))
+            return 65;
+    return 0;
+}
+
 void engine_poll(void) {
     if (!running || stopping || status)
         return;
@@ -535,8 +622,7 @@ void engine_poll(void) {
         fail(62);
         return;
     }
-    if (!track(rx_ch, rx_nodes, RX_NODES, &rx_active, rx_tail) ||
-        !track(tx_ch, tx_nodes, TX_NODES, &tx_active, tx_tail)) {
+    if (!track(rx_ch, rx_nodes, RX_NODES, &rx_active, rx_tail)) {
         fail(63);
         return;
     }
@@ -545,11 +631,13 @@ void engine_poll(void) {
             fail(64);
             return;
         }
-    while (tx_tail - tx_active < TX_AHEAD)
-        if (!extend(tx_nodes, TX_NODES, tx_active, &tx_tail, TX_CTRL, tx_build)) {
-            fail(65);
-            return;
-        }
+    const uint32_t primask = irq_save();
+    const unsigned tx_fault = tx_service();
+    irq_restore(primask);
+    if (tx_fault) {
+        fail(tx_fault);
+        return;
+    }
     // TX completes a node every millisecond. A stalled DMA is a fault.
     if (tx_active != stats.tx_blocks) {
         stats.tx_blocks = tx_active;
@@ -561,23 +649,35 @@ void engine_poll(void) {
     stats.rx_blocks = rx_active;
     if (!howl())
         return;
+    const uint32_t locked = irq_save();
     adjust_tx();
+    irq_restore(locked);
 }
 
-void engine_play(const struct stereo *frames, unsigned count) {
+void engine_tx_service(void) {
+    if (!running || stopping || status)
+        return;
+    const unsigned fault = tx_service();
+    if (fault)
+        fail(fault);
+}
+
+void engine_play(const struct frame24 *frames, unsigned count) {
     if (starved) {
         stats.underruns++;
         stats.last_underrun = starved;
         starved = 0;
     }
-    for (unsigned i = 0; i < count; i++) {
-        if (queue_count == QUEUE) {
-            stats.dropped += count - i;
-            return;
-        }
-        queue[(queue_head + queue_count) % QUEUE] = frames[i];
-        queue_count++;
+    if (count > QUEUE - queue_count) {
+        stats.dropped += count - (QUEUE - queue_count);
+        count = QUEUE - queue_count;
     }
+    // In at most two runs around the end of the ring.
+    const unsigned at = (queue_head + queue_count) % QUEUE;
+    const unsigned first = count < QUEUE - at ? count : QUEUE - at;
+    memcpy(&queue[at], frames, first * sizeof *frames);
+    memcpy(queue, frames + first, (count - first) * sizeof *frames);
+    queue_count += count;
 }
 
 void engine_flush(void) {
@@ -642,7 +742,7 @@ KOZA_START void engine_stop(void) {
     for (unsigned i = 0; i < TX_NODES; i++)
         if (i != tx_active % TX_NODES)
             for (unsigned j = 0; j < PCM_BLOCK; j++)
-                tx_slots[i][j] = (struct stereo){0, 0};
+                tx_slots[i][j] = (struct frame24){0, 0};
     barrier();
     while (!chain_ended() && start - timer0_sample() < DRAIN_TICKS) {
     }

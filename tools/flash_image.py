@@ -34,7 +34,7 @@ def first_load_address(elf):
     for i, line in enumerate(lines):
         f = line.split()
         if len(f) >= 7 and f[0].isdigit() and "ALLOC" in lines[i + 1]:
-            return int(f[3], 16)
+            return int(f[4], 16)  # the LMA: the code runs at its code-bus alias
     raise SystemExit("no loadable section")
 
 
@@ -49,7 +49,9 @@ def pack(elf, image, out):
     payload = open(image, "rb").read()
     payload += b"\0" * (-len(payload) % 4)
     load = first_load_address(elf)
-    entry = symbols(elf)["koza_usb_main"] | 1
+    # The switch jumps to the entry where it copied the image: the system-bus
+    # address. The code is linked at its code-bus alias and runs either way.
+    entry = symbols(elf)["koza_usb_main"] - MEM["MEM_SRAM_CODE"] + MEM["MEM_SRAM"] | 1
     blob = seal(load, payload, entry, STACK)
     info = check(blob)
     open(out, "wb").write(blob)

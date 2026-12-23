@@ -1,0 +1,62 @@
+--- a/src/portable/synopsys/dwc2/dcd_dwc2.c
++++ b/src/portable/synopsys/dwc2/dcd_dwc2.c
+@@ -810,6 +810,9 @@
+   xfer_status[0][TUSB_DIR_IN].max_size = CFG_TUD_ENDPOINT0_SIZE;
+ 
+   uint32_t gintmsk = GINTMSK_OTGINT | GINTMSK_IEPINT | GINTMSK_IISOIXFRM;
++#ifdef KOZA_BES3005
++  gintmsk |= GINTMSK_PXFRM_IISOOXFRM;
++#endif
+   if(dma_device_enabled(dwc2)) {
+     gintmsk |= GINTMSK_OEPINT;
+     dma_setup_prepare(rhport);
+@@ -1137,8 +1140,35 @@
+   }
+ }
+ 
++#ifdef KOZA_BES3005
++// At high speed Koza sends and receives audio every microframe (bInterval
++// 1). The driver picks an iso endpoint's microframe parity when it arms it,
++// and an interrupt served past the start of the next microframe picks the
++// wrong one: that endpoint then waits for ever (IN) or misses every packet
++// of the other parity (OUT). On an incomplete-iso interrupt, set every
++// waiting iso endpoint of the direction to the coming microframe; one that
++// was right stays right, and the armed transfer is kept.
++static void koza_iso_parity(dwc2_regs_t *dwc2, uint8_t dir) {
++  const uint32_t odd_next = (((dwc2->dsts & DSTS_FNSOF) >> DSTS_FNSOF_Pos) + 1u) & 1u;
++  const uint8_t ep_count = dwc2_ep_count(dwc2);
++  for (uint8_t epnum = 1; epnum < ep_count; epnum++) {
++    dwc2_dep_t *dep = &dwc2->ep[dir == TUSB_DIR_IN ? 0 : 1][epnum];
++    const uint32_t ctl = dep->ctl;
++    if ((ctl & EPCTL_EPENA) && ((ctl & EPCTL_EPTYP_Msk) >> EPCTL_EPTYP_Pos) == DEPCTL_EPTYPE_ISOCHRONOUS) {
++      dep->ctl = ctl | (odd_next ? EPCTL_SODDFRM : EPCTL_SD0PID_SEVNFRM);
++    }
++  }
++}
++#endif
++
+ static void handle_incomplete_iso_in(uint8_t rhport) {
+   dwc2_regs_t      *dwc2    = DWC2_REG(rhport);
++#ifdef KOZA_BES3005
++  if (((dwc2_dsts_t){.value = dwc2->dsts}).enum_speed == DCFG_SPEED_HIGH) {
++    koza_iso_parity(dwc2, TUSB_DIR_IN);
++    return;
++  }
++#endif
+   const dwc2_dsts_t dsts    = {.value = dwc2->dsts};
+   const uint32_t    odd_now = dsts.frame_number & 1u;
+ 
+@@ -1278,6 +1308,13 @@
+   }
+ #endif
+ 
++#ifdef KOZA_BES3005
++  if (gintsts & GINTSTS_PXFR_INCOMPISOOUT) {
++    dwc2->gintsts = GINTSTS_PXFR_INCOMPISOOUT;
++    koza_iso_parity(dwc2, TUSB_DIR_OUT);
++  }
++#endif
++
+   // Incomplete isochronous IN transfer interrupt handling.
+   if (gintsts & GINTSTS_IISOIXFR) {
+     dwc2->gintsts = GINTSTS_IISOIXFR;

@@ -27,6 +27,18 @@
 7. **Permanent install and app.** A permanent USB serial number is done: `KOZA` and the unit's CRC, PipeWire remembers the volume between sessions (2026-12-19). Koza is written to flash and starts at power-up, the stock firmware stays as a fallback: `koza_ctl.py stock` or the key at power-up ([standalone-boot.md](docs/standalone-boot.md), 2026-12-20).
 8. **Recording latency and USB high speed (2026-12-20–21).** Recording blocks of 5 ms instead of 40: end-to-end latency on the desk 81.5 ms instead of 142 ms, the rest is mostly in the host's buffers. Volume changes at a zero crossing of the signal, no clicks when adjusting (by ear, flash). High speed worked in a separate build `headset_hs_dry` following the logic of the stock firmware; it gives almost no gain for the sound, the build was removed on 2026-12-22 (tag `lab-images-2026-12-22`).
 
+## Playback modes
+
+| | Koza offers | What the T1 hardware does with it |
+|---|---|---|
+| Rates | 44.1, 48, 88.2, 96, 176.4, 192, 352.8, 384 kHz | The codec clock stays 24 MHz; above 48 kHz the DAC skips interpolation stages (OSR, HBF3) instead of resampling. Played clean on T1 at every rate (counters); not yet listened to |
+| Formats | 16, 24 (3-byte) and 32 bits | Everything goes to the DAC as 24 bits; the DAC itself is 20-bit. 32-bit input keeps its top 24 bits |
+| Microphone | mono 16-bit, 48 kHz | One mono microphone on the cable |
+| Processing | EQ presets, volume at every rate | Above 192 kHz the recording uses the gate instead of the spectral suppression (CPU) |
+
+What is not known: the analog bandwidth of the output, so whether
+anything above 20 kHz reaches the earphones at all.
+
 ## How we test
 
 - `./tools/check.sh` is one command for everything that does not need T1. CI runs the same command.

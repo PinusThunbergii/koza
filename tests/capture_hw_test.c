@@ -1,6 +1,7 @@
 #include "capture.h"
 #include "capture_pcm.h"
 #include "rx_rate.h"
+#include "../engine.h"
 #include "check.h"
 #include <stdio.h>
 
@@ -28,6 +29,10 @@ volatile uint32_t *capture_slot_rewrite(unsigned slot) {
     (void)slot;
     CHECK(false);
     return NULL;
+}
+// The playback rate: the noise modes stay off here, so it does not matter.
+uint32_t engine_rate(void) {
+    return 48000;
 }
 bool capture_set_step(uint32_t value) {
     CHECK(last != active);

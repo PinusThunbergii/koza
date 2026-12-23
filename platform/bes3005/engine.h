@@ -28,8 +28,17 @@ bool engine_running(void);
 // First fault, 0 if none.
 unsigned engine_status(void);
 
-// USB playback. Frames beyond the FIFO capacity are dropped and counted.
-void engine_play(const struct stereo *frames, unsigned count);
+// USB playback, 24-bit frames. Frames beyond the queue are dropped and
+// counted.
+void engine_play(const struct frame24 *frames, unsigned count);
+// The playback rate: 44.1, 48, 88.2, 96, 176.4, 192, 352.8 or 384 kHz.
+// Takes effect at once, also while running, and forgets queued playback.
+// False for any other rate.
+bool engine_set_rate(uint32_t hz);
+uint32_t engine_rate(void);
+// The TX chain from the USB interrupt, which at high speed comes every
+// 125 us: at 384 kHz a codec block lasts 125 us.
+void engine_tx_service(void);
 // Forget queued playback, for example when the host closes the stream.
 void engine_flush(void);
 // True while the last rendered TX block held only zeros.

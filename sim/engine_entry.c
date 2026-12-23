@@ -19,7 +19,7 @@ unsigned sim_poll(void) {
     return engine_status();
 }
 
-void sim_play(const struct stereo *frames, unsigned count) {
+void sim_play(const struct frame24 *frames, unsigned count) {
     engine_play(frames, count);
 }
 
@@ -30,6 +30,14 @@ unsigned sim_stop(void) {
 
 void sim_stats(struct engine_stats *out) {
     engine_stats(out);
+}
+
+void *memcpy(void *d, const void *s, size_t n) {
+    unsigned char *o = d;
+    const unsigned char *i = s;
+    while (n--)
+        *o++ = *i++;
+    return d;
 }
 
 void *memset(void *p, int v, size_t n) {

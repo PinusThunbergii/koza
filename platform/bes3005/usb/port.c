@@ -4,6 +4,7 @@
 #include "../start.h"
 #include "../timer0.h"
 #include "../irq.h"
+#include "../engine.h"
 #include "../regs.h"
 #include "../boot/cold.h"
 #include "device/dcd.h"
@@ -36,6 +37,7 @@ uint32_t tusb_time_millis_api(void) {
 static void usb_irq(void) {
     dcd_int_handler(0);
     tud_task_ext(0, false);
+    engine_tx_service(); // about every microframe: SOF interrupts too
 }
 
 // Any other interrupt is not Koza's: switch it off.

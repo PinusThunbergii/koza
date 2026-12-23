@@ -1,4 +1,4 @@
-// UAC2 digital loopback. All DCD and class callbacks run in the polling loop.
+// UAC2 headset. All DCD and class callbacks run in the USB interrupt.
 #include "tusb.h"
 #include "device/dcd.h"
 #include "dwc2_common.h"
@@ -13,10 +13,15 @@ enum {
     FEATURE_BYTES = TUD_AUDIO20_DESC_FEATURE_UNIT_LEN(2) + MIC_BYTES,
     SPEAKER_SOURCE = SPEAKER_UNIT
 };
-// One packet per millisecond, 48 frames. One per 125 us microframe was tried
-// on T1: the polling loop then falls behind and EP0 answers come late
-// (2026-12-23).
-enum { IN_EP = 0x81, OUT_EP = 2, FRAMES = 6, MONO = 2 * FRAMES, STEREO = 4 * FRAMES, CLOCK_ID = 4 };
+// One packet per 125 us microframe. Capture: mono PCM16 at 48 kHz, 6 frames.
+// Playback: stereo at 44.1 to 384 kHz in three formats, alternate settings
+// 1 to 3: 16 bits, 24 bits in 3 bytes, 32 bits. A packet holds up to 48
+// frames, one more when the host's clock runs ahead.
+enum { IN_EP = 0x81, OUT_EP = 2, FRAMES = 6, MONO = 2 * FRAMES };
+enum { PLAY_FRAMES = 49, PLAY_ALTS = 3, PLAY_MAX = 8 * PLAY_FRAMES };
+// Clock 4 is the playback clock, programmable; clock 9 the microphone's,
+// fixed at 48 kHz.
+enum { CLOCK_ID = 4, MIC_CLOCK_ID = 9 };
 // High speed: bInterval counts 2^(n-1) microframes. Audio goes every
 // microframe (6 frames at 48 kHz), as in the stock firmware: one packet per
 // millisecond leaves the DWC2 core guessing the microframe parity the host
@@ -60,12 +65,14 @@ static struct equalizer eq; // flat until the host selects a preset
 enum { MEDIA_EP = 0x82, INTERFACES = 4, HID_BYTES = TUD_HID_DESC_LEN };
 enum {
     TERMINALS = TUD_AUDIO20_DESC_INPUT_TERM_LEN + TUD_AUDIO20_DESC_OUTPUT_TERM_LEN,
-    STREAM = 2 * TUD_AUDIO20_DESC_STD_AS_LEN + TUD_AUDIO20_DESC_CS_AS_INT_LEN +
+    ALT = TUD_AUDIO20_DESC_STD_AS_LEN + TUD_AUDIO20_DESC_CS_AS_INT_LEN +
         TUD_AUDIO20_DESC_TYPE_I_FORMAT_LEN + TUD_AUDIO20_DESC_STD_AS_ISO_EP_LEN +
         TUD_AUDIO20_DESC_CS_AS_ISO_EP_LEN,
-    ENTITIES = TUD_AUDIO20_DESC_CLK_SRC_LEN + 2 * TERMINALS + FEATURE_BYTES,
+    STREAM = TUD_AUDIO20_DESC_STD_AS_LEN + ALT,
+    PLAY_STREAM = TUD_AUDIO20_DESC_STD_AS_LEN + PLAY_ALTS * ALT,
+    ENTITIES = 2 * TUD_AUDIO20_DESC_CLK_SRC_LEN + 2 * TERMINALS + FEATURE_BYTES,
     TOTAL = TUD_CONFIG_DESC_LEN + TUD_AUDIO20_DESC_IAD_LEN + TUD_AUDIO20_DESC_STD_AC_LEN +
-        TUD_AUDIO20_DESC_CS_AC_LEN + ENTITIES + 2 * STREAM + HID_BYTES,
+        TUD_AUDIO20_DESC_CS_AC_LEN + ENTITIES + STREAM + PLAY_STREAM + HID_BYTES,
     SYNC_DATA = (unsigned)TUSB_XFER_ISOCHRONOUS | (unsigned)TUSB_ISO_EP_ATT_SYNCHRONOUS
 };
 static const tusb_desc_device_t device = {.bLength = sizeof(tusb_desc_device_t),
@@ -87,10 +94,14 @@ static const uint8_t config[] = {
     TUD_AUDIO20_DESC_IAD(0, 3, 0),
     TUD_AUDIO20_DESC_STD_AC(0, 0, 0),
     TUD_AUDIO20_DESC_CS_AC(0x0200, AUDIO20_FUNC_HEADSET, ENTITIES, 0),
-    TUD_AUDIO20_DESC_CLK_SRC(CLOCK_ID, 5, 1, 0, 0),
-    TUD_AUDIO20_DESC_INPUT_TERM(1, AUDIO_TERM_TYPE_IN_GENERIC_MIC, 0, CLOCK_ID, 1, 0, 0, 0, 0),
+    // Attributes 7: internal programmable, synchronized to SOF; controls 3:
+    // frequency read and write. The microphone's: internal fixed, read only.
+    TUD_AUDIO20_DESC_CLK_SRC(CLOCK_ID, 7, 3, 0, 0),
+    TUD_AUDIO20_DESC_CLK_SRC(MIC_CLOCK_ID, 5, 1, 0, 0),
+    TUD_AUDIO20_DESC_INPUT_TERM(1, AUDIO_TERM_TYPE_IN_GENERIC_MIC, 0, MIC_CLOCK_ID, 1, 0, 0, 0, 0),
     TUD_AUDIO20_DESC_FEATURE_UNIT(MIC_UNIT, 1, 0, 15, 0),
-    TUD_AUDIO20_DESC_OUTPUT_TERM(3, AUDIO_TERM_TYPE_USB_STREAMING, 0, MIC_SOURCE, CLOCK_ID, 0, 0),
+    TUD_AUDIO20_DESC_OUTPUT_TERM(3, AUDIO_TERM_TYPE_USB_STREAMING, 0, MIC_SOURCE, MIC_CLOCK_ID, 0,
+                                 0),
     TUD_AUDIO20_DESC_INPUT_TERM(5, AUDIO_TERM_TYPE_USB_STREAMING, 0, CLOCK_ID, 2, 3, 0, 0, 0),
     TUD_AUDIO20_DESC_FEATURE_UNIT(SPEAKER_UNIT, 5, 0, 15, 0, 0),
     TUD_AUDIO20_DESC_OUTPUT_TERM(6, AUDIO_TERM_TYPE_OUT_GENERIC_SPEAKER, 0, SPEAKER_SOURCE,
@@ -103,12 +114,17 @@ static const uint8_t config[] = {
     TUD_AUDIO20_DESC_STD_AS_ISO_EP(IN_EP, SYNC_DATA, MONO, ISO_INTERVAL),
     TUD_AUDIO20_DESC_CS_AS_ISO_EP(0, 0, 0, 0),
     TUD_AUDIO20_DESC_STD_AS_INT(2, 0, 0, 0),
-    TUD_AUDIO20_DESC_STD_AS_INT(2, 1, 1, 0),
-    TUD_AUDIO20_DESC_CS_AS_INT(5, 0, AUDIO20_FORMAT_TYPE_I, AUDIO20_DATA_FORMAT_TYPE_I_PCM, 2, 3,
-                               0),
-    TUD_AUDIO20_DESC_TYPE_I_FORMAT(2, 16),
-    TUD_AUDIO20_DESC_STD_AS_ISO_EP(OUT_EP, SYNC_DATA, STEREO, ISO_INTERVAL),
-    TUD_AUDIO20_DESC_CS_AS_ISO_EP(0, 0, 0, 0),
+#define KOZA_PLAY_ALT(alt, bytes, bits)                                                            \
+    TUD_AUDIO20_DESC_STD_AS_INT(2, alt, 1, 0),                                                     \
+        TUD_AUDIO20_DESC_CS_AS_INT(5, 0, AUDIO20_FORMAT_TYPE_I, AUDIO20_DATA_FORMAT_TYPE_I_PCM, 2, \
+                                   3, 0),                                                          \
+        TUD_AUDIO20_DESC_TYPE_I_FORMAT(bytes, bits),                                               \
+        TUD_AUDIO20_DESC_STD_AS_ISO_EP(OUT_EP, SYNC_DATA, 2 * (bytes) * PLAY_FRAMES,               \
+                                       ISO_INTERVAL),                                              \
+        TUD_AUDIO20_DESC_CS_AS_ISO_EP(0, 0, 0, 0)
+    KOZA_PLAY_ALT(1, 2, 16),
+    KOZA_PLAY_ALT(2, 3, 24),
+    KOZA_PLAY_ALT(3, 4, 32),
     TUD_HID_DESCRIPTOR(3, 0, HID_ITF_PROTOCOL_NONE, sizeof media_report, MEDIA_EP, 8, HID_INTERVAL),
 };
 _Static_assert(sizeof config == TOTAL, "Duplex descriptor length");
@@ -197,13 +213,15 @@ const uint16_t *tud_descriptor_string_cb(uint8_t index, uint16_t lang) {
     return index == 1 && lang == language[1] ? product : NULL;
 }
 
+// The shared RX FIFO holds two of the largest playback packets with their
+// status words, the setup packets and the global OUT NAK entries.
 enum {
-    RX_WORDS = 128,
-    TX0 = (33u << 16) | 128u,
-    TX1 = (32u << 16) | 161u,
-    TX2 = (32u << 16) | 193u
+    RX_WORDS = 256,
+    TX0 = (33u << 16) | 256u,
+    TX1 = (32u << 16) | 289u,
+    TX2 = (32u << 16) | 321u
 };
-_Static_assert(RX_WORDS >= 14 + 2 * (STEREO / 4 + 1) + 2 * 7 && 193 + 32 <= 968,
+_Static_assert(RX_WORDS >= 14 + 2 * (PLAY_MAX / 4 + 1) + 2 * 7 && 321 + 32 <= 968,
                "DWC2 FIFO layout");
 
 // Capture: blocks of 1 ms (48 samples) from capture_pcm, 6 per packet.
@@ -236,13 +254,17 @@ bool capture_submit(const int16_t samples[48]) {
     return ready;
 }
 
-// Called after endpoint shutdown and FIFO flush on reset and configuration close.
+// Called after endpoint shutdown on reset and configuration close. The
+// FIFOs are flushed after the new layout: before it, TX1 kept the free
+// space of the old one and the microphone endpoint never sent on T1.
 void koza_duplex_fifo_init(void) {
     dwc2_regs_t *regs = DWC2_REG(0);
     regs->dieptxf[1] = TX2;
     regs->dieptxf[0] = TX1;
     regs->dieptxf0 = TX0;
     regs->grxfsiz = RX_WORDS;
+    dfifo_flush_tx(regs, 0x10); // all TX FIFOs
+    dfifo_flush_rx(regs);
     sending = false;
     head = count = sent_in_block = 0;
     engine_flush();
@@ -252,13 +274,15 @@ bool dcd_edpt_iso_alloc(uint8_t port, uint8_t ep, uint16_t size) {
     const dwc2_regs_t *regs = DWC2_REG(0);
     return !port && regs->gdfifocfg == 0x03c80400u && regs->grxfsiz == RX_WORDS &&
            regs->dieptxf0 == TX0 && regs->dieptxf[0] == TX1 && regs->dieptxf[1] == TX2 &&
-           ((ep == IN_EP && size == MONO) || (ep == OUT_EP && size == STEREO));
+           ((ep == IN_EP && size == MONO) || (ep == OUT_EP && size == PLAY_MAX));
 }
 
 bool tud_audio_set_itf_cb(uint8_t port, const tusb_control_request_t *r) {
     if (port)
         return false;
     if (r->wIndex == 2) {
+        if (r->wValue > PLAY_ALTS)
+            return false;
         engine_flush();
         eq_start(&eq); // a new stream starts from clean filter history
     }
@@ -274,17 +298,63 @@ bool tud_audio_set_itf_cb(uint8_t port, const tusb_control_request_t *r) {
     return true;
 }
 
+// A host clock change: the codec and the equalizer follow it.
+bool headset_play_rate(uint32_t hz) {
+    if (!engine_set_rate(hz))
+        return false;
+    eq_rate(&eq, hz);
+    eq_start(&eq);
+    return true;
+}
+
+uint32_t headset_play_hz(void) {
+    return engine_rate();
+}
+
+// One packet to 24-bit frames: 16 bits shift up, 32 bits keep their top 24.
+// One loop per format: at 384 kHz this runs for 768 000 samples a second.
+static unsigned unpack(const uint8_t *in, unsigned bytes, unsigned size, struct frame24 *out) {
+    const unsigned frames = bytes / (2u * size);
+    int32_t *o = &out[0].left;
+    const unsigned n = 2u * frames;
+    if (size == 2) {
+        const int16_t *x = (const int16_t *)(const void *)in;
+        for (unsigned i = 0; i < n; i++)
+            o[i] = x[i] * 256;
+    } else if (size == 4) {
+        const int32_t *x = (const int32_t *)(const void *)in;
+        for (unsigned i = 0; i < n; i++)
+            o[i] = x[i] >> 8;
+    } else {
+        // Four samples from three aligned words, then the rest byte by byte.
+        const uint32_t *w = (const uint32_t *)(const void *)in;
+        unsigned i = 0;
+        for (; i + 4 <= n; i += 4, w += 3) {
+            o[i] = (int32_t)(w[0] << 8) >> 8;
+            o[i + 1] = (int32_t)(w[0] >> 16 | w[1] << 16) >> 8;
+            o[i + 2] = (int32_t)(w[1] >> 8 | w[2] << 24) >> 8;
+            o[i + 3] = (int32_t)w[2] >> 8;
+        }
+        for (in += 3 * i; i < n; i++, in += 3)
+            o[i] =
+                (int32_t)((uint32_t)in[0] << 8 | (uint32_t)in[1] << 16 | (uint32_t)in[2] << 24) >>
+                8;
+    }
+    return frames;
+}
+
 bool tud_audio_rx_done_isr(uint8_t port, uint16_t bytes, uint8_t function, uint8_t ep,
                            uint8_t alt) {
-    int16_t stereo[FRAMES * 2];
-    if (port || function || ep != OUT_EP || alt != 1)
+    _Alignas(4) static uint8_t packet[PLAY_MAX];
+    static struct frame24 frames[PLAY_FRAMES];
+    if (port || function || ep != OUT_EP || !alt || alt > PLAY_ALTS)
         return false;
-    if (tud_audio_read(stereo, STEREO) != STEREO || bytes != STEREO) {
+    const unsigned size = alt + 1u;
+    if (bytes > PLAY_MAX || tud_audio_read(packet, bytes) != bytes || bytes % (2u * size))
         return true;
-    }
-    _Static_assert(sizeof(struct stereo) == 4, "PCM16 stereo frame");
-    eq_render(&eq, (struct stereo *)(void *)stereo, FRAMES);
-    engine_play((const struct stereo *)(const void *)stereo, FRAMES);
+    const unsigned n = unpack(packet, bytes, size, frames);
+    eq_render(&eq, frames, n);
+    engine_play(frames, n);
     return true;
 }
 

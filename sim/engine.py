@@ -152,8 +152,9 @@ class Board:
             if n:
                 src = self.get(base)
                 assert self.get(base + 4) == FIFO and control & (1 << 26)
-                self.tx += struct.unpack(f"<{take}h", self.cpu.mem_read(src, 2*take))
-                self.put(base, src + 2*take)
+                # 24-bit samples in 32-bit words; back to the 16-bit ramp.
+                self.tx += [v >> 8 for v in struct.unpack(f"<{take}i", self.cpu.mem_read(src, 4*take))]
+                self.put(base, src + 4*take)
             else:
                 dst = self.get(base + 4)
                 assert self.get(base) == FIFO and control & (1 << 27)
@@ -194,7 +195,7 @@ class Board:
         return dict(zip(keys, struct.unpack("<8I", self.cpu.mem_read(STATS, 32))))
 
     def play(self, frames):
-        data = b"".join(struct.pack("<hh", left, right) for left, right in frames)
+        data = b"".join(struct.pack("<ii", left << 8, right << 8) for left, right in frames)
         self.cpu.mem_write(BUFFER, data)
         self.call("play", BUFFER, len(frames))
 
