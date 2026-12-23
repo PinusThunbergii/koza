@@ -29,6 +29,19 @@ Checked on one T1 only, under Linux, plus a short check on Android. More in
 [what the firmware does](docs/firmware.md), [what is known about the
 hardware](docs/hardware.md) and the [roadmap](ROADMAP.md).
 
+## Audio modes
+
+| | Modes | Notes |
+|---|---|---|
+| Playback | 44.1, 48, 88.2, 96, 176.4, 192, 352.8, 384 kHz; 16, 24 (3-byte) or 32 bits; stereo | Chosen by the host, switches without a reconnect. The DAC gets 24 bits (it is a 20-bit DAC); 32-bit input keeps its top 24 bits. Above 48 kHz the codec skips interpolation stages, as the stock firmware does |
+| Recording | 48 kHz, 16 bits, mono | The one microphone on the cable. No other rates: none are needed |
+| EQ, volume, transparency | every playback rate | |
+| Noise reduction of the recording | spectral suppression (default), level gate or off | While playback runs at 352.8 or 384 kHz with the microphone open, the gate stands in for the spectral suppression: the USB interrupt then takes up to three quarters of the core |
+
+All playback modes were checked on T1 by counters (no underruns, also with
+recording at the same time), not yet by ear. Whether anything above 20 kHz
+reaches the earphones (the analog bandwidth) is not known.
+
 ## Quick start
 
 Linux x86-64. Tools: Git, Python 3, CMake 3.22+, Ninja, Clang, ARM GCC with

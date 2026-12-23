@@ -1376,3 +1376,18 @@ through PipeWire at the same time, 5 silent 5 ms blocks of 19,569 in 98 s.
 Above 192 kHz the gate stands in for the spectral suppression on the
 recording. Not checked: listening at the higher rates, the analog
 bandwidth, and the cold start from flash.
+
+### Lost control writes at high speed — 2026-12-23
+
+`flash.py update` at high speed timed out on the first program command;
+erase and read went through. The SET_REPORT with the data timed out on the
+host (5 s, no status stage), for some payloads every time (48 bytes of
+0xff or 0x55) and for others never (0x01), in the committed high-speed
+build as well. A debug build changed which payloads failed: timing, not
+content. A log of the EP0 OUT interrupts showed the data stage of a
+control write complete in two ways. Either XFRC alone, followed by
+XFRC + STSPHSRCVD. Or, served later, a single XFRC + STSPHSRCVD. The
+driver skips any OUT completion with STSPHSRCVD, so in the second case the
+data stage never completed. Patch 0003 now marks an EP0 OUT data stage
+while it is armed and counts its completion even with STSPHSRCVD. Then
+every payload went through, and 8 KB programmed in 0.3 s with no failures.
