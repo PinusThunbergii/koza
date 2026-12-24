@@ -299,9 +299,16 @@ bool tud_audio_set_itf_cb(uint8_t port, const tusb_control_request_t *r) {
 }
 
 // A host clock change: the codec and the equalizer follow it.
+// Above 192 kHz the equalizer is bypassed: at 352.8 and 384 kHz with the
+// microphone open it overloaded the USB interrupt on T1 and the session
+// ended (2026-12-24). The preset stays selected for the lower rates.
+enum { EQ_MAX_HZ = 192000 };
+static bool eq_bypass;
+
 bool headset_play_rate(uint32_t hz) {
     if (!engine_set_rate(hz))
         return false;
+    eq_bypass = hz > EQ_MAX_HZ;
     eq_rate(&eq, hz);
     eq_start(&eq);
     return true;
@@ -353,7 +360,8 @@ bool tud_audio_rx_done_isr(uint8_t port, uint16_t bytes, uint8_t function, uint8
     if (bytes > PLAY_MAX || tud_audio_read(packet, bytes) != bytes || bytes % (2u * size))
         return true;
     const unsigned n = unpack(packet, bytes, size, frames);
-    eq_render(&eq, frames, n);
+    if (!eq_bypass)
+        eq_render(&eq, frames, n);
     engine_play(frames, n);
     return true;
 }
