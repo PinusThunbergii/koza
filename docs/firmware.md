@@ -607,7 +607,11 @@ removed on 2026-12-22; they are in the tag `lab-images-2026-12-22`.
   constants sit after the state. At 352.8/384 kHz the USB interrupt takes up
   to three quarters of the core with a non-flat preset (16-bit, the costliest
   unpacking), and the spectral suppression gives way to the gate while it
-  lasts (`SPECTRAL_MAX_PLAY_HZ`, capture_pcm.c).
+  lasts (`SPECTRAL_MAX_PLAY_HZ`, capture_pcm.c). With the microphone open
+  that was too much: from flash the session ended at the start of 384/32
+  every time, with flat it did not (2026-12-24). So above 192 kHz the
+  equalizer is bypassed (`EQ_MAX_HZ`, duplex.c); the preset stays selected
+  for the lower rates.
 - **Checks on the T1** with live presses (media keys) and by ear (equalizer).
 - **A noise level report** for the microphone and the output. The source of the
   hiss with the output open has not been found.
