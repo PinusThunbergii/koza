@@ -154,7 +154,16 @@ Host → USB OUT 0x02 → 1024-frame queue → 48-frame blocks → DMA channel 1
     each too quiet at full volume; the listener raised it by ear in steps,
     with no audible clipping on music (T1, 2026-12-24). A −30 dBFS tone
     stepped 4096 → 8192 → 16100 rose in clean steps. The analog PA gain
-    field (p0 0x68 bits 4–5, per the SDK) changed nothing audible at 0–3;
+    field (p0 0x68 bits 4–5, per the SDK) changed nothing audible at 0–3.
+    Measured with the earbud held at the microphone, 1 kHz: a −20 dBFS
+    tone rose with the gain 1704 → 4096 → 16100 → 66944 → 211700 by
+    5, 10, 9 and 8 dB (the lowest step near the noise), and a 0 dBFS tone
+    at 211700 came 18 dB above the −20 dBFS one, its 2 kHz harmonic
+    42–45 dB down and 3 kHz near the noise: no clipping at the ceiling.
+    So the SDK's 4096 = 0 dB is not full scale on this path. Bit 20
+    (GAIN_SEL) changed nothing audible at a fixed gain. Why 1704 was heard
+    as normal on 2026-12-19 is not known: the older builds were not
+    measured this way;
   - the speaker's range is 0 to −80 dB, and the firmware applies a quarter
     of the host's attenuation, so the output spans 0 to −20 dB. Linux maps
     its percent cubically: 2% and below gives −20 dB, 10% −15 dB, 20%
