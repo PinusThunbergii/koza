@@ -447,18 +447,19 @@ def start_ram():
     """Whatever runs, end in koza_ram started through the download loader."""
     k = find_koza()
     if k:
-        log("Koza runs:", "RAM build" if k.ram_build else "from flash", "- asking for the download loader")
-        k.command(LOADER)
         k.close()
-    elif koza_ctl.find():
-        # A Koza from before the update report: its leave request starts the stock firmware.
-        log("Koza without the update report runs - leaving it for the stock firmware")
+    if k or koza_ctl.find():
+        # Through the stock firmware: after a high-speed Koza session the
+        # loader's own start does not enumerate (docs/journal/usb.md), the
+        # stock firmware's does. Koza's leave request starts the stock firmware.
+        log("Koza runs - leaving it for the stock firmware")
         with open(koza_ctl.find(), "wb", buffering=0) as dev:
             fcntl.ioctl(dev, koza_ctl.ioc_feature(6, 2), bytes([3, 0xEE]))
         stock = wait_for(("be57", "0238"), 20)
         if not stock:
             raise Stop("the stock firmware did not come up")
         time.sleep(1.5)  # let it finish its own start before the vendor requests
+        log("stock firmware runs - asking for the download loader")
         stock_to_loader(stock)
     else:
         stock = devices(("be57", "0238"))

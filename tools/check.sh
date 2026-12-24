@@ -21,7 +21,9 @@ ctest --test-dir build/host --output-on-failure --no-tests=error --output-junit 
 
 # dwc2_test.c compiles the TinyUSB driver into itself: third-party code, not tidied.
 clang-tidy -p build/host core/*.c $(ls tests/*.c | grep -v dwc2_test.c)
-arm=(--target=arm-none-eabi -mcpu=cortex-m4 -ffreestanding -Icore -Iplatform/bes3005 -Iboards/kz-t1)
+# newlib's headers (string.h) from the ARM toolchain, wherever the distribution keeps them.
+newlib=$(dirname "$(arm-none-eabi-gcc -print-file-name=libc.a)")/../include
+arm=(--target=arm-none-eabi -mcpu=cortex-m4 -ffreestanding -isystem "$newlib" -Icore -Iplatform/bes3005 -Iboards/kz-t1)
 clang-tidy sim/*.c boards/kz-t1/*.c platform/bes3005/*.c -- -std=c17 "${arm[@]}"
 clang-tidy app/*.c -- -std=gnu17 -DKOZA_STANDALONE -Iplatform/bes3005/usb "${arm[@]}"
 

@@ -4,18 +4,27 @@
 #include "capture.h"
 #include "headset.h"
 
-// Volume in whole dB: the speaker from -60 to 0, the microphone from -60 to
+// Volume in whole dB: the speaker from -80 to 0, the microphone from -60 to
 // +20. The microphone's 0 dB is the plain capture level the stock firmware
 // gives at full volume; +20 dB is headroom above it.
-enum { MUTE = 0x100, VOLUME = 0x200, CUR = 1, RANGE = 2, MAX_ATTENUATION = 60, MIC_MAX = 20 };
+enum {
+    MUTE = 0x100,
+    VOLUME = 0x200,
+    CUR = 1,
+    RANGE = 2,
+    MAX_ATTENUATION = 60,
+    SPEAKER_MIN = -80,
+    MIC_MAX = 20
+};
 // The headset's playback starts unmuted at 0 dB: a host that keeps its own
 // volume, like Android, never sets it (Linux sets it at once). The microphone
 // starts at 0 dB.
 struct unit {
     uint8_t id, muted;
-    int8_t db, max;
+    int8_t db, min, max;
 };
-static struct unit units[] = {{SPEAKER_UNIT, 0, 0, 0}, {MIC_UNIT, 0, 0, MIC_MAX}};
+static struct unit units[] = {{SPEAKER_UNIT, 0, 0, SPEAKER_MIN, 0},
+                              {MIC_UNIT, 0, 0, -MAX_ATTENUATION, MIC_MAX}};
 
 static struct unit *unit_for(uint16_t index) {
     for (unsigned i = 0; i < sizeof units / sizeof units[0]; i++)
@@ -37,7 +46,10 @@ _Static_assert(sizeof gain / sizeof gain[0] == MIC_MAX + MAX_ATTENUATION + 1, "g
 
 void speaker_apply(void) {
     const struct unit *u = &units[0];
-    headset_volume(u->muted ? 0 : gain[-u->db]);
+    // The host's attenuation is applied at a quarter in dB, so the speaker
+    // spans 0 to -20 dB: Linux maps its volume percent cubically (20% is
+    // -42 dB), and the low percents were too quiet. 2% is the floor.
+    headset_volume(u->muted ? 0 : gain[(-u->db + 2) / 4]);
 }
 
 void mic_apply(void) {
@@ -47,11 +59,12 @@ void mic_apply(void) {
 }
 
 bool speaker_get(uint8_t port, const tusb_control_request_t *r) {
-    static uint8_t range[] = {1, 0, 0, 256 - MAX_ATTENUATION, 0, 0, 0, 1};
+    static uint8_t range[] = {1, 0, 0, 0, 0, 0, 0, 1};
     static uint8_t current[2];
     struct unit *u = unit_for(r->wIndex);
     if (port || r->bmRequestType != 0xa1 || !u || !r->wLength)
         return false;
+    range[3] = (uint8_t)u->min;
     range[5] = (uint8_t)u->max;
     if (r->wValue == MUTE && r->bRequest == CUR)
         return tud_control_xfer(port, r, &u->muted, 1);
@@ -66,14 +79,18 @@ bool speaker_get(uint8_t port, const tusb_control_request_t *r) {
 }
 
 bool tud_audio_set_req_entity_cb(uint8_t port, const tusb_control_request_t *r, uint8_t *value) {
+    if (port || r->bmRequestType != 0x21 || !value)
+        return false;
     struct unit *u = unit_for(r->wIndex);
-    if (port || r->bmRequestType != 0x21 || !u || r->bRequest != CUR || !value)
+    if (!u)
+        return clock_set(r, value);
+    if (r->bRequest != CUR)
         return false;
     if (r->wValue == MUTE && r->wLength == 1 && value[0] <= 1) {
         u->muted = value[0];
     } else if (r->wValue == VOLUME && r->wLength == 2 && !value[0]) {
         const int8_t db = (int8_t)value[1];
-        if (db < -MAX_ATTENUATION || db > u->max)
+        if (db < u->min || db > u->max)
             return false;
         u->db = db;
     } else {

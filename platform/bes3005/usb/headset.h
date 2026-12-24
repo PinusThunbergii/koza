@@ -39,6 +39,10 @@ bool headset_flash_idle(void);
 // Playback volume from the USB feature unit: linear gain, 32768 = full
 // volume, 0 = muted. Applied to the DAC digital gain below a fixed ceiling.
 void headset_volume(uint32_t q15);
+// The playback clock the host sets (usb/audio_clock.c): false for a rate the
+// codec does not take.
+bool headset_play_rate(uint32_t hz);
+uint32_t headset_play_hz(void);
 // Send one consumer-control report (a usage, 0 = released) on the HID
 // interface. False while the previous report is still pending or the
 // interface is not configured.

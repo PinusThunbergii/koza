@@ -51,7 +51,6 @@ static void serve(uint32_t until_ms, bool audio) {
     while ((port_ms() < until_ms || update_holding()) && !(audio && headset_leaving()) &&
            !update_reset_asked()) {
         standalone_tick(began, audio);
-        port_task();
         update_poll();
         if (audio) {
             engine_poll();
@@ -113,7 +112,7 @@ static void report(void) {
 
 // The whole session. Out of line, so the start region holds only the entry.
 __attribute__((noinline)) static void session(void) {
-    const uint32_t cpacr = fpu_enable();
+    const struct fpu_state fpu = fpu_enable();
     standalone_begin();
     standalone_stage(1);
     port_begin();
@@ -137,12 +136,14 @@ __attribute__((noinline)) static void session(void) {
         (void)t1_restore(ports);
     }
     koza_report.done = HEADSET_DONE;
-    if (update_reset_asked())
+    if (update_reset_asked()) {
+        port_end(); // the full-speed USB state back before the reset
         update_reset();
+    }
     if (usb)
         report();
     port_end();
-    fpu_restore(cpacr);
+    fpu_restore(fpu);
     // Standalone: the session ended on a fault or on request; start the
     // stock firmware on this power-up.
     standalone_end();

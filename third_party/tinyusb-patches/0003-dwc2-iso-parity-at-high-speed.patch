@@ -1,0 +1,106 @@
+--- a/src/portable/synopsys/dwc2/dcd_dwc2.c
++++ b/src/portable/synopsys/dwc2/dcd_dwc2.c
+@@ -372,6 +372,10 @@
+ // Since this function returns void, it is not possible to return a boolean success message
+ // We must make sure that this function is not called when the EP is disabled
+ // Must be called from critical section
++#ifdef KOZA_BES3005
++static bool koza_ep0_data_armed; // an EP0 OUT data stage is armed, not yet complete
++#endif
++
+ static void edpt_schedule_packets(uint8_t rhport, const uint8_t epnum, const uint8_t dir) {
+   dwc2_regs_t* dwc2 = DWC2_REG(rhport);
+   xfer_ctl_t* const xfer = XFER_CTL_BASE(epnum, dir);
+@@ -385,6 +389,11 @@
+     total_bytes = tu_min16(_dcd_data.ep0_pending[dir], CFG_TUD_ENDPOINT0_SIZE);
+     _dcd_data.ep0_pending[dir] -= total_bytes;
+     num_packets = 1;
++#ifdef KOZA_BES3005
++    if (dir == TUSB_DIR_OUT) {
++      koza_ep0_data_armed = total_bytes != 0;
++    }
++#endif
+   } else {
+     total_bytes = xfer->total_len;
+     num_packets = (uint16_t)tu_div_ceil(total_bytes, xfer->max_size);
+@@ -810,6 +819,9 @@
+   xfer_status[0][TUSB_DIR_IN].max_size = CFG_TUD_ENDPOINT0_SIZE;
+ 
+   uint32_t gintmsk = GINTMSK_OTGINT | GINTMSK_IEPINT | GINTMSK_IISOIXFRM;
++#ifdef KOZA_BES3005
++  gintmsk |= GINTMSK_PXFRM_IISOOXFRM;
++#endif
+   if(dma_device_enabled(dwc2)) {
+     gintmsk |= GINTMSK_OEPINT;
+     dma_setup_prepare(rhport);
+@@ -1056,7 +1068,20 @@
+   if (doepint_bm.xfer_complete) {
+     // only handle data skip if it is setup or status related
+     // Normal OUT transfer complete
++#ifdef KOZA_BES3005
++    // An interrupt served late sees the data stage of a control write
++    // complete together with the host's start of the status stage: the data
++    // stage still counts. koza_ep0_data_armed marks an EP0 OUT of nonzero
++    // length armed and not yet completed; the status stage arms zero. Skipping it lost a share of the HID update
++    // reports at high speed on T1, the host then timed out.
++    const bool koza_data_stage = epnum == 0 && koza_ep0_data_armed;
++    if (epnum == 0) {
++      koza_ep0_data_armed = false;
++    }
++    if (!doepint_bm.setup_packet_rx && (!doepint_bm.status_phase_rx || koza_data_stage)) {
++#else
+     if (!doepint_bm.status_phase_rx && !doepint_bm.setup_packet_rx) {
++#endif
+       if ((epnum == 0) && _dcd_data.ep0_pending[TUSB_DIR_OUT]) {
+         // EP0 can only handle one packet Schedule another packet to be received.
+         edpt_schedule_packets(rhport, epnum, TUSB_DIR_OUT);
+@@ -1137,8 +1162,35 @@
+   }
+ }
+ 
++#ifdef KOZA_BES3005
++// At high speed Koza sends and receives audio every microframe (bInterval
++// 1). The driver picks an iso endpoint's microframe parity when it arms it,
++// and an interrupt served past the start of the next microframe picks the
++// wrong one: that endpoint then waits for ever (IN) or misses every packet
++// of the other parity (OUT). On an incomplete-iso interrupt, set every
++// waiting iso endpoint of the direction to the coming microframe; one that
++// was right stays right, and the armed transfer is kept.
++static void koza_iso_parity(dwc2_regs_t *dwc2, uint8_t dir) {
++  const uint32_t odd_next = (((dwc2->dsts & DSTS_FNSOF) >> DSTS_FNSOF_Pos) + 1u) & 1u;
++  const uint8_t ep_count = dwc2_ep_count(dwc2);
++  for (uint8_t epnum = 1; epnum < ep_count; epnum++) {
++    dwc2_dep_t *dep = &dwc2->ep[dir == TUSB_DIR_IN ? 0 : 1][epnum];
++    const uint32_t ctl = dep->ctl;
++    if ((ctl & EPCTL_EPENA) && ((ctl & EPCTL_EPTYP_Msk) >> EPCTL_EPTYP_Pos) == DEPCTL_EPTYPE_ISOCHRONOUS) {
++      dep->ctl = ctl | (odd_next ? EPCTL_SODDFRM : EPCTL_SD0PID_SEVNFRM);
++    }
++  }
++}
++#endif
++
+ static void handle_incomplete_iso_in(uint8_t rhport) {
+   dwc2_regs_t      *dwc2    = DWC2_REG(rhport);
++#ifdef KOZA_BES3005
++  if (((dwc2_dsts_t){.value = dwc2->dsts}).enum_speed == DCFG_SPEED_HIGH) {
++    koza_iso_parity(dwc2, TUSB_DIR_IN);
++    return;
++  }
++#endif
+   const dwc2_dsts_t dsts    = {.value = dwc2->dsts};
+   const uint32_t    odd_now = dsts.frame_number & 1u;
+ 
+@@ -1278,6 +1330,13 @@
+   }
+ #endif
+ 
++#ifdef KOZA_BES3005
++  if (gintsts & GINTSTS_PXFR_INCOMPISOOUT) {
++    dwc2->gintsts = GINTSTS_PXFR_INCOMPISOOUT;
++    koza_iso_parity(dwc2, TUSB_DIR_OUT);
++  }
++#endif
++
+   // Incomplete isochronous IN transfer interrupt handling.
+   if (gintsts & GINTSTS_IISOIXFR) {
+     dwc2->gintsts = GINTSTS_IISOIXFR;

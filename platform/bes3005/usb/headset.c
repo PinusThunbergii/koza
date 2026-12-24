@@ -29,12 +29,11 @@
 
 struct headset_report koza_report;
 
-// Playback gain at full USB volume, 4096 = 0 dB. 1704 (-7.6 dB) is 6 dB above
-// the -25.5 dB cap written into this T1's stock firmware, translated from the
-// stock table's scale, where 0 dB is a magnitude of about 16,100
-// (docs/hardware.md). At 258 and then 852 the listener found full volume too
-// quiet and asked for 6 dB more.
-enum { DAC_CEILING = 1704 };
+// Playback gain at full USB volume, VOLUME_MAX (4096 = 0 dB by the SDK). The
+// ceilings 258, 852, 1704, 4096 and 16100 (the stock firmware's own full
+// volume) were each too quiet; the listener raised it by ear in steps to
+// 211700, with no audible clipping on music (docs/firmware.md).
+enum { DAC_CEILING = VOLUME_MAX };
 static uint32_t dac_word; // set from the speaker control before the engine starts
 
 void headset_volume(uint32_t q15) {

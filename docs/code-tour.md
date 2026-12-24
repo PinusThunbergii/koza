@@ -87,11 +87,12 @@ in the 2nd second?
 
 ## Step 3. The main loop
 
-`serve` in `app/main.c`: one pass polls everything in turn, there are no
-interrupts for audio:
+`serve` in `app/main.c`: one pass polls everything in turn. USB is the
+one exception: TinyUSB runs in the USB interrupt (`usb_irq` in
+`usb/port.c`), and its callbacks hand blocks to the engine and take them
+from capture.
 
 - `standalone_tick`: feeds the watchdog, clears ATTEMPT after 3 s of health;
-- `port_task`: TinyUSB (`usb/port.c`: time and the link to the controller);
 - `engine_poll`: codec DMA (`platform/bes3005/engine.c`);
 - `headset_inline_keys`: the in-line key (from the shape of the mic signal);
 - `capture_poll`: capture to USB (`usb/capture_pcm.c`);

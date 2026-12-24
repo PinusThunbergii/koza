@@ -1268,3 +1268,126 @@ straight from the session to the stock firmware, and both passed the bench
 (exit 0). The restore at the end of a high-speed session stays: it hands
 the next start a full-speed PHY.
 
+## High speed in the product build — 2026-12-23
+
+Branch `hs`. The lab bring-up (tag `lab-images-2026-12-22`) moved into the
+ordinary build: `dcd_init` always opens the high-speed PHY, `port_end` hands
+back the full-speed state, including the core's PHY select, which survives
+a chip reset. Runs from RAM on T1 (`flash.py ram`), nothing written to flash.
+
+- Enumeration: high speed (480) from the loader every time. The microphone
+  arrives, EP0 feature reads work (40 of 40 with one packet per millisecond).
+- **Playback did not arrive at all with `bInterval` 4** (one packet per 8
+  microframes). The DWC2 driver arms an isochronous endpoint for the parity
+  of the next microframe; the host sends in the same parity every time, so
+  every OUT packet was missed. The lab's "20 s, 0 underruns" (2026-12-20)
+  counted no data either: underruns count only after data arrives.
+- **One packet per microframe** (`bInterval` 1, 6 frames): EP0 answers came
+  one request late and the polling loop fell behind. Dropped.
+- **Parity learned from the core's incomplete-transfer flags**: wrong. The
+  core raises them in every microframe of the armed parity that has no
+  packet, about 8,000 a second before any stream started; 666 of 5,000
+  packets arrived.
+- **Parity flipped when an armed transfer has not completed for 16
+  microframes** (TinyUSB patch 0003): 15,072 OUT packets in 15 s, then about
+  880 a second over 40 s with about 45 flips a second, 255+ underruns and
+  2,656 dropped frames. Not usable: the host does not always send in the
+  microframe parity the device expects, or something else loses packets.
+  Without a bus analyser this cannot be told apart.
+- **Download loader after a high-speed session**: did not answer SET_ADDRESS
+  (-71), then the stock firmware started. Selecting the full-speed PHY in the
+  core before the reset did not change it. Through the stock firmware
+  (`koza_ctl stock`, then `flash.py ram`) the loader comes up every time.
+
+### Served from the interrupt — 2026-12-23
+
+The stock firmware asks for one packet every microframe (bInterval 1 on
+every alternate setting) and serves USB from its interrupt. Koza now does
+the same:
+
+- `usb_irq` (IRQ 7) runs `dcd_int_handler` and TinyUSB's task, so the class
+  callbacks run in the interrupt. The loop takes the interrupt off around
+  the engine's queue, capture's queue and the HID report.
+- Koza's `dcd_init` cleared GAHBCFG GINT and never set it again: polling
+  did not need it. With GINT set the NVIC sees the interrupt, about 8,000
+  a second (SOF).
+- Upstream `handle_incomplete_iso_in` disabled IN endpoints armed for the
+  next microframe: underruns climbed and the rate control ran to its
+  limit. Patch 0003 now only skips it at high speed; the learned parity
+  is gone.
+- Polled, one packet per microframe fell behind (EP0 answers late); a
+  64-event TinyUSB queue did not change that (about 80 OUT packets a second
+  instead of 8,000).
+
+From RAM on T1: 8,000 OUT and 8,000 IN packets a second; 30 s of playback
+with recording at the same time, 0 underruns, 0 drops; EP0 20 of 20.
+
+The loader after a high-speed session still does not enumerate: also with
+a 250 ms detach before the reset, and with the stock firmware's close
+(core soft reset, PHY left alone). `flash.py` now always leaves Koza for
+the stock firmware and asks it for the loader, about 20 s.
+
+Open: the cold start at high speed from flash, and the loader after high
+speed.
+
+### Hi-res playback — 2026-12-23
+
+Playback now takes 44.1 to 384 kHz in 16, 24 and 32 bits, as the stock
+firmware offers (its descriptors: alternate settings for 16, 24 and 32 bits
+at 44.1–384 kHz, bInterval 1). The microphone stays mono 16-bit at 48 kHz,
+on its own clock entity (9). What it took, all on T1 from RAM:
+
+- **Microframe parity both ways.** An iso endpoint is armed for the parity
+  of the next microframe. Served late, it waits for the wrong one: OUT
+  missed packets of the other parity (GINTSTS bit 21, incomplete iso OUT,
+  set), and the run-to-run spread was large (8,000 OUT packets a second in
+  one run, 1,800 in the next of the same image). Patch 0003 now sets every
+  waiting iso endpoint to the coming microframe on an incomplete-iso
+  interrupt, IN and OUT, and keeps the armed transfer. Three runs in a row
+  then gave 8,002 packets a second and no underruns at 48 and 192 kHz.
+- **Code at the SRAM code alias.** The interrupt cost depended on where the
+  code landed (the same source lost packets after an unrelated edit).
+  Linked at 0x002xxxxx and loaded at 0x2000xxxx, every rate kept 8,000
+  packets a second. `flash_image.py` takes the LMA as the load address and
+  gives the switch the system-bus entry.
+- **The equalizer on the FPU.** In fixed point it took about 105 cycles a
+  frame in the interrupt; in float, with the weights ramped per packet and
+  the mix as `a·x + b·low`, it is the cheapest part when flat (passes the
+  packet through) and about a third of the interrupt with warm or clear at
+  384 kHz (measured before the last change of form).
+- **FPU saving on exception entry.** With recording and warm at 352.8/384
+  kHz the session ended within seconds (the host lost the device); flat
+  survived. Setting FPCCR ASPEN and LSPEN for the session fixed it.
+- **The microphone clock.** The host sets the frequency of clock 9 before
+  it records; Koza stalled that request and the recording never started
+  (ALSA read −EIO after its timeout). It now takes 48000.
+- **Memory.** The capture ring, the engine queue (1024 frames of 24-bit
+  stereo, 8 KB) and the TX blocks fit; the code region has about 1.5 KB
+  left after the constants moved behind the state.
+
+Interrupt share of the core, by SysTick (debug build, before the
+`a·x + b·low` form of the equalizer): 48/16 22 % flat, 26 % warm; 192/24
+31 % flat, 45 % warm; 384 kHz warm 66 % (24-bit) to 75 % (16-bit). The
+final build was not profiled.
+
+Results with the clean build, warm preset: every rate and format, 4 s
+each, 0 underruns, TX blocks at rate / 48 a second; the same with recording
+through PipeWire at the same time, 5 silent 5 ms blocks of 19,569 in 98 s.
+Above 192 kHz the gate stands in for the spectral suppression on the
+recording. Not checked: listening at the higher rates, the analog
+bandwidth, and the cold start from flash.
+
+### Lost control writes at high speed — 2026-12-23
+
+`flash.py update` at high speed timed out on the first program command;
+erase and read went through. The SET_REPORT with the data timed out on the
+host (5 s, no status stage), for some payloads every time (48 bytes of
+0xff or 0x55) and for others never (0x01), in the committed high-speed
+build as well. A debug build changed which payloads failed: timing, not
+content. A log of the EP0 OUT interrupts showed the data stage of a
+control write complete in two ways. Either XFRC alone, followed by
+XFRC + STSPHSRCVD. Or, served later, a single XFRC + STSPHSRCVD. The
+driver skips any OUT completion with STSPHSRCVD, so in the second case the
+data stage never completed. Patch 0003 now marks an EP0 OUT data stage
+while it is armed and counts its completion even with STSPHSRCVD. Then
+every payload went through, and 8 KB programmed in 0.3 s with no failures.

@@ -1,7 +1,6 @@
 #include "equalizer.h"
 
-// 20 ms at 48 kHz. The two weights always sum to at most RAMP.
-enum { RAMP = 960, FRACTION = 256 };
+enum { RATE_48K = 48000 };
 
 void eq_key(struct equalizer *eq, bool down, uint32_t ms) {
     (void)button_sample(&eq->key, down, ms);
@@ -21,35 +20,75 @@ void eq_key(struct equalizer *eq, bool down, uint32_t ms) {
     ++eq->events;
 }
 
+void eq_rate(struct equalizer *eq, uint32_t hz) {
+    if (hz < 8000u || hz > 384000u)
+        hz = RATE_48K;
+    // 1/32 at 48 kHz: a split around 243 Hz; 20 ms is hz / 50 frames.
+    eq->alpha = (float)RATE_48K / 32.0f / (float)hz;
+    eq->slew = 50.0f / (float)hz;
+}
+
 void eq_start(struct equalizer *eq) {
-    eq->low[0] = eq->low[1] = 0;
-    eq->warm = eq->preset == EQ_WARM ? RAMP : 0;
-    eq->clear = eq->preset == EQ_CLEAR ? RAMP : 0;
+    eq->low[0] = eq->low[1] = 0.0f;
+    eq->warm = eq->preset == EQ_WARM ? 1.0f : 0.0f;
+    eq->clear = eq->preset == EQ_CLEAR ? 1.0f : 0.0f;
 }
 
-static int32_t slew(int32_t weight, bool selected) {
+// The weight at the end of a block of count frames.
+static float slewed(float weight, float step, unsigned count, bool selected) {
+    const float move = step * (float)count;
     if (selected)
-        return weight < RAMP ? weight + 1 : RAMP;
-    return weight > 0 ? weight - 1 : 0;
+        return weight + move < 1.0f ? weight + move : 1.0f;
+    return weight > move ? weight - move : 0.0f;
 }
 
-static int16_t channel(struct equalizer *eq, unsigned index, int32_t sample) {
-    // One-pole split around 243 Hz, Q8 history. Keep it warm even in bypass.
-    int32_t *history = &eq->low[index];
-    *history += (sample * FRACTION - *history) / 32;
-    int32_t low = *history / FRACTION;
-    // Warm = (x + low)/2, clear = (2x - low)/3. Both are peak bounded.
-    // Interpolate in one division. Worst numerator is below 190 million.
-    int32_t mix = 6 * (RAMP - eq->warm - eq->clear) * sample + 3 * eq->warm * (sample + low) +
-                  2 * eq->clear * (2 * sample - low);
-    return (int16_t)(mix / (6 * RAMP));
+// Clamp to 24 bits; the value is within twice full scale, so it converts.
+static inline int32_t pcm24(float out) {
+    int32_t v = (int32_t)out;
+#if defined(__ARM_ARCH) && __ARM_ARCH >= 7
+    __asm("ssat %0, #24, %1" : "=r"(v) : "r"(v));
+#else
+    v = v > PCM24_MAX ? PCM24_MAX : v < PCM24_MIN ? PCM24_MIN : v;
+#endif
+    return v;
 }
 
-void eq_render(struct equalizer *eq, struct stereo block[PCM_BLOCK]) {
-    for (unsigned i = 0; i < PCM_BLOCK; ++i) {
-        eq->warm = slew(eq->warm, eq->preset == EQ_WARM);
-        eq->clear = slew(eq->clear, eq->preset == EQ_CLEAR);
-        block[i].left = channel(eq, 0, block[i].left);
-        block[i].right = channel(eq, 1, block[i].right);
+// Warm = (x + low) / 2 and clear = (2x - low) / 3, both peak bounded, mixed
+// with x by their weights w and c: out = x + w (low - x) / 2 - c (x + low) / 3,
+// that is a x + b low with a = 1 - w / 2 - c / 3 and b = w / 2 - c / 3. The
+// weights move linearly across a block; flat with both at zero passes the
+// block untouched.
+void eq_render(struct equalizer *eq, struct frame24 *block, unsigned count) {
+    if (eq->alpha == 0.0f)
+        eq_rate(eq, RATE_48K);
+    if (!count)
+        return;
+    const float warm = slewed(eq->warm, eq->slew, count, eq->preset == EQ_WARM);
+    const float clear = slewed(eq->clear, eq->slew, count, eq->preset == EQ_CLEAR);
+    if (warm == 0.0f && clear == 0.0f && eq->warm == 0.0f && eq->clear == 0.0f) {
+        // The history restarts from the signal when a mix comes back.
+        eq->low[0] = (float)block[count - 1].left;
+        eq->low[1] = (float)block[count - 1].right;
+        return;
     }
+    const float third = 1.0f / 3.0f, per = 1.0f / (float)count;
+    float b = 0.5f * eq->warm - third * eq->clear;
+    float a = 1.0f - 0.5f * eq->warm - third * eq->clear;
+    const float b_end = 0.5f * warm - third * clear, a_end = 1.0f - 0.5f * warm - third * clear;
+    const float da = (a_end - a) * per, db = (b_end - b) * per;
+    float l = eq->low[0], r = eq->low[1];
+    const float alpha = eq->alpha;
+    for (unsigned i = 0; i < count; ++i) {
+        a += da;
+        b += db;
+        const float x = (float)block[i].left, y = (float)block[i].right;
+        l += alpha * (x - l);
+        r += alpha * (y - r);
+        block[i].left = pcm24(a * x + b * l);
+        block[i].right = pcm24(a * y + b * r);
+    }
+    eq->low[0] = l;
+    eq->low[1] = r;
+    eq->warm = warm;
+    eq->clear = clear;
 }

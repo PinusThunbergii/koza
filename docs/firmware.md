@@ -1,7 +1,8 @@
 # How the koza-headset firmware works
 
 koza-headset is the Koza firmware for the KZ T1 headphones (SoC BES3005). It
-turns the T1 into a USB headset: stereo playback and mono recording at 48 kHz,
+turns the T1 into a USB headset: stereo playback at 44.1 to 384 kHz in 16, 24
+or 32 bits and mono recording at 48 kHz,
 volume from the computer, transparency (sidetone) and media keys from the
 headphone key.
 
@@ -40,8 +41,12 @@ and [hardware.md](hardware.md); they are not repeated here.
    The linker checks that the regions do not overlap (`ASSERT` in
    `headset.lds`).
 
-4. Koza does not use interrupts; everything runs by polling in one loop. The
-   only interrupt is the bench watchdog SysTick every 100 ms: it decrements a
+4. Koza uses one interrupt, USB: the DWC2 controller and TinyUSB, with the
+   audio, HID and update callbacks, run from it. Everything else runs by
+   polling in one loop, which takes the USB interrupt off around the queues
+   both share. At high speed an isochronous endpoint must be served every
+   125 us microframe, which the loop cannot promise. On the bench the
+   watchdog SysTick is the other interrupt every 100 ms: it decrements a
    counter and resets the T1 when the counter reaches zero. The watchdog in
    `extended_guard.bin` sets 550 ticks (55 s). For long sessions the bench
    writes a deadline based on the session length into the same counter.
@@ -96,11 +101,14 @@ and [hardware.md](hardware.md); they are not repeated here.
 
 ## Main loop
 
+USB is not in the loop: control requests and the playback and recording
+packets are served in the USB interrupt (`usb/port.c`), which puts played
+blocks on the engine's queue and takes recorded blocks from capture's.
+
 Each pass of the loop:
 
 | Call | What it does |
 |---|---|
-| `port_task` | TinyUSB: control requests, playback and recording ISO packets |
 | `engine_poll` | Extends the DMA chains, fills playback blocks, checks for DMA errors, stall and howl, adjusts the TX rate |
 | `capture_poll` | Moves recorded samples from the ADC slots to USB, adjusts the RX rate |
 | `keys` | Polls the T1 key: a tap selects the next preset, a hold the next transparency level |
@@ -112,35 +120,57 @@ about 80 000 times per second.
 ## Playback
 
 ```
-Host → USB OUT 0x02 → 512-frame queue → 48-frame blocks → DMA channel 1
+Host → USB OUT 0x02 → 1024-frame queue → 48-frame blocks → DMA channel 1
    → codec TX FIFO → TX resampler → DAC → digital gain → output 0x86 → drivers
 ```
 
-- **USB.** Audio arrives as USB Audio 2.0: stereo PCM16 at 48 kHz, 48 frames
-  per millisecond. `engine_play` puts them into a 512-frame queue. Frames
-  beyond capacity are dropped and counted in `dropped`.
+- **USB.** Audio arrives as USB Audio 2.0, one packet every microframe:
+  stereo at 44.1, 48, 88.2, 96, 176.4, 192, 352.8 or 384 kHz (clock 4), in
+  16 bits (alternate setting 1), 24 bits in 3 bytes (2) or 32 bits (3). The
+  interrupt unpacks each packet to 24-bit frames (`struct frame24`), runs the
+  equalizer on them and `engine_play` puts them into a 1024-frame queue.
+  Frames beyond capacity are dropped and counted in `dropped`. The DAC takes
+  24 bits in 32-bit DMA words (mode 9); it is a 20-bit DAC.
 - **DMA.** A chain of 16 nodes of 48 frames; the engine keeps 8 nodes ahead of
   the hardware. The last node is always terminal: if the processor hangs, DMA
   stops instead of looping over old data.
 - **Underrun.** A block is taken from the queue only if it holds 48 frames.
   Otherwise a block of zeros plays and the `underruns` counter grows. After an
-  underrun, playback waits until the queue fills to 192 frames again.
-- **Rate adjustment.** The codec resampler converts 48 kHz to the codec rate
-  with a step from register 0xe8. Every 50 ms the engine takes the mean queue
+  underrun, playback waits until the queue fills to its target again: 192
+  frames at 48 kHz, scaled with the rate up to 512.
+- **Rate adjustment.** The codec resampler converts the stream rate to the
+  codec rate with a step from register 0xe8 (`rate_config`: the 48 or 44.1 kHz
+  step divided by 1, 2, 4 or 8; above 48 kHz the DAC skips interpolation
+  stages instead, see `docs/codec-interface.md`). Every 50 ms the engine takes the mean queue
   depth and keeps it near 192 frames (4 ms) with a PI controller. The integral
   part finds the ratio of the computer and codec clocks, about +50 ppm on the
   T1. After start the step settles in about 9 seconds.
 - **Volume.** The USB control (feature unit) gives 0 to −60 dB in 1 dB steps
   and mute. `volume_dac_word` (`core/volume.c`) converts the volume into the DAC
   digital gain word (0x90/0x94, latched through 0x98):
-  - ceiling `DAC_CEILING` = 1704 with 4096 = 0 dB (−7.6 dB on the SDK scale):
-    6 dB above the −25.5 dB ceiling written into the patched stock firmware of
-    this T1, on its own scale. At 258 (−24 dB) and 852 (as in the stock
-    firmware) full volume was not enough; the listener asked for another
-    +6 dB;
+  - ceiling `DAC_CEILING` = `VOLUME_MAX` = 211700 on the SDK scale
+    (4096 = 0 dB), +22 dB over the stock firmware's own full volume (16100).
+    The ceilings 258, 852 (the patched stock cap), 1704, 4096 and 16100 were
+    each too quiet at full volume; the listener raised it by ear in steps,
+    with no audible clipping on music (T1, 2026-12-24). A −30 dBFS tone
+    stepped 4096 → 8192 → 16100 rose in clean steps. The analog PA gain
+    field (p0 0x68 bits 4–5, per the SDK) changed nothing audible at 0–3.
+    Measured with the earbud held at the microphone, 1 kHz: a −20 dBFS
+    tone rose with the gain 1704 → 4096 → 16100 → 66944 → 211700 by
+    5, 10, 9 and 8 dB (the lowest step near the noise), and a 0 dBFS tone
+    at 211700 came 18 dB above the −20 dBFS one, its 2 kHz harmonic
+    42–45 dB down and 3 kHz near the noise: no clipping at the ceiling.
+    So the SDK's 4096 = 0 dB is not full scale on this path. Bit 20
+    (GAIN_SEL) changed nothing audible at a fixed gain. Why 1704 was heard
+    as normal on 2026-12-19 is not known: the older builds were not
+    measured this way;
+  - the speaker's range is 0 to −80 dB, and the firmware applies a quarter
+    of the host's attenuation, so the output spans 0 to −20 dB. Linux maps
+    its percent cubically: 2% and below gives −20 dB, 10% −15 dB, 20%
+    −10 dB, 50% −5 dB. With the full −60 dB the low percents were too quiet;
   - audio is muted until the first volume command from the computer;
-  - −24 dB on the computer gives about −48 dB overall: this is the level used
-    in all listening tests.
+  - the listening tests before 2026-12-24 ran at the old ceiling: −24 dB on
+    the computer gave about −48 dB overall.
 - **Equalizer.** Each USB packet (48 frames) goes through `eq_render`
   (`core/equalizer.c`) before it enters the queue. Three presets, none of them
   exceeds the PCM16 scale:
@@ -572,11 +602,12 @@ removed on 2026-12-22; they are in the tag `lab-images-2026-12-22`.
 
 - **Other T1 units.** The output opens only on a headphone whose calibration
   the image knows.
-- **44.1 kHz.**
-- **Headroom in the start and code regions.** About 0.6 KB is free in
-  `.entry`, 4.4 KB in the code region and 16 KB in the state region; another
-  9 KB or so of SRAM beyond the `.work` region. The code is not yet linked for
-  the fast SRAM alias (`docs/hardware.md`).
+- **Headroom in the code region.** The code runs at the fast SRAM alias
+  (`docs/hardware.md`); about 1.5 KB is free in the 32 KB code region, the
+  constants sit after the state. At 352.8/384 kHz the USB interrupt takes up
+  to three quarters of the core with a non-flat preset (16-bit, the costliest
+  unpacking), and the spectral suppression gives way to the gate while it
+  lasts (`SPECTRAL_MAX_PLAY_HZ`, capture_pcm.c).
 - **Checks on the T1** with live presses (media keys) and by ear (equalizer).
 - **A noise level report** for the microphone and the output. The source of the
   hiss with the output open has not been found.

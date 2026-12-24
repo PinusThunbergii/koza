@@ -17,6 +17,7 @@
  *   0x2001fff0  switch trail copy                           32 bytes
  *   0x20020100  work area (spectral suppression), not in the image
  *   0x20023f00  switch trail copy                           32 bytes
+ *   0x20026400  high-speed bring-up trail                   16 words
  *   0x20026c00  Koza trail (standalone builds)              169 words
  *   0x20026f00  switch trail copy                           32 bytes
  *
@@ -27,6 +28,8 @@
 
 #define MEM_SRAM 0x20000000
 #define MEM_SRAM_END 0x20028000
+// The same SRAM on the code bus: faster instruction fetch (docs/hardware.md).
+#define MEM_SRAM_CODE 0x00200000
 
 #define MEM_SWITCH_CODE 0x20005000
 #define MEM_SWITCH_CODE_SIZE 0xc00
@@ -49,6 +52,8 @@
 #define MEM_RX_SLOTS_SIZE 0x7800
 #define MEM_WORK 0x20020100
 #define MEM_WORK_SIZE 0x3e00
+#define MEM_HS_TRAIL 0x20026400
+#define MEM_HS_TRAIL_WORDS 16
 #define MEM_KOZA_TRAIL 0x20026c00
 #define MEM_KOZA_TRAIL_WORDS 169
 

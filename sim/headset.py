@@ -237,7 +237,7 @@ def main():
           " pads restored; a tap selects the next preset, shown yellow for 1 s; no media keys")
 
     # USB volume: muted until the host sets it, then the DAC gain follows,
-    # capped at the ceiling (1704, -7.6 dB).
+    # capped at the ceiling (VOLUME_MAX, 211700).
     board = Board(build())
     board.put(board.symbols["sim_volume_at"], 500)
     board.put(board.symbols["sim_volume_q15"], 32768)
@@ -250,10 +250,10 @@ def main():
     assert report[1:4] == [0, 0, 0] and report[19] == DONE, report
     # Bit 20 (zero-cross update) is set on every gain the engine writes; the
     # stop clears the register to 0.
-    assert gains == [0x100000, 0x1ff958, 0], [hex(v) for v in gains]
+    assert gains == [0x100000, 0x1cc50c, 0], [hex(v) for v in gains]
     board.baseline()
     board.analog.loader_state(0)
-    print("PASS headset volume: muted at start, full volume gives the ceiling 0xff958")
+    print("PASS headset volume: muted at start, full volume gives the ceiling 0xcc50c")
 
     # Spectral suppression (the default; HID report 6 = 2 again at task 300): every capture
     # block after it is worked and written back over its slot, the packets

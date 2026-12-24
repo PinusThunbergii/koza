@@ -75,9 +75,15 @@ KOZA_START bool ispi_write(uint8_t reg, uint16_t value) {
     return frame(((uint32_t)reg << 16) | value, &response);
 }
 
+static bool phy_hs;
+void ispi_phy_hs(bool on) {
+    phy_hs = on;
+}
+
 KOZA_START bool ispi_phy_check(void) {
     uint16_t id = 0, mode = 0;
-    const uint16_t want = 0x58f9, want_mode = 0x0088;
+    // The high-speed PHY open leaves 0x01 at 0x70ef and 0x07 at 0x0008.
+    const uint16_t want = phy_hs ? 0x70ef : 0x58f9, want_mode = phy_hs ? 0x0008 : 0x0088;
     const bool ok = selected == ISPI_PHY && ispi_read(0x01, &id) && id == want &&
                     ispi_read(0x07, &mode) && mode == want_mode;
     return ok;

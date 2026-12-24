@@ -111,9 +111,10 @@ set(tusb_sources ${tusb}/tusb.c ${tusb}/device/usbd.c ${tusb}/common/tusb_fifo.c
     ${dwc2}/dcd_dwc2.c)
 set_source_files_properties(${tusb_sources} PROPERTIES COMPILE_OPTIONS "-w")
 
-# The spectral suppression runs on the FPU (FPv4-SP, docs/hardware.md);
-# softfp keeps the soft-float calling convention of the rest.
-set_source_files_properties(core/spectral_ns.c core/rfft.c PROPERTIES COMPILE_OPTIONS
+# The spectral suppression and the equalizer run on the FPU (FPv4-SP,
+# docs/hardware.md); softfp keeps the soft-float calling convention of the
+# rest. The equalizer runs in the USB interrupt for every played sample.
+set_source_files_properties(core/spectral_ns.c core/rfft.c core/equalizer.c PROPERTIES COMPILE_OPTIONS
     "-mfloat-abi=softfp;-mfpu=fpv4-sp-d16;-O2")
 
 # The linker scripts take their addresses from platform/bes3005/memory_map.h.

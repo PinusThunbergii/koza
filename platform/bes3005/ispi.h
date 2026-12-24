@@ -15,8 +15,10 @@ bool ispi_read(uint8_t reg, uint16_t *value);
 bool ispi_write(uint8_t reg, uint16_t value);
 // Discard stale responses. Required before a device or page change.
 bool ispi_drain(void);
-// Read the two PHY identity registers on ISPI_PHY.
+// Read the two PHY identity registers on ISPI_PHY: the full-speed values the
+// loader leaves, or those of the high-speed PHY open after ispi_phy_hs(true).
 bool ispi_phy_check(void);
+void ispi_phy_hs(bool on);
 // Put the controller in the frame format the loader leaves (CR0, prescale,
 // no interrupts or DMA) and select ISPI_PHY; for starts without a loader.
 bool ispi_setup(void);
