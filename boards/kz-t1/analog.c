@@ -207,17 +207,32 @@ KOZA_START static bool mic(bool on) {
     return ok;
 }
 
+// DRE_EN is set across every gate change: without it the change clicks
+// (section 5a). While the gate is open it is clear: DRE stepping the analog
+// gain on a decaying note was heard as a short burst of hiss, and without it
+// the decays were clean (T1, 2026-12-25).
+static bool dre(bool on) {
+    if (dre_on == on)
+        return true;
+    if (!t1_dre_enable(on))
+        return false;
+    dre_on = on;
+    return true;
+}
+
 bool t1_gate(bool open) {
     if (!powered || open == gate_open)
         return !status && powered;
     // Closing is always attempted, even after a fault; opening never is.
     if (open && status)
         return false;
-    // Opening needs this unit's calibration words and DRE_EN (section 5a).
-    if (open && !dre_on) {
+    // Opening needs this unit's calibration words (section 5a).
+    if (open && !(dre_words && dre(true))) {
         fail(40);
         return false;
     }
+    if (!open && dre_words && !dre(true))
+        fail(41);
     for (unsigned attempt = 0; attempt < 3; attempt++) {
         // Page 0 stays selected while streaming. Change only bit 4.
         if (!ispi_select(ISPI_ANALOG) || page != 0)
@@ -227,6 +242,10 @@ bool t1_gate(bool open) {
         if (ispi_write(GATE_REG, open ? GATE_OPEN : GATE_CLOSED) &&
             expect(GATE_REG, open ? GATE_OPEN : GATE_CLOSED)) {
             gate_open = open;
+            if (open && !dre(false)) {
+                fail(39);
+                return false;
+            }
             return true;
         }
         if (open)
