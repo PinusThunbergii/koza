@@ -88,7 +88,9 @@ and [hardware.md](hardware.md); they are not repeated here.
 6. **Service loop** until the session ends (20 s from audio start).
 7. **Output open.** After 200 ms of operation without errors, `t1_gate(true)`
    opens the analog output: register 0x86, bit 4. If the engine reports an
-   error, the output closes at once and the loop ends.
+   error, the output closes at once and the loop ends. DRE is enabled only
+   across the gate change: once the output is open, DRE is turned off (see
+   "DRE" below).
 8. **Stop:**
    - disconnect from USB;
    - close the output;
@@ -301,12 +303,32 @@ Microphone → bias and gain (analog) → ADC → hum filter (IIR_A) → RX resa
   node is accessible only to root by default. `koza_ctl.py` needs a udev rule:
   `KERNEL=="hidraw*", ATTRS{idVendor}=="cafe", ATTRS{idProduct}=="4b5c", TAG+="uaccess"`.
 
+## DRE
+
+The codec's DAC DRE (dynamic range enhancement) lowers the analog gain on
+quiet signals and raises the digital gain to match. Koza turns it on only
+while the output gate changes state: without it, opening and closing the
+gate clicks (docs/codec-interface.md, section 5a). While the output is open,
+DRE is off.
+
+With DRE on during playback, the end of each loud note on T1 had a short,
+decaying burst of hiss. It was there at every sample rate and at the lowest
+volume as well, and holding the playback rate step did not change it. Turned
+off live during the same loop, the decays were clean (T1, by ear, 2026-12-25).
+The stock firmware keeps DRE on, and on the same pure tones its hiss was much
+quieter. Why the difference is open.
+
+With DRE off while playing (T1, by ear, 2026-12-26): pure tones, plain notes
+and a music piece at 48 and 192 kHz were clean; the hiss in digital silence was
+quiet, "at the level of the ear's own noise"; a restart gave one quiet click at
+each firmware change, as before.
+
 ## Protections
 
 - **The output opens only under three conditions:**
   - first, 200 ms of engine operation without errors;
   - the headphone unit is recognized by its calibration;
-  - DRE is enabled.
+  - DRE is enabled for the gate change; it turns off once the output is open.
 
   We always try to close the output, even after an error.
 - **Howl.** With no processor in the loop, feedback is possible only through
@@ -338,6 +360,7 @@ Error codes:
 | Codes | Where |
 |---|---|
 | 30–38 | Analog part start: ISPI, loader state, PMU, output stage, microphone, unit check (36), DRE |
+| 39 | DRE did not turn off after the output opened |
 | 40, 41 | Output open and close |
 | 42–47 | Analog part stop |
 | 47–58 | Engine start: microphone gain, configuration check (48), loader state (49), DMA and resampler start steps |

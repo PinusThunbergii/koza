@@ -8,6 +8,7 @@
 // Power the microphone and the output path with the output gate closed.
 // With output, also apply this unit's calibration words and DRE_EN, which
 // t1_gate(true) requires; another unit fails with 36 and stays closed.
+// DRE_EN is set only across gate changes, clear while the gate is open.
 // On failure t1_analog_status() is nonzero; call t1_analog_end() anyway.
 bool t1_analog_begin(bool output);
 // Close the gate and undo every start step that was attempted, then hand
