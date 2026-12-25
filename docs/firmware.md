@@ -323,6 +323,14 @@ and a music piece at 48 and 192 kHz were clean; the hiss in digital silence was
 quiet, "at the level of the ear's own noise"; a restart gave one quiet click at
 each firmware change, as before.
 
+What was ruled out. The DRE configuration and its order match the stock
+firmware (docs/codec-interface.md, 0xd0 and 0x48). The stock firmware also
+resets the DAC (0x48 bit 3) just before it enables it; with that reset added,
+DRE on while playing still gave the same hiss on pure tones (T1, by ear,
+2026-12-26), and the hiss in silence was only slightly quieter with DRE on.
+A likely but unchecked reason for the stock's quieter hiss: it was heard at
+the stock's own 50% volume, much quieter than Koza.
+
 ## Protections
 
 - **The output opens only under three conditions:**
