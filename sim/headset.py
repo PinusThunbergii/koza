@@ -48,7 +48,7 @@ def build(*flags, session=1500):
                         "-Iboards/kz-t1", "-Icore", f"-T{script}",
                         "app/main.c", "app/standalone.c",
                         f"{usb}/headset.c", f"{usb}/capture_pcm.c", "sim/headset_port.c",
-                        "platform/bes3005/engine.c", "platform/bes3005/ispi.c",
+                        "platform/bes3005/engine.c", "core/tx_drift.c", "platform/bes3005/ispi.c",
                         "boards/kz-t1/analog.c", "boards/kz-t1/dre.c",
                         "boards/kz-t1/calibration.c", "core/volume.c", "core/button.c",
                         "core/gesture.c", "core/mic_filter.c", "core/mic_key.c", "core/sidetone_guard.c", "core/noise_gate.c", "boards/kz-t1/pads.c",

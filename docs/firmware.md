@@ -144,9 +144,17 @@ Host → USB OUT 0x02 → 1024-frame queue → 48-frame blocks → DMA channel 1
   codec rate with a step from register 0xe8 (`rate_config`: the 48 or 44.1 kHz
   step divided by 1, 2, 4 or 8; above 48 kHz the DAC skips interpolation
   stages instead, see `docs/codec-interface.md`). Every 50 ms the engine takes the mean queue
-  depth and keeps it near 192 frames (4 ms) with a PI controller. The integral
-  part finds the ratio of the computer and codec clocks, about +50 ppm on the
-  T1. After start the step settles in about 9 seconds.
+  depth and hands it to the drift tracker (`core/tx_drift.c`), which works the
+  way the stock firmware's does: it notes the depth at a baseline and changes
+  the step only when the depth has moved 10 frames (at 48 kHz) from it. The
+  new step is the clock ratio measured over that interval plus a pull towards
+  the target of at most 20 ppm inside 1 ms of it; further away the pull brings
+  the queue back in about 2 s. Then a new baseline starts. Between corrections
+  the step stays fixed. The earlier PI controller wrote the step about six
+  times a second (874 writes in 150 s on T1, 2026-12-27); a steady host now
+  sees a handful of writes a minute (host model in `tests/tx_drift_test.c`).
+  The queue may settle some way off the 192-frame target; the pull keeps it
+  within about 1 ms of it.
 - **Volume.** The USB control (feature unit) gives 0 to −60 dB in 1 dB steps
   and mute. `volume_dac_word` (`core/volume.c`) converts the volume into the DAC
   digital gain word (0x90/0x94, latched through 0x98):
@@ -399,7 +407,7 @@ reconnect after the end:
 | 4 | Playback blocks (1 ms each) |
 | 5 | Underruns: count (up to 255) \| block number of the last << 8 |
 | 6 | Dropped frames |
-| 7 | TX step adjustments |
+| 7 | TX step writes (drift corrections) |
 | 8 | Mean queue depth over the last period |
 | 9 | Current TX step, Q30 |
 | 10 | Longest run of recording blocks at the edge of scale (howl) |

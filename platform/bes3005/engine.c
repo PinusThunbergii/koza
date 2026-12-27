@@ -3,6 +3,7 @@
 #include "regs.h"
 #include "../../core/rx_rate.h"
 #include "../../core/tx_rate.h"
+#include "../../core/tx_drift.h"
 #include "memory_map.h"
 #include "timer0.h"
 #include "irq.h"
@@ -104,12 +105,10 @@ static bool running, stopping, silent, primed;
 static uint32_t starved;
 static uint32_t rx_active, rx_tail, tx_active, tx_tail, tx_step, last_rate, last_progress;
 static uint32_t depth_sum, depth_polls;
-// TX rate control: Q30 step per frame of mean depth error, and the integral
-// limit (about 6 percent).
-static const int32_t TX_KP = 100000, TX_KI = 2700, TX_TRIM = 1 << 26;
+// TX rate control: few, small step changes, as in the stock firmware.
+static struct tx_drift drift;
 // Half of the signed 20-bit ADC range.
 static const int32_t HOWL = 1 << 18;
-static int32_t trim;
 static uint32_t rspl; // codec 0xe4 while both resamplers run
 static unsigned howl_blocks;
 static uint32_t howl_checked;
@@ -380,7 +379,7 @@ static void rate_apply(uint32_t hz, uint32_t dac, uint32_t step) {
     queue_target = target < QUEUE_TARGET_48K   ? QUEUE_TARGET_48K
                    : target > QUEUE_TARGET_MAX ? QUEUE_TARGET_MAX
                                                : target;
-    trim = 0;
+    tx_drift_reset(&drift, hz, queue_target);
     depth_sum = depth_polls = 0;
 }
 
@@ -433,7 +432,7 @@ KOZA_START bool engine_start(const struct engine_config *config) {
     stats = (struct engine_stats){0};
     starved = 0;
     depth_sum = depth_polls = 0;
-    trim = 0;
+    tx_drift_reset(&drift, play_hz, queue_target);
     howl_blocks = 0;
     howl_checked = 0;
     queue_head = queue_count = 0;
@@ -477,9 +476,9 @@ KOZA_START bool engine_start(const struct engine_config *config) {
     return true;
 }
 
-// PI control of the TX step from the mean queue depth over each period.
-// The integral term finds the clock ratio between the USB host and the codec;
-// the proportional term settles the depth. One frame of error is about 60 ppm.
+// The TX step follows the host clock from the mean queue depth over each
+// period (core/tx_drift.h): it changes only when the depth has drifted by a
+// threshold, so a steady host sees a handful of changes a minute.
 static void adjust_tx(void) {
     depth_sum += queue_count;
     depth_polls++;
@@ -489,18 +488,15 @@ static void adjust_tx(void) {
     const int32_t mean = (int32_t)(depth_sum / depth_polls);
     depth_sum = depth_polls = 0;
     stats.fifo = (uint32_t)mean;
-    if (!primed)
-        return; // no playback: hold the step and the learned ratio
-    // In frames at 48 kHz, so the loop gain stays the same at every rate.
-    const int32_t error = (mean - (int32_t)queue_target) * 48000 / (int32_t)play_hz;
-    trim += error * TX_KI;
-    if (trim > TX_TRIM)
-        trim = TX_TRIM;
-    if (trim < -TX_TRIM)
-        trim = -TX_TRIM;
+    if (!primed) {
+        // No playback: hold the step; measure again from the next start.
+        tx_drift_reset(&drift, play_hz, queue_target);
+        return;
+    }
+    // The timer counts down; the drift tracker wants time going up.
+    int64_t step = tx_drift_update(&drift, tx_step, mean, 0u - timer0_sample());
     // About 6 percent around the family's step.
     const int64_t nominal = step_nominal, span = nominal / 16;
-    int64_t step = nominal + trim + (int64_t)error * TX_KP;
     if (step < nominal - span)
         step = nominal - span;
     if (step > nominal + span)

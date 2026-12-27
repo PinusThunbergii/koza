@@ -52,7 +52,7 @@ def build():
         subprocess.run(["arm-none-eabi-gcc", "-std=c17", "-Os", "-mcpu=cortex-m4", "-mthumb",
                         "-mfloat-abi=soft", "-ffreestanding", "-nostdlib", "-Wall", "-Wextra",
                         "-Werror", "-Iplatform/bes3005", "-Wl,-Ttext=0x20000000,-e,sim_start",
-                        "sim/engine_entry.c", "platform/bes3005/engine.c", "-lgcc", "-o", elf],
+                        "sim/engine_entry.c", "platform/bes3005/engine.c", "core/tx_drift.c", "-lgcc", "-o", elf],
                        cwd=ROOT, check=True)
         binary = Path(tmp) / "engine.bin"
         subprocess.run(["arm-none-eabi-objcopy", "-O", "binary", elf, binary], check=True)
@@ -127,18 +127,21 @@ class Board:
 
     def advance(self, ticks):
         self.put(TIMER, self.get(TIMER) - ticks)
+        running = self.get(CONFIG) == 0x3f and not self.halt
+        if running:
+            # TX moves continuously, so a step change shows in the timing of
+            # block ends at once. The TX resampler step scales consumption;
+            # nominal is 48 frames (96 words) per ms, 6 words per tick.
+            step = self.get(TX_STEP) or 0x4189374c
+            self.tx_owed += 6 * ticks * step / 0x4189374c
+            units = int(self.tx_owed) & ~1
+            self.tx_owed -= units
+            self.consume(1, units)
         self.ticks += ticks
         while self.ticks >= 16:
             self.ticks -= 16
             self.ms += 1
-            running = self.get(CONFIG) == 0x3f
-            if running and not self.halt:
-                # The TX resampler step scales consumption; nominal is 48 frames per ms.
-                step = self.get(TX_STEP) or 0x4189374c
-                self.tx_owed += 96 * step / 0x4189374c
-                units = int(self.tx_owed) & ~1
-                self.tx_owed -= units
-                self.consume(1, units)
+            if running:
                 self.consume(0, 48)   # 48 mono words per ms
 
     def consume(self, n, units):
