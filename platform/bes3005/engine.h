@@ -57,6 +57,8 @@ bool engine_dac_gain(uint32_t word);
 bool engine_sidetone(uint32_t adc_cfg);
 // The ADC config in force; the howl guard may have muted the sidetone.
 uint32_t engine_adc_cfg(void);
+// Whether the ADC config in force routes the microphone to the DAC audibly.
+bool engine_sidetone_audible(void);
 
 struct engine_stats {
     // An underrun is an empty playback queue followed by more playback data;

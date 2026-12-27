@@ -32,6 +32,11 @@ enum {
     // 0x90/0x94 bit 20 (SDK GAIN_SEL): a new gain takes effect at a zero
     // crossing of the signal, so volume steps do not click.
     GAIN_SEL = 1u << 20,
+    // Bits the stock firmware keeps set while the DAC runs (T1 stock code):
+    // DAC_CFG bits 30-31, likely the DRE steps' DC compensation from the
+    // 0x1a8/0x1c8 words, and 0x98 bits 3-4 (DC_UPDATE in the SDK).
+    DAC_DC = 0xc0000000u,
+    DC_UPDATE = 0x18,
     RSPL = 57,
     TX_STEP = 58,
     RX_STEP = 59,
@@ -339,9 +344,10 @@ KOZA_START static bool start_dma(void) {
         return fail(56), false;
     // Steps 7 and 8: TX resampler, DAC and gain.
     rspl = 0xcf;
-    if (!set(RSPL, rspl) || !set(DAC, dac_cfg + 7) || d[CONFIG] != 0x37 || d[TX_STATUS] != 0x24 ||
-        !set(GAIN_UPDATE, 0) || !set(GAIN0, cfg.dac_gain | GAIN_SEL) ||
-        !set(GAIN1, cfg.dac_gain | GAIN_SEL) || !set(GAIN_UPDATE, 1))
+    if (!set(RSPL, rspl) || !set(DAC, dac_cfg + 7 + DAC_DC) || d[CONFIG] != 0x37 ||
+        d[TX_STATUS] != 0x24 || !set(GAIN_UPDATE, DC_UPDATE) ||
+        !set(GAIN0, cfg.dac_gain | GAIN_SEL) || !set(GAIN1, cfg.dac_gain | GAIN_SEL) ||
+        !set(GAIN_UPDATE, DC_UPDATE | 1))
         return fail(57), false;
     // Step 9: ADC on, both directions running.
     if (!set(ADC, cfg.adc_cfg) || !set(CONFIG, 0x3f) || d[ADC0] != ((cfg.mic_gain << 8) | 0x88))
@@ -396,7 +402,7 @@ bool engine_set_rate(uint32_t hz) {
     if (live) {
         tx_step = step;
         stats.step = tx_step;
-        if (!set(DAC, dac + 7) || !set_tx_step(tx_step))
+        if (!set(DAC, dac + 7 + DAC_DC) || !set_tx_step(tx_step))
             fail(74);
     }
     irq_restore(primask);
@@ -554,6 +560,10 @@ uint32_t engine_adc_cfg(void) {
     return cfg.adc_cfg;
 }
 
+bool engine_sidetone_audible(void) {
+    return sidetone_on(cfg.adc_cfg);
+}
+
 bool engine_mic_filter(bool on) {
     if (!running || stopping || !cfg.mic_stages)
         return false;
@@ -572,8 +582,8 @@ bool engine_mic_filtered(void) {
 bool engine_dac_gain(uint32_t word) {
     if (!running || stopping || status || word >= (1u << 20))
         return false;
-    if (!set(GAIN_UPDATE, 0) || !set(GAIN0, word | GAIN_SEL) || !set(GAIN1, word | GAIN_SEL) ||
-        !set(GAIN_UPDATE, 1)) {
+    if (!set(GAIN_UPDATE, DC_UPDATE) || !set(GAIN0, word | GAIN_SEL) ||
+        !set(GAIN1, word | GAIN_SEL) || !set(GAIN_UPDATE, DC_UPDATE | 1)) {
         fail(70);
         return false;
     }
