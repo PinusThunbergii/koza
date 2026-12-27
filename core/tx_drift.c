@@ -37,27 +37,34 @@ uint32_t tx_drift_update(struct tx_drift *s, uint32_t step, int32_t mean_depth, 
     const uint32_t ticks = now_tick - s->base_tick, tick_ms = TX_DRIFT_TICK_HZ / 1000u;
     if (ticks < TX_DRIFT_MIN_MS * tick_ms)
         return step;
-    if (!drifted && !(far && ticks >= TX_DRIFT_FAR_MS * tick_ms))
+    if (!drifted && !(far && ticks >= TX_DRIFT_FAR_MS * tick_ms)) {
+        // A clock this close needs no correction; keep the products below in 32 bits.
+        if (ticks / tick_ms > TX_DRIFT_MAX_MS)
+            s->measuring = false;
         return step;
-    const uint64_t frames = (uint64_t)ticks * s->hz / TX_DRIFT_TICK_HZ;
+    }
+    // 32-bit arithmetic only: 64-bit division would cost the image about a
+    // kilobyte of library code. Every rate is a multiple of 100 Hz.
+    const uint32_t frames = ticks / tick_ms * (s->hz / 100u) / 10u;
     // A growing queue means the host sends faster than the DAC takes: the
-    // matching step is larger. Below the threshold the drift is mostly
-    // measurement noise, so the last estimate stands.
+    // matching step is larger, by step * drift / frames (to within |drift| of
+    // the last unit). Below the threshold the drift is mostly measurement
+    // noise, so the last estimate stands.
     if (drifted && frames)
-        s->ratio = (uint32_t)((int64_t)step + (int64_t)step * drift / (int64_t)frames);
+        s->ratio = (uint32_t)((int32_t)step + drift * (int32_t)(step / frames));
     else if (!s->ratio)
         s->ratio = step;
-    // The pull, in parts per 10^9 of the step: TX_DRIFT_PULL_PPM at
-    // pull_frames, proportional inside; past it, enough to be back in time.
-    int64_t pull = (int64_t)TX_DRIFT_PULL_PPM * 1000 * distance / (int64_t)s->pull_frames;
+    // The pull, in step units: TX_DRIFT_PULL_PPM at pull_frames, proportional
+    // inside; past it, enough to be back within TX_DRIFT_RECOVER_MS.
+    int32_t pull =
+        (int32_t)(s->ratio / 1000000u) * TX_DRIFT_PULL_PPM * distance / (int32_t)s->pull_frames;
     if (far) {
-        const int64_t back =
-            (int64_t)distance * 1000000000 / ((int64_t)s->hz * TX_DRIFT_RECOVER_MS / 1000);
-        if (magnitude((int32_t)(back / 1000)) > magnitude((int32_t)(pull / 1000)))
+        const int32_t back = (int32_t)(s->ratio / (s->hz / 1000u * TX_DRIFT_RECOVER_MS)) * distance;
+        if (magnitude(back) > magnitude(pull))
             pull = back;
     }
     s->measuring = false;
-    const uint32_t next = (uint32_t)((int64_t)s->ratio + (int64_t)s->ratio * pull / 1000000000);
+    const uint32_t next = (uint32_t)((int32_t)s->ratio + pull);
     if (next != step)
         s->corrections++;
     return next;

@@ -31,6 +31,9 @@ enum {
     // Far from the target, correct at least this often, and aim to be back
     // within TX_DRIFT_RECOVER_MS.
     TX_DRIFT_FAR_MS = 500,
+    // A baseline older than this starts over (the clocks then agree within
+    // a few ppm; the pull still keeps the depth).
+    TX_DRIFT_MAX_MS = 600000,
     TX_DRIFT_RECOVER_MS = 2000,
 };
 
