@@ -88,9 +88,9 @@ and [hardware.md](hardware.md); they are not repeated here.
 6. **Service loop** until the session ends (20 s from audio start).
 7. **Output open.** After 200 ms of operation without errors, `t1_gate(true)`
    opens the analog output: register 0x86, bit 4. If the engine reports an
-   error, the output closes at once and the loop ends. DRE is enabled only
-   across the gate change: once the output is open, DRE is turned off (see
-   "DRE" below).
+   error, the output closes at once and the loop ends. After 0.8 s of digital
+   silence the output closes and the first sound opens it again (see "DRE and
+   the output in silence" below).
 8. **Stop:**
    - disconnect from USB;
    - close the output;
@@ -144,9 +144,17 @@ Host → USB OUT 0x02 → 1024-frame queue → 48-frame blocks → DMA channel 1
   codec rate with a step from register 0xe8 (`rate_config`: the 48 or 44.1 kHz
   step divided by 1, 2, 4 or 8; above 48 kHz the DAC skips interpolation
   stages instead, see `docs/codec-interface.md`). Every 50 ms the engine takes the mean queue
-  depth and keeps it near 192 frames (4 ms) with a PI controller. The integral
-  part finds the ratio of the computer and codec clocks, about +50 ppm on the
-  T1. After start the step settles in about 9 seconds.
+  depth and hands it to the drift tracker (`core/tx_drift.c`), which works the
+  way the stock firmware's does: it notes the depth at a baseline and changes
+  the step only when the depth has moved 10 frames (at 48 kHz) from it. The
+  new step is the clock ratio measured over that interval plus a pull towards
+  the target of at most 20 ppm inside 1 ms of it; further away the pull brings
+  the queue back in about 2 s. Then a new baseline starts. Between corrections
+  the step stays fixed. The earlier PI controller wrote the step about six
+  times a second (874 writes in 150 s on T1, 2026-12-27); a steady host now
+  sees a handful of writes a minute (host model in `tests/tx_drift_test.c`).
+  The queue may settle some way off the 192-frame target; the pull keeps it
+  within about 1 ms of it.
 - **Volume.** The USB control (feature unit) gives 0 to −60 dB in 1 dB steps
   and mute. `volume_dac_word` (`core/volume.c`) converts the volume into the DAC
   digital gain word (0x90/0x94, latched through 0x98):
@@ -303,40 +311,48 @@ Microphone → bias and gain (analog) → ADC → hum filter (IIR_A) → RX resa
   node is accessible only to root by default. `koza_ctl.py` needs a udev rule:
   `KERNEL=="hidraw*", ATTRS{idVendor}=="cafe", ATTRS{idProduct}=="4b5c", TAG+="uaccess"`.
 
-## DRE
+## DRE and the output in silence
 
 The codec's DAC DRE (dynamic range enhancement) lowers the analog gain on
-quiet signals and raises the digital gain to match. Koza turns it on only
-while the output gate changes state: without it, opening and closing the
-gate clicks (docs/codec-interface.md, section 5a). While the output is open,
-DRE is off.
+quiet signals and raises the digital gain to match. As in the stock firmware,
+DRE_EN is set before the output first opens and stays set for the whole
+session. In silence it lowers the analog stage by about 10 dB (the stock
+words: two steps, 0 and 15, with step 15 compensated by +9.89 dB).
 
-With DRE on during playback, the end of each loud note on T1 had a short,
-decaying burst of hiss. It was there at every sample rate and at the lowest
-volume as well, and holding the playback rate step did not change it. Turned
-off live during the same loop, the decays were clean (T1, by ear, 2026-12-25).
-The stock firmware keeps DRE on, and on the same pure tones its hiss was much
-quieter. Why the difference is open.
+Also as in the stock firmware, the output gate closes after 0.8 s of digital
+silence and opens again with the first non-zero block. With DRE_EN set
+neither change clicks (docs/codec-interface.md, section 5a). It stays open
+while the sidetone (transparency) is on.
 
-With DRE off while playing (T1, by ear, 2026-12-26): pure tones, plain notes
-and a music piece at 48 and 192 kHz were clean; the hiss in digital silence was
-quiet, "at the level of the ear's own noise"; a restart gave one quiet click at
-each firmware change, as before.
+While the DAC runs Koza also keeps two bit sets the stock firmware keeps:
+DAC_CFG (0x8c) bits 30–31 and 0x98 bits 3–4 (SDK DC_UPDATE, written with each
+gain latch). Neither changed the burst on pure tones; with both, starting a
+sound after the gate closed no longer clicked, and the click at the close
+became as quiet as the stock firmware's (T1, by ear, 2026-12-26).
 
-What was ruled out. The DRE configuration and its order match the stock
-firmware (docs/codec-interface.md, 0xd0 and 0x48). The stock firmware also
-resets the DAC (0x48 bit 3) just before it enables it; with that reset added,
-DRE on while playing still gave the same hiss on pure tones (T1, by ear,
-2026-12-26), and the hiss in silence was only slightly quieter with DRE on.
-A likely but unchecked reason for the stock's quieter hiss: it was heard at
-the stock's own 50% volume, much quieter than Koza.
+History (T1, by ear):
+- 2026-12-25: with DRE on, the end of each note of a pure tone had a short,
+  decaying burst of hiss. It did not depend on rate, volume or the playback
+  rate step. For a day Koza kept DRE off while playing.
+- 2026-12-26: with DRE off, the hiss in silence and in quiet passages was
+  clearly louder than on the stock firmware. None of these removed the burst
+  on pure tones: the stock's DAC reset (0x48 bit 3), its DAC_CFG bits 30–31
+  or its 0x98 bits 3–4. The stock firmware, heard with the same files, has
+  the same burst on pure tones, the same hiss as Koza with DRE, and no hiss
+  about a second after the sound stops. Music was clean on both.
+- 2026-12-27: with the stock-style drift correction, DRE off while playing
+  still had clearly more hiss at low volume than the patched stock firmware.
+  DRE on for the whole session, with the silence gate, is the stock behaviour
+  and the default again.
+- The stock analysis behind this is outside the repository (the bench notes);
+  the facts used are in docs/codec-interface.md.
 
 ## Protections
 
 - **The output opens only under three conditions:**
   - first, 200 ms of engine operation without errors;
   - the headphone unit is recognized by its calibration;
-  - DRE is enabled for the gate change; it turns off once the output is open.
+  - DRE is enabled.
 
   We always try to close the output, even after an error.
 - **Howl.** With no processor in the loop, feedback is possible only through
@@ -368,7 +384,6 @@ Error codes:
 | Codes | Where |
 |---|---|
 | 30–38 | Analog part start: ISPI, loader state, PMU, output stage, microphone, unit check (36), DRE |
-| 39 | DRE did not turn off after the output opened |
 | 40, 41 | Output open and close |
 | 42–47 | Analog part stop |
 | 47–58 | Engine start: microphone gain, configuration check (48), loader state (49), DMA and resampler start steps |
@@ -399,7 +414,7 @@ reconnect after the end:
 | 4 | Playback blocks (1 ms each) |
 | 5 | Underruns: count (up to 255) \| block number of the last << 8 |
 | 6 | Dropped frames |
-| 7 | TX step adjustments |
+| 7 | TX step writes (drift corrections) |
 | 8 | Mean queue depth over the last period |
 | 9 | Current TX step, Q30 |
 | 10 | Longest run of recording blocks at the edge of scale (howl) |

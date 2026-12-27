@@ -49,13 +49,14 @@ if(KOZA_TESTS)
     target_link_libraries(mic_filter_test PRIVATE m)
     add_executable(equalizer_test tests/equalizer_test.c core/equalizer.c core/button.c core/gesture.c)
     add_executable(tx_rate_test tests/tx_rate_test.c)
+    add_executable(tx_drift_test tests/tx_drift_test.c core/tx_drift.c)
     add_executable(calibration_check tools/calibration_check.c boards/kz-t1/calibration.c)
     add_executable(calibration_test tests/calibration_test.c boards/kz-t1/calibration.c)
     target_include_directories(calibration_check PRIVATE boards/kz-t1)
     target_include_directories(calibration_test PRIVATE boards/kz-t1)
     foreach(test_target
         equalizer_test core_test volume_test mic_pcm_test mic_filter_test flash_image_test flash_area_test settings_test mic_key_test sidetone_guard_test noise_gate_test rfft_test spectral_ns_test
-        tx_rate_test calibration_test)
+        tx_rate_test tx_drift_test calibration_test)
         target_compile_options(${test_target} PRIVATE -fsanitize=address,undefined
             -fno-sanitize-recover=all -fno-omit-frame-pointer -UNDEBUG)
         target_link_options(${test_target} PRIVATE -fsanitize=address,undefined)
@@ -74,6 +75,7 @@ if(KOZA_TESTS)
     add_test(NAME spectral_ns COMMAND spectral_ns_test)
     add_test(NAME equalizer COMMAND equalizer_test)
     add_test(NAME tx_rate COMMAND tx_rate_test)
+    add_test(NAME tx_drift COMMAND tx_drift_test)
     add_test(NAME calibration COMMAND calibration_test)
 
     # The capture path on the host, with the board side as a model.
@@ -151,7 +153,7 @@ function(koza_image name)
         core/settings.c core/flash_image.c core/mic_key.c core/sidetone_guard.c core/noise_gate.c
         core/spectral_ns.c core/rfft.c platform/bes3005/flash.c
         boards/kz-t1/pads.c boards/kz-t1/io.c boards/kz-t1/analog.c boards/kz-t1/dre.c
-        boards/kz-t1/calibration.c platform/bes3005/engine.c platform/bes3005/ispi.c
+        boards/kz-t1/calibration.c platform/bes3005/engine.c core/tx_drift.c platform/bes3005/ispi.c
         ${tusb_sources})
     set_target_properties(${name}.elf PROPERTIES C_EXTENSIONS ON)
     target_include_directories(${name}.elf PRIVATE ${usb} ${tusb} ${dwc2} core boards/kz-t1)

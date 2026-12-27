@@ -34,7 +34,11 @@
 #ifndef KOZA_SESSION_MS
 #define KOZA_SESSION_MS 4000000000u
 #endif
-enum { REPORT_MS = 2500, GATE_MS = 200 };
+// QUIET_MS: as in the stock firmware, the output closes after this much digital
+// silence and opens again with the first sound. DRE_EN stays set, so neither
+// change clicks. The amplifier's hiss is then gone in pauses (T1, by ear,
+// 2026-12-26: on stock it stops about a second into silence).
+enum { REPORT_MS = 2500, GATE_MS = 200, QUIET_MS = 800 };
 
 // The key GPIO and the pad mux, as the stock loader leaves them (docs/hardware.md).
 static const struct t1_ports ports = {(volatile uint32_t *)BES_GPIO,
@@ -44,6 +48,7 @@ static const struct t1_ports ports = {(volatile uint32_t *)BES_GPIO,
 // so the host can read the counters.
 static void serve(uint32_t until_ms, bool audio) {
     const uint32_t began = port_ms(), gate_at = began + GATE_MS;
+    uint32_t sound_ms = began;
     bool open = false;
     // The leave request ends the session, not the report window after it.
     // A flash update keeps the session up while it runs, and its reset
@@ -62,6 +67,13 @@ static void serve(uint32_t until_ms, bool audio) {
             }
             if (!open && port_ms() >= gate_at && !(open = t1_gate(true)))
                 return;
+            // The sidetone reaches the ear through the same output.
+            if (!engine_tx_silent() || engine_sidetone_audible())
+                sound_ms = port_ms();
+            if (open && !t1_gate(port_ms() - sound_ms < QUIET_MS)) {
+                (void)t1_gate(false);
+                return;
+            }
             headset_controls(port_ms() - began);
         }
         ++koza_report.loops;
